@@ -1,6 +1,8 @@
 import {
+    ChartColumn,
     CircleUserRound,
     ClipboardCheck,
+    House,
     KeyRound,
     type LucideIcon,
     Package,
@@ -14,11 +16,13 @@ import {
 
 import { index as adminIndex } from '@/routes/admin';
 import { create as usersCreate, index as usersIndex } from '@/routes/admin/users';
+import { dashboard } from '@/routes';
 import { index as categoriesIndex } from '@/routes/categories';
 import { edit as pinEdit } from '@/routes/pin';
 import { index as posIndex } from '@/routes/pos';
 import { create as productsCreate, index as productsIndex } from '@/routes/products';
 import { edit as profileEdit } from '@/routes/profile';
+import { index as reportsIndex } from '@/routes/reports';
 import { index as salesIndex } from '@/routes/sales';
 import { index as shiftsIndex } from '@/routes/shifts';
 import { index as stockIndex } from '@/routes/stock';
@@ -42,6 +46,8 @@ export type NavSub = {
     match: string;
     /** Path prefixes that belong to another sub-item, so this one is not marked active for them. */
     except?: string[];
+    /** Laporan tabs share one path: the sub-item is active for its `tab` query value (the default tab when absent). */
+    tab?: { value: string; isDefault?: boolean };
 };
 
 export type NavEntry = {
@@ -58,9 +64,10 @@ export type NavEntry = {
     subs?: NavSub[];
 };
 
-export type NavSection = 'jual' | 'stok' | 'kelola';
+export type NavSection = 'utama' | 'jual' | 'stok' | 'kelola';
 
 export const SECTION_LABELS: Record<NavSection, string> = {
+    utama: '',
     jual: 'Penjualan',
     stok: 'Persediaan',
     kelola: 'Kelola',
@@ -73,8 +80,35 @@ export const BOTTOM_NAV: Record<Role, string[]> = {
     owner: ['SHELL-NAV-HOME', 'SHELL-NAV-SALES', 'SHELL-NAV-STOCK', 'SHELL-NAV-REPORTS'],
 };
 
+const reportSub = (label: string, tab: string, perm = 'reports.view', isDefault = false): NavSub => ({
+    label,
+    href: reportsIndex.url({ query: { tab } }),
+    perm,
+    match: '/reports',
+    tab: { value: tab, isDefault },
+});
+
+const REPORT_SUBS: NavSub[] = [
+    reportSub('Ringkasan', 'summary', 'reports.view', true),
+    reportSub('Produk', 'products'),
+    reportSub('Pembayaran', 'payments'),
+    reportSub('Kasir & shift', 'shifts'),
+    reportSub('Retur & batal', 'returns'),
+    reportSub('Stok', 'stock'),
+    reportSub('Laba kotor', 'profit', 'reports.costing'),
+];
+
 export function navigation(): NavEntry[] {
     return [
+        {
+            action: 'SHELL-NAV-HOME',
+            label: 'Beranda',
+            icon: House,
+            href: dashboard.url(),
+            perm: 'reports.view',
+            match: '/dashboard',
+            section: 'utama',
+        },
         {
             action: 'SHELL-NAV-POS',
             label: 'Kasir',
@@ -134,6 +168,17 @@ export function navigation(): NavEntry[] {
             ],
         },
         {
+            // One sub-item per report tab (RPT-TAB, SHELL-NAV-SUB); Laba kotor only with costing.
+            action: 'SHELL-NAV-REPORTS',
+            label: 'Laporan',
+            icon: ChartColumn,
+            href: reportsIndex.url(),
+            perm: 'reports.view',
+            match: '/reports',
+            section: 'kelola',
+            subs: REPORT_SUBS,
+        },
+        {
             action: 'SHELL-NAV-ADMIN',
             label: 'Pengaturan',
             icon: Settings,
@@ -177,7 +222,10 @@ export function isEntryActive(currentPath: string, entry: Pick<NavEntry, 'match'
     return isActive(currentPath, entry.match) || (entry.also ?? []).some((p) => isActive(currentPath, p));
 }
 
-/** A sub-item is active under its prefix unless the path belongs to a sibling's prefix. */
-export function isSubActive(currentPath: string, sub: NavSub): boolean {
-    return isActive(currentPath, sub.match) && !(sub.except ?? []).some((e) => isActive(currentPath, e));
+/** A sub-item is active under its prefix unless the path belongs to a sibling's prefix; a tab sub-item also needs its tab. */
+export function isSubActive(currentPath: string, sub: NavSub, search = ''): boolean {
+    if (!isActive(currentPath, sub.match) || (sub.except ?? []).some((e) => isActive(currentPath, e))) return false;
+    if (!sub.tab) return true;
+    const current = new URLSearchParams(search).get('tab');
+    return current === sub.tab.value || (current === null && sub.tab.isDefault === true);
 }

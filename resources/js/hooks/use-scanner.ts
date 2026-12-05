@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import {
     classifyTarget,
@@ -40,11 +40,13 @@ function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  */
 export function useScanner({ enabled = true, gapMs, onScan, onIgnored }: Options): void {
     const handlers = useRef({ onScan, onIgnored });
-    useEffect(() => {
+    useLayoutEffect(() => {
         handlers.current = { onScan, onIgnored };
     });
 
-    useEffect(() => {
+    // A layout effect: the listener is in place when the page is first painted, so a scan fired as soon as the
+    // scan field shows up keeps its first characters (a passive effect could run after them).
+    useLayoutEffect(() => {
         if (!enabled) return;
         const detector = new ScanDetector(gapMs);
         const doubles = new DoubleReadFilter();
@@ -67,7 +69,9 @@ export function useScanner({ enabled = true, gapMs, onScan, onIgnored }: Options
 
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.isComposing) return;
-            const now = performance.now();
+            // When the key arrived, not when this handler runs: on a busy main thread queued keys are handled
+            // in a clump, and handler time would stretch the gaps of a real burst past the burst gap.
+            const now = e.timeStamp > 0 ? e.timeStamp : performance.now();
             const target = e.target instanceof HTMLElement ? e.target : null;
 
             if (e.key === 'Enter') {

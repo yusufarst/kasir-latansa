@@ -18,6 +18,8 @@ use App\Http\Controllers\Catalog\ProductPhotoController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\Pos\CheckoutController;
 use App\Http\Controllers\Pos\PosController;
+use App\Http\Controllers\Reports\DashboardController;
+use App\Http\Controllers\Reports\ReportController;
 use App\Http\Controllers\Sales\SaleController;
 use App\Http\Controllers\Sales\SaleReturnController;
 use App\Http\Controllers\Sales\SaleVoidController;
@@ -124,6 +126,12 @@ Route::middleware('auth')->group(function () {
         Route::post('/stock/counts/{count}/cancel', [StockCountController::class, 'cancel'])->whereNumber('count')->name('stock.counts.cancel');
     });
     Route::post('/stock/counts/{count}/post', [StockCountController::class, 'post'])->whereNumber('count')->middleware('perm:stock.count_post')->name('stock.counts.post');
+
+    // Beranda and reports (VS9).
+    Route::middleware('perm:reports.view')->group(function () {
+        Route::get('/dashboard', DashboardController::class)->name('dashboard');
+        Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    });
 
     // R2: users are managed by the Owner alone (users.manage is owner-only in permissions.json).
     Route::middleware('perm:users.manage')->prefix('admin/users')->name('admin.users.')->group(function () {

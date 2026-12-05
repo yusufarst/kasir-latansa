@@ -1,0 +1,606 @@
+import type { ReactNode } from 'react';
+
+import { DataList } from '@/components/app/data-list';
+import { ListEmpty } from '@/components/app/list-state';
+import { ProductThumb } from '@/components/app/product-thumb';
+import { MixRows } from '@/components/reports/panel';
+import { Difference, StatusBadge, type ShiftStatus } from '@/components/shifts/shift-status';
+import { Badge } from '@/components/ui/badge';
+import { formatDate, formatDateTimeCompact, formatMoney, formatQtyUnit } from '@/lib/format';
+import { thumbUrl } from '@/lib/photo-url';
+import { salesHref } from '@/lib/report-links';
+import { RETURN_REASON_LABEL, type Summary, VOID_REASON_LABEL } from '@/lib/reports';
+import { STATUS_LABEL } from '@/lib/shift';
+import { cn } from '@/lib/utils';
+import { show as saleShow } from '@/routes/sales';
+import { show as shiftShow } from '@/routes/shifts';
+import { show as stockItem } from '@/routes/stock/items';
+
+export type ReportCan = { sales: boolean; shifts: boolean; stock: boolean; costing: boolean };
+
+type ProductRow = {
+    productId: number;
+    code: string;
+    name: string;
+    photo: string | null;
+    unit: string;
+    qtyMilli: number;
+    amount: number;
+};
+
+export type ReportData = {
+    summary: { days: { date: string; net: number }[] };
+    products: { products: ProductRow[]; categories: { category: string; amount: number }[] };
+    payments: { methods: { method: string; kind: string; amount: number }[] };
+    shifts: {
+        shifts: {
+            id: number;
+            status: ShiftStatus;
+            cashier: string;
+            openedAt: string;
+            closedAt: string | null;
+            sales: number;
+            total: number;
+            expectedCash: number | null;
+            countedCash: number | null;
+            difference: number | null;
+        }[];
+    };
+    returns: {
+        returns: {
+            number: string;
+            sale: string;
+            amount: number;
+            method: string;
+            reason: string;
+            at: string;
+            user: string;
+        }[];
+        voids: { number: string; total: number; reason: string; at: string; user: string }[];
+    };
+    stock: {
+        items: {
+            productId: number;
+            code: string;
+            name: string;
+            unit: string;
+            qtyMilli: number;
+            minMilli: number;
+            low: boolean;
+            value: number | null;
+        }[];
+        low: number;
+        totalValue: number | null;
+    };
+    profit: {
+        costing: { cost: number; profit: number; missingLines: number; missingProducts: number };
+        products: (ProductRow & { cost: number; profit: number; costMissing: boolean })[];
+    };
+};
+
+const EMPTY = 'Belum ada data pada periode ini.';
+const LIMIT = 500;
+
+/** Headline figures of a tab: a divided band, two columns on phones. */
+function Figures({ items }: { items: { key: string; label: string; value: string; strong?: boolean }[] }) {
+    return (
+        <dl
+            data-testid="report-figures"
+            className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-3 xl:grid-cols-6"
+        >
+            {items.map((f) => (
+                <div key={f.key} className="bg-background px-4 py-3" data-testid={`fig-${f.key}`}>
+                    <dt className="text-caption text-muted-foreground">{f.label}</dt>
+                    <dd className={cn('tabular mt-0.5 text-base', f.strong ? 'font-semibold' : 'font-medium')}>
+                        {f.value}
+                    </dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
+
+/** The totals row of a table (BR-30): it equals the figure of the same name on Beranda for the period. */
+function TotalBar({ label = 'Total', children }: { label?: string; children: ReactNode }) {
+    return (
+        <div
+            data-testid="report-total"
+            className="tabular flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-t bg-muted px-4 py-3 text-sm font-semibold"
+        >
+            <span>{label}</span>
+            <span className="flex flex-wrap gap-x-6">{children}</span>
+        </div>
+    );
+}
+
+function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+    return (
+        <section aria-label={title} className="mt-6 first:mt-0">
+            <h2 className="text-title-section px-4 pb-2 md:px-0">
+                {title}
+                {count !== undefined && <span className="ml-2 text-sm font-normal text-muted-foreground">{count}</span>}
+            </h2>
+            <div className="rounded-lg border bg-background">{children}</div>
+        </section>
+    );
+}
+
+export function SummaryTab({
+    summary,
+    report,
+    can,
+}: {
+    summary: Summary;
+    report: ReportData['summary'];
+    can: ReportCan;
+}) {
+    const empty = summary.transactions === 0 && summary.returns === 0 && summary.voided === 0;
+    if (empty) return <ListEmpty message={EMPTY} />;
+    return (
+        <>
+            <Figures
+                items={[
+                    { key: 'gross', label: 'Penjualan kotor', value: formatMoney(summary.gross) },
+                    { key: 'discount', label: 'Diskon', value: formatMoney(summary.discount) },
+                    { key: 'returns', label: 'Retur', value: formatMoney(summary.returns) },
+                    { key: 'net', label: 'Penjualan bersih', value: formatMoney(summary.net), strong: true },
+                    {
+                        key: 'transactions',
+                        label: 'Transaksi',
+                        value: new Intl.NumberFormat('id-ID').format(summary.transactions),
+                    },
+                    { key: 'average', label: 'Rata-rata per transaksi', value: formatMoney(summary.average) },
+                ]}
+            />
+            <div className="rounded-lg border bg-background">
+                {report.days.length === 0 ? (
+                    <ListEmpty message={EMPTY} />
+                ) : (
+                    <DataList
+                        rows={report.days}
+                        from={1}
+                        rowKey={(d) => d.date}
+                        href={can.sales ? (d) => salesHref(d.date, d.date) : undefined}
+                        openAction="RPT-DRILL"
+                        caption="Penjualan bersih per tanggal"
+                        columns={[
+                            { key: 'date', label: 'Tanggal', cell: (d) => formatDate(d.date) },
+                            { key: 'net', label: 'Penjualan bersih', align: 'right', cell: (d) => formatMoney(d.net) },
+                        ]}
+                        phoneRow={(d) => ({ title: formatDate(d.date), figure: formatMoney(d.net) })}
+                    />
+                )}
+                <TotalBar>
+                    <span>{formatMoney(summary.net)}</span>
+                </TotalBar>
+            </div>
+            {summary.voided > 0 && (
+                <p className="mt-3 text-sm text-muted-foreground" data-testid="voided-note">
+                    {summary.voided} transaksi dibatalkan ({formatMoney(summary.voidedTotal)}) tidak dihitung; lihat tab
+                    Retur &amp; batal.
+                </p>
+            )}
+        </>
+    );
+}
+
+function productCells(can: ReportCan) {
+    return {
+        href: can.stock ? (p: ProductRow) => stockItem.url({ product: p.productId }) : undefined,
+        leading: (p: ProductRow) => <ProductThumb src={p.photo ? thumbUrl(p.photo) : null} size={40} />,
+    };
+}
+
+export function ProductsTab({
+    summary,
+    report,
+    can,
+}: {
+    summary: Summary;
+    report: ReportData['products'];
+    can: ReportCan;
+}) {
+    if (report.products.length === 0) return <ListEmpty message={EMPTY} />;
+    const cells = productCells(can);
+    return (
+        <>
+            <Section title="Produk terlaris" count={report.products.length}>
+                <DataList
+                    rows={report.products}
+                    from={1}
+                    rowKey={(p) => p.productId}
+                    href={cells.href}
+                    openAction="RPT-DRILL"
+                    caption="Penjualan per produk"
+                    columns={[
+                        {
+                            key: 'product',
+                            label: 'Produk',
+                            cell: (p) => (
+                                <span className="flex items-center gap-3">
+                                    <ProductThumb src={p.photo ? thumbUrl(p.photo) : null} size={32} />
+                                    <span>
+                                        {p.name}
+                                        <span className="block text-xs font-normal text-muted-foreground">
+                                            {p.code}
+                                        </span>
+                                    </span>
+                                </span>
+                            ),
+                        },
+                        {
+                            key: 'qty',
+                            label: 'Terjual',
+                            align: 'right',
+                            cell: (p) => formatQtyUnit(p.qtyMilli, p.unit),
+                        },
+                        {
+                            key: 'amount',
+                            label: 'Penjualan bersih',
+                            align: 'right',
+                            cell: (p) => formatMoney(p.amount),
+                        },
+                    ]}
+                    phoneRow={(p) => ({
+                        leading: cells.leading(p),
+                        title: p.name,
+                        figure: formatMoney(p.amount),
+                        secondary: `${formatQtyUnit(p.qtyMilli, p.unit)} · ${p.code}`,
+                    })}
+                />
+                <TotalBar>
+                    <span>{formatMoney(summary.net)}</span>
+                </TotalBar>
+                {report.products.length >= LIMIT && (
+                    <p className="px-4 py-2 text-sm text-muted-foreground">
+                        Menampilkan {LIMIT} produk teratas; total mencakup semua produk.
+                    </p>
+                )}
+            </Section>
+            <Section title="Kategori" count={report.categories.length}>
+                <div className="py-2">
+                    <MixRows
+                        rows={report.categories.map((c) => ({ key: c.category, label: c.category, amount: c.amount }))}
+                        total={summary.net}
+                        totalLabel="Penjualan bersih"
+                        testId="category-rows"
+                    />
+                </div>
+            </Section>
+        </>
+    );
+}
+
+export function PaymentsTab({ summary, report }: { summary: Summary; report: ReportData['payments'] }) {
+    if (report.methods.length === 0) return <ListEmpty message={EMPTY} />;
+    return (
+        <Section title="Per metode pembayaran" count={report.methods.length}>
+            <div className="py-2">
+                <MixRows
+                    rows={report.methods.map((m) => ({ key: m.method, label: m.method, amount: m.amount }))}
+                    total={summary.net}
+                    totalLabel="Penjualan bersih"
+                    testId="payment-rows"
+                />
+            </div>
+            <p className="px-4 pb-3 text-sm text-muted-foreground">
+                Pembayaran dikurangi pengembalian dana per metode.
+            </p>
+        </Section>
+    );
+}
+
+export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: ReportCan }) {
+    const rows = report.shifts;
+    if (rows.length === 0) return <ListEmpty message={EMPTY} />;
+    const sales = rows.reduce((sum, s) => sum + s.sales, 0);
+    const total = rows.reduce((sum, s) => sum + s.total, 0);
+    return (
+        <div className="rounded-lg border bg-background">
+            <DataList
+                rows={rows}
+                from={1}
+                rowKey={(s) => s.id}
+                href={can.shifts ? (s) => shiftShow.url({ shift: s.id }) : undefined}
+                openAction="RPT-DRILL"
+                caption="Kasir dan shift"
+                columns={[
+                    {
+                        key: 'shift',
+                        label: 'Shift',
+                        cell: (s) => (
+                            <span className="block">
+                                Shift {s.id}
+                                <span className="block text-xs font-normal text-muted-foreground">{s.cashier}</span>
+                            </span>
+                        ),
+                    },
+                    { key: 'opened', label: 'Buka', cell: (s) => formatDateTimeCompact(s.openedAt) },
+                    { key: 'status', label: 'Status', cell: (s) => <StatusBadge status={s.status} /> },
+                    { key: 'count', label: 'Transaksi', align: 'right', cell: (s) => s.sales },
+                    { key: 'total', label: 'Penjualan', align: 'right', cell: (s) => formatMoney(s.total) },
+                    {
+                        key: 'expected',
+                        label: 'Kas seharusnya',
+                        align: 'right',
+                        cell: (s) => (s.expectedCash === null ? '—' : formatMoney(s.expectedCash)),
+                    },
+                    {
+                        key: 'difference',
+                        label: 'Selisih',
+                        align: 'right',
+                        cell: (s) => <Difference value={s.difference} />,
+                    },
+                ]}
+                phoneRow={(s) => ({
+                    title: `Shift ${s.id} · ${s.cashier}`,
+                    figure: formatMoney(s.total),
+                    secondary: (
+                        <>
+                            {s.sales} transaksi · {STATUS_LABEL[s.status]}
+                            {s.difference !== null && (
+                                <>
+                                    {' · '}
+                                    <Difference value={s.difference} />
+                                </>
+                            )}
+                        </>
+                    ),
+                })}
+            />
+            <TotalBar>
+                <span>{sales} transaksi</span>
+                <span>{formatMoney(total)}</span>
+            </TotalBar>
+            <p className="px-4 py-2 text-sm text-muted-foreground">Shift yang belum ditutup belum punya selisih.</p>
+        </div>
+    );
+}
+
+export function ReturnsTab({ report, can }: { report: ReportData['returns']; can: ReportCan }) {
+    if (report.returns.length === 0 && report.voids.length === 0) return <ListEmpty message={EMPTY} />;
+    const returned = report.returns.reduce((sum, r) => sum + r.amount, 0);
+    const voided = report.voids.reduce((sum, v) => sum + v.total, 0);
+    return (
+        <>
+            <Section title="Retur" count={report.returns.length}>
+                {report.returns.length === 0 ? (
+                    <ListEmpty message={EMPTY} />
+                ) : (
+                    <>
+                        <DataList
+                            rows={report.returns}
+                            from={1}
+                            rowKey={(r) => r.number}
+                            href={can.sales ? (r) => saleShow.url({ number: r.sale }) : undefined}
+                            openAction="RPT-DRILL"
+                            caption="Retur"
+                            columns={[
+                                { key: 'number', label: 'Retur', cell: (r) => r.number },
+                                { key: 'sale', label: 'Transaksi', cell: (r) => r.sale },
+                                {
+                                    key: 'reason',
+                                    label: 'Alasan',
+                                    cell: (r) => RETURN_REASON_LABEL[r.reason] ?? r.reason,
+                                },
+                                { key: 'at', label: 'Waktu', cell: (r) => formatDateTimeCompact(r.at) },
+                                { key: 'method', label: 'Dikembalikan lewat', cell: (r) => r.method },
+                                { key: 'amount', label: 'Jumlah', align: 'right', cell: (r) => formatMoney(r.amount) },
+                            ]}
+                            phoneRow={(r) => ({
+                                title: r.number,
+                                figure: formatMoney(r.amount),
+                                secondary: `${r.sale} · ${RETURN_REASON_LABEL[r.reason] ?? r.reason} · ${r.method}`,
+                            })}
+                        />
+                        <TotalBar>
+                            <span>{formatMoney(returned)}</span>
+                        </TotalBar>
+                    </>
+                )}
+            </Section>
+            <Section title="Transaksi dibatalkan" count={report.voids.length}>
+                {report.voids.length === 0 ? (
+                    <ListEmpty message={EMPTY} />
+                ) : (
+                    <>
+                        <DataList
+                            rows={report.voids}
+                            from={1}
+                            rowKey={(v) => v.number}
+                            href={can.sales ? (v) => saleShow.url({ number: v.number }) : undefined}
+                            openAction="RPT-DRILL"
+                            caption="Transaksi dibatalkan"
+                            columns={[
+                                { key: 'number', label: 'Transaksi', cell: (v) => v.number },
+                                {
+                                    key: 'reason',
+                                    label: 'Alasan',
+                                    cell: (v) => VOID_REASON_LABEL[v.reason] ?? v.reason,
+                                },
+                                { key: 'at', label: 'Waktu', cell: (v) => formatDateTimeCompact(v.at) },
+                                { key: 'user', label: 'Dibatalkan oleh', cell: (v) => v.user },
+                                { key: 'total', label: 'Total', align: 'right', cell: (v) => formatMoney(v.total) },
+                            ]}
+                            phoneRow={(v) => ({
+                                title: v.number,
+                                figure: formatMoney(v.total),
+                                secondary: `${VOID_REASON_LABEL[v.reason] ?? v.reason} · ${v.user}`,
+                            })}
+                        />
+                        <TotalBar>
+                            <span>{formatMoney(voided)}</span>
+                        </TotalBar>
+                    </>
+                )}
+            </Section>
+        </>
+    );
+}
+
+export function StockTab({ report, can }: { report: ReportData['stock']; can: ReportCan }) {
+    if (report.items.length === 0) return <ListEmpty message="Belum ada produk dengan stok terlacak." />;
+    return (
+        <>
+            <Figures
+                items={[
+                    { key: 'low', label: 'Stok menipis', value: `${report.low} produk`, strong: true },
+                    { key: 'tracked', label: 'Produk terlacak', value: String(report.items.length) },
+                    ...(report.totalValue !== null
+                        ? [{ key: 'value', label: 'Nilai stok', value: formatMoney(report.totalValue) }]
+                        : []),
+                ]}
+            />
+            <div className="rounded-lg border bg-background">
+                <DataList
+                    rows={report.items}
+                    from={1}
+                    rowKey={(i) => i.productId}
+                    href={can.stock ? (i) => stockItem.url({ product: i.productId }) : undefined}
+                    openAction="RPT-DRILL"
+                    caption="Stok per produk"
+                    columns={[
+                        {
+                            key: 'product',
+                            label: 'Produk',
+                            cell: (i) => (
+                                <span className="block">
+                                    {i.name}
+                                    <span className="block text-xs font-normal text-muted-foreground">{i.code}</span>
+                                </span>
+                            ),
+                        },
+                        { key: 'qty', label: 'Stok', align: 'right', cell: (i) => formatQtyUnit(i.qtyMilli, i.unit) },
+                        {
+                            key: 'min',
+                            label: 'Minimum',
+                            align: 'right',
+                            cell: (i) => (i.minMilli > 0 ? formatQtyUnit(i.minMilli, i.unit) : '—'),
+                        },
+                        { key: 'state', label: 'Status', cell: (i) => (i.low ? <LowBadge /> : null) },
+                        ...(can.costing
+                            ? [
+                                  {
+                                      key: 'value',
+                                      label: 'Nilai',
+                                      align: 'right' as const,
+                                      cell: (i: ReportData['stock']['items'][number]) =>
+                                          i.value === null ? '—' : formatMoney(i.value),
+                                  },
+                              ]
+                            : []),
+                    ]}
+                    phoneRow={(i) => ({
+                        title: i.name,
+                        figure: formatQtyUnit(i.qtyMilli, i.unit),
+                        secondary: (
+                            <>
+                                {i.minMilli > 0 ? `min ${formatQtyUnit(i.minMilli, i.unit)}` : i.code}
+                                {i.low && <span className="ml-1 font-medium text-warning"> · menipis</span>}
+                            </>
+                        ),
+                    })}
+                />
+                {report.totalValue !== null && (
+                    <TotalBar label="Nilai stok">
+                        <span>{formatMoney(report.totalValue)}</span>
+                    </TotalBar>
+                )}
+            </div>
+        </>
+    );
+}
+
+function LowBadge() {
+    return <Badge className="border-transparent bg-warning-tint text-warning">Menipis</Badge>;
+}
+
+export function ProfitTab({
+    summary,
+    report,
+    can,
+}: {
+    summary: Summary;
+    report: ReportData['profit'];
+    can: ReportCan;
+}) {
+    const { costing, products } = report;
+    if (products.length === 0) return <ListEmpty message={EMPTY} />;
+    const cells = productCells(can);
+    return (
+        <>
+            <Figures
+                items={[
+                    { key: 'net', label: 'Penjualan bersih', value: formatMoney(summary.net) },
+                    { key: 'cost', label: 'HPP', value: formatMoney(costing.cost) },
+                    { key: 'profit', label: 'Laba kotor', value: formatMoney(costing.profit), strong: true },
+                ]}
+            />
+            {costing.missingLines > 0 && (
+                <p
+                    role="note"
+                    data-testid="profit-missing"
+                    className="mb-4 rounded-lg border border-warning/30 bg-warning-tint px-4 py-3 text-sm text-warning"
+                >
+                    Belum lengkap: {costing.missingLines} baris penjualan di {costing.missingProducts} produk belum
+                    punya HPP. Biaya yang hilang tidak ditaksir.
+                </p>
+            )}
+            <div className="rounded-lg border bg-background">
+                <DataList
+                    rows={products}
+                    from={1}
+                    rowKey={(p) => p.productId}
+                    href={cells.href}
+                    openAction="RPT-DRILL"
+                    caption="Laba kotor per produk"
+                    columns={[
+                        {
+                            key: 'product',
+                            label: 'Produk',
+                            cell: (p) => (
+                                <span className="block">
+                                    {p.name}
+                                    {p.costMissing && <MissingBadge />}
+                                </span>
+                            ),
+                        },
+                        {
+                            key: 'amount',
+                            label: 'Penjualan bersih',
+                            align: 'right',
+                            cell: (p) => formatMoney(p.amount),
+                        },
+                        {
+                            key: 'cost',
+                            label: 'HPP',
+                            align: 'right',
+                            cell: (p) => (p.costMissing ? '—' : formatMoney(p.cost)),
+                        },
+                        {
+                            key: 'profit',
+                            label: 'Laba kotor',
+                            align: 'right',
+                            cell: (p) => (p.costMissing ? '—' : formatMoney(p.profit)),
+                        },
+                    ]}
+                    phoneRow={(p) => ({
+                        leading: cells.leading(p),
+                        title: p.name,
+                        figure: p.costMissing ? 'HPP belum lengkap' : formatMoney(p.profit),
+                        secondary: `Penjualan ${formatMoney(p.amount)}${p.costMissing ? '' : ` · HPP ${formatMoney(p.cost)}`}`,
+                    })}
+                />
+                <TotalBar>
+                    <span>{formatMoney(summary.net)}</span>
+                    <span>{formatMoney(costing.cost)}</span>
+                    <span>{formatMoney(costing.profit)}</span>
+                </TotalBar>
+            </div>
+        </>
+    );
+}
+
+function MissingBadge() {
+    return <Badge className="ml-2 border-transparent bg-warning-tint text-warning">HPP belum lengkap</Badge>;
+}
