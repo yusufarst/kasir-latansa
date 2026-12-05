@@ -1,0 +1,36 @@
+# CLAUDE.md
+
+@AGENTS.md
+
+Claude Code notes, in addition to AGENTS.md:
+
+- On the owner's Windows laptop do documentation and coordination only: no installs, local database, Docker or builds. Code is built in Claude Code Cloud sessions and tested in GitHub Actions.
+- Take exact labels, confirmations, permissions and test IDs from `contracts/`. Write to the owner in Indonesian.
+
+## Model routing (Router Picks Adaptive v6.0.0)
+
+This is the project's only routing policy and replaces earlier guidance. It never overrides AGENTS.md, the contracts, COMMON-STANDARD or an owner approval gate. Latansa Jogja uses the same policy.
+
+- **Lead:** `claude-opus-5-5` at `high` effort.
+  - The lead owns architecture, premium UX/UI judgment, ambiguous requirements, cross-session coordination, difficult debugging, integration and final acceptance.
+  - The lead defines and checks the invariants for:
+    - money and exact integer arithmetic;
+    - moving-average costing and sale-line cost snapshots;
+    - the stock ledger;
+    - idempotency and document numbering;
+    - shift reconciliation;
+    - authorization and outlet scope;
+    - migrations.
+- **Workers:** the plugin's pinned profiles: `haiku-55-{low,low-edit,medium,medium-edit,high,xhigh,max}` and `sonnet-55-{low,medium,high,xhigh,max}`. Without the plugin, use Agent `model` haiku or sonnet with an explicit `effort`.
+  - Choose the model and effort most likely to finish reliably at the lowest total cost, counting debugging and rework, by risk, ambiguity and verification cost.
+  - Use Low only for short, explicit, low-impact work.
+  - Haiku never owns critical logic.
+  - Escalate straight to the right tier or to the lead when the task calls for it or a result fails. There is no cheap-first ladder.
+  - No silent downgrade, no older model and no extra Opus reviewer.
+- **Lean use:**
+  - Run deterministic checks with direct tools.
+  - Never start a worker just to run a command or to show routing.
+  - Prefer few, scoped workers with concise returns, no overlapping edits and no nested agents.
+  - Read targeted sections, not whole repositories.
+- **Fallback:** if a session does not expose the plugin's agents, the lead works directly or uses a verified equivalent and reports it. A profile name is not proof of the model or effort that actually ran.
+- **Rp0:** no Fast mode, overages or paid usage. Never change global model, effort, billing or permission settings automatically.

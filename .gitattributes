@@ -1,0 +1,6 @@
+# Normalize line endings: the repo is edited on Windows and built on Linux (CI, containers).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

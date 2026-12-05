@@ -1,0 +1,64 @@
+# Kasir Latansa — merge with the Laravel starter kit defaults at VS0; keep every rule below.
+
+# Dependencies and build output
+/vendor/
+/node_modules/
+/public/build/
+/public/hot
+/public/storage
+/bootstrap/ssr/
+/storage/*.key
+/storage/pail/
+
+# Environment, credentials and keys
+.env
+.env.*
+!.env.example
+auth.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# Data, dumps, backups and logs (never in Git)
+*.sql
+*.sql.gz
+*.dump
+*.backup
+*.bak
+*.csv
+!tests/fixtures/**/*.csv
+*.log
+/storage/logs/
+
+# Private references, attachments and archives
+/private/
+/PRIVATE-REFERENCES/
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.mp4
+*.mov
+
+# Test and tool output
+/coverage/
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+.phpunit.result.cache
+/.phpunit.cache/
+
+# Editors, OS and local agent settings
+/.idea/
+/.vscode/
+/.fleet/
+/.zed/
+/.nova/
+*.swp
+.DS_Store
+Thumbs.db
+.claude/settings.local.json

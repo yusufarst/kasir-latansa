@@ -1,0 +1,179 @@
+# 08 — Execution plan
+
+Status: planning baseline v1.3 (2026-12-05) with the owner's final correction of the same day (product identity, roles, interactive preview), owner-approved with execution authorized 2026-12-05; conforms to COMMON-STANDARD 1.4.1.
+
+This file is authoritative for slice order, checkpoints, blockers, scope cuts, timeline and the execution prompt. What to build is defined in [COMMON-STANDARD](../COMMON-STANDARD.md), docs 01–07 and the contracts; this file says in which order and how to stop.
+
+## 1. Environment and working loop
+
+- **Where:** Claude Code Cloud sessions on the GitHub repository, plus GitHub Actions for CI, E2E and images ([COMMON-STANDARD §13](../COMMON-STANDARD.md#13-ai-agents-and-cost-policy)). The owner's laptop and the production VPS never build or run tests.
+- **Model:** adaptive routing as defined in [CLAUDE.md](../CLAUDE.md) (Model routing): Opus 5.5 at High effort in the primary session, with subagent model and effort chosen per task.
+- **Tools:**
+  - Context7 for version-specific documentation;
+  - the shadcn CLI, and Laravel Boost as an optional dev dependency;
+  - DesainPakeAI guides for UI decisions (layout, color, writing, motion), and the owner-approved interactive preview as the visual reference ([04 §14](04-UI-UX.md#14-interactive-preview-desainpakeai-reference-and-briefs)): match it with shadcn/ui and the tokens, never copy its code; the DesainPakeAI prototype is a reference only;
+  - no plugin marathons and no Graphify (there is no legacy code).
+- **Remote setup:** VS0 adds:
+  - `scripts/cloud-setup.sh`, idempotent: PHP 8.4 with extensions, Composer, Node LTS, PostgreSQL 18;
+  - `.devcontainer/` for the preview Codespace ([COMMON-STANDARD §12.6](../COMMON-STANDARD.md#126-preview-environment)).
+
+  If the session's network cannot install them, run tests through GitHub Actions and read the results with `gh`.
+- **Loop per slice:**
+  1. Read CI status on `main` and the progress log (§8). A failure left by an earlier session is fixed first: inactive sessions do not repair CI.
+  2. Read the slice row and only the referenced sections.
+  3. Create branch `vsN-name`.
+  4. Build migrations → services and Actions → routes and middleware exactly as in [actions.json](../contracts/actions.json).
+  5. Build pages phone first (360×800), then tablet and desktop ([COMMON-STANDARD §5](../COMMON-STANDARD.md#5-ux-and-mobile-first-standard)), with all states (04 §9.4) and Indonesian copy (04 §11).
+  6. Write the slice's tests; run targeted tests while building.
+  7. Open a pull request and squash-merge it when `gate` is green. Never bypass a failing check.
+  8. Update the progress log (§8).
+- **Done for every slice:**
+  - contract routes and actions implemented and enforced server-side;
+  - no placeholder, dead control or fake success;
+  - the slice's screens pass the layout and axe checks at both viewports (E2E-UI-01);
+  - listed tests green;
+  - audit events per [03 §13](03-DATABASE.md#13-audit-event-catalog);
+  - no secrets, private files or real data committed (Gitleaks before every push).
+
+  Migrations for all tables are created in the slice that first needs them, including columns used later by P2 features, so P2 adds no schema changes.
+- **Stop only for:** missing access, risk to Latansa Jogja or other VPS resources, paid usage, an unresolved correctness or security blocker, or a destructive action. Recoverable errors: diagnose, fix, retest, continue.
+- **Economy:** read docs by section, run the relevant tests, keep outputs short and diffs focused. The progress log lets a new session resume without rereading everything.
+
+## 2. Blockers and owner inputs
+
+| ID | Needed | By | If missing |
+|---|---|---|---|
+| B-01 | **Closed 2026-12-05.** The owner approved this package and COMMON-STANDARD 1.4.1 and gave the final execution authorization; first publication after the secret scan | Before VS0 | Closed |
+| B-12 | **Closed 2026-12-05.** The owner approved the visual direction of the interactive preview `KASIR-LATANSA-INTERACTIVE-PREVIEW.html` ([04 §14](04-UI-UX.md#14-interactive-preview-desainpakeai-reference-and-briefs)) as a reference, not a pixel-perfect contract | Before VS0 | Closed |
+| B-02 | Cloud session with write access to the repository; GitHub settings G1–G2 ([07 §3](07-DEPLOYMENT.md#3-one-time-setup)) | VS0 | Execution cannot start |
+| B-03 | Live VPS inventory and headroom, read-only, through the Hostinger Agent ([07 §12](07-DEPLOYMENT.md#12-hostinger-agent-prompt-copy-ready)); kept private | VS11 | No production deploy |
+| B-04 | Coolify setup, 07 §3 steps 2–10, by the Hostinger Agent or the owner, each step approved | VS11 | No production deploy |
+| B-05 | DNS record for `kasir.latansajogja.co.id` after a conflict check | VS11 | No TLS on the production hostname |
+| B-06 | D-08 answered: release authorization, and Concurrent builds = 1 approved | First release | The release PR waits; production is unchanged |
+| B-07 | Real scanners, thermal printer and counter device | VS13 | Hardware readiness not claimed (G-11) |
+| B-08 | Go-live data: user list, product list with prices, opening stock (D-07) | Go-live day | Go-live slips or starts with a partial catalog plus quick registration |
+| B-09 | Owner decisions D-02…D-09 and the 2FA part of D-10 ([01 §7](01-PRODUCT.md#7-owner-decisions)); D-01 (costing on) and the logo part of D-10 were decided 2026-12-05 | Their "needed by" | Build defaults stay; reported as pending |
+| B-10 | Off-server backup destination, one provider shared with Latansa Jogja (D-09) | Go-live | Gap reported; weekly manual download meanwhile |
+| B-11 | **Closed 2026-12-05.** Latansa Jogja adopted COMMON-STANDARD 1.4.0: it states the version and recorded the same SHA-256 (it had adopted 1.3.0 earlier that day, after its final read-only comparison against 1.2.1). It re-adopted 1.4.1 the same day (§8) ([§15](../COMMON-STANDARD.md#15-reconciliation-record-and-change-log)) | First release of either app | Closed; the shared server settings are still re-checked before the release |
+
+## 3. Vertical slices
+
+Estimates are agent hours including CI waits. P1 slices are never cut; P2 lives only in VS12.
+
+| ID | Slice | Scope | Tests | Est. |
+|---|---|---|---|---|
+| VS0 | Foundation | Laravel 13 React starter kit scaffolded in a temporary directory and merged in (keep `docs/`, `contracts/`, `COMMON-STANDARD.md`, root policy files and the `.gitignore` rules); versions verified with Context7 and locked ([COMMON-STANDARD §2](../COMMON-STANDARD.md#2-stack-and-versions)); registration, reset, verification, account deletion and the appearance setting removed; username sign-in; PostgreSQL; UTC + `BusinessTime`; `Money`/`Qty`; contract-driven `Permissions` and middleware; error envelope; request ID and security headers; `tokens.css` (shared) and `brand.css` (Latansa Warm Bronze), Inter, focus ring and motion tokens, the **K** favicon and the tab title `{Halaman} · Kasir Latansa` (COMMON §6–§7); AppShell with the canvas frame and inset panel, sidebar groups, icon rail, drawer, phone top and bottom bars, and Pencarian Cepat with its Navigasi and Tindakan groups (record groups arrive with their slices) (SCR-SHELL, SCR-CMDK, COMMON §5.3–§5.4); `ResponsiveDialog`, `ActionBar`, `DataList`, `ListState`, `lib/format.ts`; error pages; `/version`; `.env.example`; `scripts/cloud-setup.sh`; `.devcontainer/` with `DemoSeeder`; `ci.yml` with the `gate` job; Playwright projects `phone` and `desktop` with axe; FT-CONTRACT-01 with a shrinking "not yet built" list | UT-MONEY-01 (base), UT-TOKENS-01, FT-CONTRACT-01, FT-OPS-01 (headers, CSRF, version), E2E-UI-01 (shell) | 3.5 |
+| VS1 | Access | SCR-LOGIN, SCR-2FA-CHALLENGE, SCR-PWD-REQUIRED, SCR-ACCOUNT (profile, password, 2FA, PIN), SCR-USERS, SCR-USER-FORM, role start pages (`start_pages`); outlets and assignments; `kasir:install`; audit service with append-only triggers | FT-AUTH-01…03, FT-ACL-01 (grows each slice), FT-ACL-02 (R2, R3), FT-ADMIN-01 (users), E2E-AUTH-01 | 2.5 |
+| VS2 | Catalog | SCR-PRODUCTS (No. column, thumbnails, server-side sort and filters), SCR-PRODUCT-FORM (photo field), SCR-CATEGORIES; units seeded; barcodes; `ProductPhotos`, `products.photo`, `app:prune` and the files volume ([COMMON-STANDARD §3.7](../COMMON-STANDARD.md#37-files-and-product-photos)); catalog endpoints and version counter; product code sequence | FT-PROD-01, FT-PHOTO-01 (without the file copy), FT-LIST-01 (products), E2E-PROD-01 | 3.5 |
+| VS3 | **First sale (M1)** | Open shift; SCR-POS (scan field per 04 §9.1 and COMMON §8, search, catalog grid with photos and category chips, cart with undo, phone cart sheet, persistence); SCR-POS-PAY (cash with quick cash, one non-cash method); checkout C-01 with idempotency, locks, numbering, ledger and costing; status endpoint and RC-01; receipt print view (SCR-PRINT) | UT-SCAN-01, UT-CASH-01, UT-COMMIT-01, FT-SALE-01 (no discount), FT-SALE-02, FT-SHIFT-01 (open), E2E-POS-01, E2E-POS-02, E2E-POS-04, E2E-POS-06 | 5.5 |
+| VS4 | Stock in and views | SCR-STOCK (No. column, thumbnails), SCR-STOCK-ITEM (stock card), SCR-RECEIVE (draft autosave, supplier suggestions), SCR-DOCS, SCR-DOC; C-04; `kasir:integrity` | FT-INV-01 (receiving), E2E-INV-01 (receiving), FT-OPS-01 (integrity), FT-LIST-01 (stock) | 2.5 |
+| VS5 | Approvals and payments | `approvals.store` and SCR-APPROVAL; non-cash methods with references; approval hooks reused by later slices | FT-APPR-01, FT-SALE-01 (non-cash) | 2.5 |
+| VS6 | Shift cash | SCR-CASHMOVE, SCR-SHIFT-CLOSE (blind count, recount, resume, close, recap print), SCR-SHIFTS, SCR-SHIFT, shift chip, stale-shift prompts | FT-SHIFT-01, FT-SHIFT-02, E2E-SHIFT-01 | 2.5 |
+| VS7 | After the sale | SCR-SALES (R-VIEW, receipt-number lookup, No. column), SCR-SALE (reprint SALINAN, void), SCR-RETURN and return receipt; C-02, C-03 | FT-SALE-03, FT-RET-01, FT-RET-02, FT-ACL-02 (R-VIEW, R4), FT-LIST-01 (sales), E2E-SALES-01 | 3.5 |
+| VS8 | Issue and count | SCR-ISSUE; SCR-COUNTS, SCR-COUNT (scan counting, review, post with approval, cancel); C-05…C-09 | FT-INV-01 (issue), FT-INV-02, E2E-INV-01 (issue), E2E-INV-02 | 3.5 |
+| VS9 | Beranda and reports | SCR-HOME: the Owner's executive composition (W-12: today figures, payment methods, hourly bar chart with its table, best sellers with thumbnails, attention list) and the Admin Operasional's operational composition (W-12A: work queues, quick actions, open shifts, latest stock documents); SCR-REPORTS (BR-30 tabs; costing only with flag) | FT-RPT-01, E2E-RPT-01, E2E-OPS-01 | 2.5 |
+| VS10 | Administration and device | SCR-ADMIN, SCR-ADMIN-OUTLET, SCR-ADMIN-PAY, SCR-ADMIN-UNITS, SCR-AUDIT, SCR-DEVICE (scanner diagnostics and threshold, "Scanner terpasang", paper width, test receipt) | FT-ADMIN-01, FT-AUDIT-01, E2E-ADMIN-01, E2E-DEVICE-01, E2E-ROLE-01 | 2.5 |
+| VS11 | Release and first deploy | Root `Dockerfile`, `release.yml` (image smoke, release PR, `gate` status), `smoke.yml`, `deploy/Dockerfile`; GitHub G1–G3; server setup through the Hostinger Agent (07 §3, §12; B-03…B-06), including the files volume and the scheduled task; `app:backup-files`; `kasir:numbering-floor`; first release PR merged on owner authorization; `kasir:install`; backup and restore drill with files | FT-OPS-01 (complete), FT-PHOTO-01 (file copy), G-01…G-10 | 3 + owner |
+| VS12 | P2 by value | Build in this order and stop where the clock says (section 5 cuts from the end): quick registration (CAP-11), packs (CAP-09), discount if D-04 allows (CAP-22), split payment (CAP-21), shortcuts and multiplier (CAP-26), denominations (CAP-36), sounds (CAP-27), receipt code (CAP-25), barcode labels (CAP-16), one-line correction, uncounted list and count from item (CAP-42), setup checklist and attention extras (CAP-49), second-tab takeover, outlet switcher if D-02 (CAP-06), installable app (CAP-58), report print and export (CAP-52), CSV/XLSX import (CAP-12) | FT-PROD-02, FT-IMPORT-01, FT-PROD-01 and E2E-PROD-01 (labels), E2E-POS-03, E2E-POS-05, remaining parts of E2E-POS-02 | 6 |
+| VS13 | Hardening and go-live | Full regression; UXT-01/03 timing; accessibility and layout checks (COMMON §5.6, §10); HW-01…HW-06; UXV in the preview Codespace; gate G-01…G-12; real setup in production; go-live | All | 4 |
+
+## 4. Timeline and checkpoints (WIB)
+
+The target is three days of implementation from the owner's final execution authorization (D0), which follows the visual approval (B-12) and the package approval (B-01); it is not guaranteed. P1 totals about 38 agent hours (VS0–VS11) plus 4 for VS13, so P2 is planned to be partly cut unless work runs ahead. Hours count from the start of Day 1.
+
+| When | Work | Checkpoint (agent reports in Indonesian) |
+|---|---|---|
+| D0 | Owner approves the interactive preview and this package, gives the execution authorization and answers what it can (D-02, D-03 first) | **CP-0** publication: docs and contracts pushed after the secret scan |
+| Day 1, hours 0–16 | VS0–VS3 | **CP-1 (M1)** first end-to-end cash sale with receipt green in CI |
+| Day 1 hour 16 → Day 2 hour 34 | VS4–VS8; the owner runs the Hostinger Agent setup (07 §3, §12) in parallel | **CP-2** selling, shift, after-sale and stock flows green |
+| Day 2 hour 34 → Day 3 hour 50 | VS9–VS11 | **CP-3** all P1 released to production on owner authorization, holding only `kasir:install` data; backup and restore drill passed; preview Codespace ready for practice |
+| Day 3, hours 50–56 | VS12 | **CP-4** P2 frozen; cuts listed |
+| Day 3, hours 56–64 | VS13; staff practice and UXV in the preview | **CP-5** go/no-go with the owner on gate results |
+| Day 3 evening | Real setup in production and go-live, or a reported slip with a new date | — |
+
+**At every checkpoint** the agent links the CI screenshot pack (phone and desktop) and says how to open the preview Codespace; the Codespace is deleted after the review.
+
+**Slip rules:**
+- If CP-1 is later than hour 20, cut from the end of section 5 immediately.
+- If CP-3 is later than hour 54, VS12 is skipped.
+- If P1 is incomplete at CP-5, go-live moves: P1 is never shipped partially.
+
+## 5. Scope cut order
+
+Cut first → last (the reverse of the VS12 build order). A cut removes the feature completely: no menu, button or route. It is listed in the release notes and in FT-CONTRACT-01's cut list (G-05).
+
+1. CAP-12 CSV/XLSX import (fallback: product form with "Simpan & tambah lagi")
+2. CAP-52 report print and CSV export
+3. CAP-58 installable app (bookmark instead)
+4. CAP-06 outlet switcher (only relevant if D-02 = several)
+5. Second-tab takeover (one tab per counter is instructed)
+6. CAP-49 setup checklist and extra attention items
+7. CAP-42 one-line correction, uncounted list, count from item page (full counts remain)
+8. CAP-16 barcode labels (items without a barcode are found by name or product code)
+9. CAP-25 receipt code (type the receipt number)
+10. CAP-27 scan sounds
+11. CAP-36 denomination calculator (enter the total)
+12. CAP-26 extra shortcuts and multiplier (pointer and focused-button commits remain)
+13. CAP-21 split payment
+14. CAP-22 discount (also removed if D-04 = no discounts)
+15. CAP-09 packs (enter base quantities)
+16. CAP-11 quick registration at scan (register on the Produk page; the unknown list keeps codes)
+
+Never cut: any P1 capability, business rules, authorization, idempotency, the stock ledger, shift reconciliation, backups or the release gate.
+
+## 6. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Schedule overrun | P1-first order, checkpoints, cut list, no partial P1 |
+| Scanner behaviour differs by model | Classifier threshold adjustable on SCR-DEVICE; diagnostics; HW-01/02 |
+| Printer layouts differ | 58/80 mm views, browser setup guide, HW-03/05 |
+| VPS headroom or sibling impact | B-03 inventory, limits, Concurrent builds = 1, G-08 before and after |
+| Server operator oversteps | Hostinger Agent prompt scoped to `kasir-*` names, read-only first, approval per step, sibling check after each change (07 §12) |
+| Shared rules drift between the apps | Change COMMON-STANDARD first, bump its version, log it in §15; B-11 |
+| Remote environment or quota limits | GitHub Actions fallback for every test level; Codespace stopped when idle and deleted after checkpoints; CI screenshot pack as the visual fallback |
+| Late business decisions | Defaults and feature flags; decisions change configuration, not code |
+| Concurrency or valuation defects | FT-SALE-02, FT-INV-01/02 vectors, `kasir:integrity` after every deploy |
+| Photo uploads strain memory or disk | Browser pre-shrink, one processing slot, 10 MB and 24 MP limits, volume size reviewed (07 §8) |
+| Visual approval or the final comparison with Latansa Jogja arrives late | Coding waits for B-12; B-11 only blocks claims of ecosystem consistency and the first release, not the slices |
+| Go-live data entry burden | Import (P2), quick registration (P2), "Simpan & tambah lagi" |
+
+## 7. Execution bootstrap prompt
+
+```text
+You are the execution agent for Kasir Latansa: repository yusufarst/kasir-latansa, branch main.
+Read AGENTS.md, then docs/08-EXECUTION.md; open COMMON-STANDARD.md and other docs only at the
+sections a slice needs. Start every session by reading CI status on main and the progress log.
+The owner approved the package, the visual direction and execution on 2026-12-05 (B-01, B-12 closed).
+The approved preview (docs/04 section 14) is a reference, not a pixel-perfect contract: rebuild it
+with shadcn/ui and the tokens, never copy its code, keep the Warm Bronze identity and improve
+hierarchy, spacing, navigation, motion, accessibility and usability where it helps. Its preview
+strip (Peran, Kurangi gerak, Atur ulang data), demo data and simulated states never reach the app.
+Costing is on (D-01, BR-15); the logo is a private asset served by brand.logo (D-10). Product photos follow COMMON-STANDARD
+section 3.7, and every list shows the No. column of section 5.4. Route models and effort as in
+CLAUDE.md (Model routing).
+Build slices VS0 to VS13 in order, exactly as specified by COMMON-STANDARD.md, docs/01-07 and
+contracts/*.json (authoritative; do not redesign). Build every screen phone first (360x800), then
+tablet and desktop. Work only in Claude Code Cloud sessions and GitHub Actions: no local Docker
+Desktop, no VPS, Coolify or DNS access, no production changes; server work belongs to the owner and
+the Hostinger Agent (docs/07-DEPLOYMENT.md section 12). Per slice: branch vsN-name, implement end to
+end, add the listed tests, open a pull request, squash-merge it when the gate check is green (never
+bypass a failing check), update the progress log in docs/08-EXECUTION.md section 8. At VS0 verify
+current stable versions with Context7 and lock them. Run Gitleaks before every push; never commit
+secrets, .env files, private or real data; fixtures stay synthetic. Pending owner decisions use the
+build defaults in docs/01-PRODUCT.md section 7. Keep incremental cost at Rp0: never enable billable
+features or paid usage. If time runs short, cut P2 in the order of section 5 and report each cut;
+never cut P1, business rules, authorization, idempotency, the stock ledger, shift reconciliation,
+backups or the release gate. Merge a release pull request only when the owner authorizes that
+release. Stop and ask only for missing access, risk to other applications, paid usage, an
+unresolved correctness or security blocker, or a destructive action. Report in Indonesian at CP-1
+to CP-5: done, test results, cuts, blockers, next step.
+```
+
+## 8. Progress log
+
+Updated by the execution agent after each merged slice. Planning state (2026-12-05): baseline v1.3 conforms to COMMON-STANDARD 1.4.1, SHA-256 `ff1051a1819d37d1b6f176245fd7f3b4df316518c70e3fc1b92ac36899678f74`. 1.4.1 is the owner-approved technical UX amendment of the same day (toasts never cover a sticky action bar, preview overlays below the strip, no **Layar** control) plus adaptive model routing (CLAUDE.md); it is not the visual approval. Latansa Jogja re-adopted 1.4.1 the same day with the same SHA-256 (it links the canonical copy; it had adopted 1.4.0, SHA-256 `2b606c22df62f89e77447b2749a11cbc8dc5daa689310fe1b339be36caa9d35d`). The owner's final correction of 2026-12-05 is applied: independent product identities (Kasir Latansa in Latansa Warm Bronze, Latansa Jogja in Latansa Corporate Navy), exactly three roles (Owner, Admin Operasional, Kasir) with least privilege and role start pages, the operational Beranda (W-12A), and the interactive preview `KASIR-LATANSA-INTERACTIVE-PREVIEW.html` as the review artifact, sent to the owner privately and never committed. The earlier DesainPakeAI prototype (the owner's visual revision of 2026-12-04 and its rendered check of 2026-12-05) stays a reference only and still shows Corporate Navy. Building the preview surfaced one rule, now recorded: quick registration on the Kasir screen posts the shelf quantity as an opening count (BR-32). On 2026-12-05 the owner approved the package, COMMON-STANDARD 1.4.1 and the visual direction, and authorized publication and execution (B-01, B-12 closed). Final decisions: costing on with moving average (D-01, `KASIR_COSTING=on`), and the original logo as a private production asset served by `brand.logo` from the files volume (D-10). Publication runs the secret scan and private-term check on the staged files; Gitleaks scans the full history in CI from VS0.
+
+| Slice | PR | Merged (WIB) | Tests | Notes and cuts |
+|---|---|---|---|---|
+| VS0 | — | — | — | — |

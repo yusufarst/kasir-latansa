@@ -1,0 +1,110 @@
+{
+  "$comment": "Authoritative, server-enforced permission contract for Kasir Latansa. Loaded at runtime by App/Support/Permissions and cached; every route in contracts/actions.json names one of these keys. Hiding UI is never the control. Change only together with tests FT-ACL-01/FT-ACL-02. Planning baseline 2026-12-05 with the owner's final roles (Owner, Admin Operasional, Kasir; COMMON-STANDARD §4), owner review pending (D-04, D-05, D-06 set defaults here).",
+  "version": 1,
+  "pseudo": {
+    "guest": "Signed-out visitor",
+    "auth": "Any active signed-in user",
+    "public": "No session required (health and version endpoints)"
+  },
+  "permissions": {
+    "pos.sell": { "label": "Berjualan di Kasir", "desc": "Use the Kasir screen and checkout in an own open shift; list own sales and shifts (R-VIEW)." },
+    "pos.discount": { "label": "Memberi diskon", "desc": "Apply a transaction discount (BR-04). Granted to nobody when KASIR_DISCOUNT=off (R7)." },
+    "shift.own": { "label": "Shift sendiri", "desc": "Open, cash in/out, count and close the user's own shift (R4)." },
+    "shift.manage": { "label": "Kelola semua shift", "desc": "View every shift of the outlet and close another user's shift (R4)." },
+    "sales.view_all": { "label": "Lihat semua transaksi", "desc": "List and filter all sales and returns of the outlet." },
+    "sales.reprint": { "label": "Cetak ulang struk", "desc": "Reprint receipts marked SALINAN." },
+    "sales.void": { "label": "Batalkan transaksi", "desc": "Void a completed sale while its shift is open (BR-10)." },
+    "sales.return": { "label": "Retur", "desc": "Record returns and refunds (BR-11, BR-12)." },
+    "stock.view": { "label": "Lihat stok", "desc": "Stock balances, stock cards and stock documents." },
+    "stock.receive": { "label": "Terima barang", "desc": "Post receiving documents with cost (BR-17)." },
+    "stock.issue": { "label": "Keluarkan barang", "desc": "Post issue documents (BR-18)." },
+    "stock.count": { "label": "Hitung stok", "desc": "Create, edit and cancel count drafts." },
+    "stock.count_post": { "label": "Posting hitung stok", "desc": "Post counts and one-line quick corrections (BR-16)." },
+    "products.view": { "label": "Lihat produk", "desc": "Product lists and product search outside the Kasir screen." },
+    "products.manage": { "label": "Kelola produk", "desc": "Create and edit products, barcodes, packs and photos; quick registration. Price fields need products.price (R6)." },
+    "products.price": { "label": "Atur harga jual", "desc": "Set or change selling prices." },
+    "products.import": { "label": "Impor produk", "desc": "CSV or Excel (.xlsx) import of products and opening stock (D-07)." },
+    "categories.manage": { "label": "Kelola kategori", "desc": "Create, rename and deactivate categories." },
+    "reports.view": { "label": "Lihat laporan", "desc": "Beranda and reports (BR-30) without cost or profit; the Beranda composition follows the role (start_pages)." },
+    "reports.costing": { "label": "Lihat HPP dan laba", "desc": "Cost, stock value and gross profit; granted to nobody when KASIR_COSTING=off (R7, R8)." },
+    "settings.manage": { "label": "Pengaturan outlet", "desc": "Outlet and receipt settings, negative-stock policy, payment methods and units." },
+    "users.manage": { "label": "Kelola pengguna", "desc": "Create users, assign roles and outlets, reset passwords, deactivate (R2, R3)." },
+    "audit.view": { "label": "Lihat log aktivitas", "desc": "Read the audit log." },
+    "approvals.give": { "label": "Memberi persetujuan", "desc": "Approve requests with a PIN; the approver also needs the target permission (R5)." }
+  },
+  "roles": {
+    "owner": {
+      "label": "Owner",
+      "desc": "Complete visibility and control: executive Beranda, financial and operational reports, products and stock, users, outlet settings and the audit log.",
+      "grants": ["*"]
+    },
+    "admin": {
+      "label": "Admin Operasional",
+      "desc": "Daily operations: products, categories, photos, barcodes and selling prices; receiving, issuing and stock counts; shift and sale supervision with PIN approvals; operational Beranda and reports; covers the counter when needed. Never users, settings, the audit log or cost and profit figures (R2).",
+      "grants": [
+        "pos.sell", "pos.discount", "shift.own", "shift.manage",
+        "sales.view_all", "sales.reprint", "sales.void", "sales.return",
+        "stock.view", "stock.receive", "stock.issue", "stock.count", "stock.count_post",
+        "products.view", "products.manage", "products.price", "products.import", "categories.manage",
+        "reports.view", "approvals.give"
+      ]
+    },
+    "cashier": {
+      "label": "Kasir",
+      "desc": "The Kasir screen: scanning, cart, payment and receipts in an own shift; own sales history and reprints (R-VIEW).",
+      "grants": ["pos.sell", "shift.own", "sales.reprint"]
+    }
+  },
+  "start_pages": {
+    "$comment": "Role start pages (COMMON-STANDARD §5.4). The route opened after sign-in and by the logo; compositions are defined in docs/04 §5.1, W-12 and W-12A.",
+    "owner": { "route": "dashboard", "composition": "executive" },
+    "admin": { "route": "dashboard", "composition": "operational" },
+    "cashier": { "route": "pos.index" }
+  },
+  "approvals": {
+    "ttl_seconds": 300,
+    "pin": { "digits": 6, "max_failures": 5, "lock_minutes": 15, "rejected": ["000000", "111111", "123456", "654321"] },
+    "rule": "A user who lacks the action's permission but holds requester_needs may request an approval; approvers satisfy R5. Tokens are single-use and bound to the action, the binds values, the requester and the outlet.",
+    "actions": {
+      "pos.discount": {
+        "label": "Diskon transaksi",
+        "requester_needs": ["pos.sell"],
+        "approver_needs": ["pos.discount"],
+        "binds": ["discount_type", "discount_value"]
+      },
+      "sales.void": {
+        "label": "Batalkan transaksi",
+        "requester_needs": ["pos.sell"],
+        "approver_needs": ["sales.void"],
+        "binds": ["sale_id"]
+      },
+      "sales.return": {
+        "label": "Retur",
+        "requester_needs": ["pos.sell"],
+        "approver_needs": ["sales.return"],
+        "binds": ["sale_id"]
+      },
+      "products.quick_register": {
+        "label": "Daftar barcode atau isi harga di Kasir",
+        "requester_needs": ["pos.sell"],
+        "approver_needs": ["products.manage", "products.price"],
+        "binds": ["mode", "code", "product_id"]
+      }
+    }
+  },
+  "feature_flags": {
+    "KASIR_DISCOUNT": { "default": "on", "values": ["on", "off"], "when_off": "pos.discount is granted to nobody; discount UI and the pos.discount approval are hidden (D-04)." },
+    "KASIR_COSTING": { "default": "on", "values": ["on", "off"], "when_off": "reports.costing is granted to nobody; receiving cost is optional; profit, stock value and cost flags are hidden (D-01)." }
+  },
+  "rules": {
+    "R1": "Outlet scope: outlet-owned records are read and written only within the user's assigned outlets (owner: all outlets). Enforced by policies and scoped queries; route model binding never crosses outlets; a record outside the user's outlets returns 404 NOT_FOUND and never data (COMMON-STANDARD §4).",
+    "R2": "Owner-only permissions: users.manage, settings.manage, audit.view and reports.costing belong to the owner role alone, so only an Owner creates, edits, resets or deactivates accounts, assigns roles and outlets, or changes outlet settings. FT-ACL-01 fails if admin or cashier gains any of them.",
+    "R3": "Nobody deactivates, demotes or removes outlets from their own account; at least one active owner always exists.",
+    "R4": "shift.own acts only on the user's own shift. Closing another user's shift requires shift.manage and records closed_by; the blind count is entered by the closer.",
+    "R5": "Approver (BR-25): active, assigned to the outlet, holds approver_needs and approvals.give, has a PIN, is not the requester, PIN not locked; in practice an Admin Operasional or an Owner. Each attempt is audited.",
+    "R6": "Selling prices: price fields are accepted only from holders of products.price or under a products.quick_register approval, otherwise FORBIDDEN. A product saved with price 0 is not sellable until priced and appears as a Beranda attention item (BR-20).",
+    "R7": "Feature flags remove capabilities completely (feature_flags); hidden features have no menu, button or placeholder.",
+    "R8": "Cost data (harga beli, HPP, stock value) is shown only on receiving screens and documents to holders of stock.receive, and in reports to holders of reports.costing; never on Kasir screens or receipts.",
+    "R-VIEW": "Without sales.view_all, holders of pos.sell list only their own sales and shifts, but may open any sale of their outlet by its exact number (receipt) to reprint or return it."
+  }
+}
