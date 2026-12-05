@@ -8,14 +8,10 @@ import { describe, expect, it } from 'vitest';
 type Action = { id: string; target: string; scr: string };
 
 const NOT_YET_BUILT = [
-    'SHELL-SHIFT-MENU',
-    'SHELL-CASH-IN',
-    'SHELL-CASH-OUT',
     'SHELL-HID-SCAN',
     'SHELL-KEY-F2',
     'SHELL-KEY-CTRL-ENTER',
     'HOME-MIX',
-    'POS-STALE-CONTINUE',
     'POS-MULTIPLIER',
     'POS-KEY-F9',
     'POS-UNKNOWN-REGISTER',
@@ -26,11 +22,8 @@ const NOT_YET_BUILT = [
     'PAY-REMOVE-METHOD',
     'DISC-APPLY',
     'DISC-BACK',
-    'CASH-BACK',
     'QREG-BACK',
     'APPR-BACK',
-    'CLOSE-DENOMS',
-    'CLOSE-RECOUNT',
     'RET-ALL',
     'RCV-REGISTER',
     'ISS-SCAN',

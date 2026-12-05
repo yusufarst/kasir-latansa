@@ -4,6 +4,8 @@ import {
     type LucideIcon,
     Package,
     PackagePlus,
+    ReceiptText,
+    ScanBarcode,
     Settings,
     UserPlus,
     Warehouse,
@@ -13,8 +15,10 @@ import { index as adminIndex } from '@/routes/admin';
 import { create as usersCreate, index as usersIndex } from '@/routes/admin/users';
 import { index as categoriesIndex } from '@/routes/categories';
 import { edit as pinEdit } from '@/routes/pin';
+import { index as posIndex } from '@/routes/pos';
 import { create as productsCreate, index as productsIndex } from '@/routes/products';
 import { edit as profileEdit } from '@/routes/profile';
+import { index as shiftsIndex } from '@/routes/shifts';
 import { index as stockIndex } from '@/routes/stock';
 import { index as documentsIndex } from '@/routes/stock/documents';
 import { create as receiveCreate } from '@/routes/stock/receive';
@@ -65,6 +69,26 @@ export const BOTTOM_NAV: Record<Role, string[]> = {
 
 export function navigation(): NavEntry[] {
     return [
+        {
+            action: 'SHELL-NAV-POS',
+            label: 'Kasir',
+            icon: ScanBarcode,
+            href: posIndex.url(),
+            perm: 'pos.sell',
+            match: '/pos',
+            section: 'jual',
+        },
+        {
+            // Transaksi opens Shift until Penjualan (sales.index, VS7) is built; its permission widens then.
+            action: 'SHELL-NAV-SALES',
+            label: 'Transaksi',
+            icon: ReceiptText,
+            href: shiftsIndex.url(),
+            perm: 'shift.own|shift.manage',
+            match: '/shifts',
+            section: 'jual',
+            subs: [{ label: 'Shift', href: shiftsIndex.url(), perm: 'shift.own|shift.manage', match: '/shifts' }],
+        },
         {
             action: 'SHELL-NAV-STOCK',
             label: 'Stok',

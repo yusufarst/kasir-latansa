@@ -1,4 +1,4 @@
-import { Head, setLayoutProps, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { CircleAlert, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
@@ -12,8 +12,8 @@ import { type CheckoutPayment, PayDialog, type PaymentMethod } from '@/component
 import { type Category, CategoryChips, ProductGrid } from '@/components/pos/product-grid';
 import { ResultPanel, type SaleResult } from '@/components/pos/result-panel';
 import { type FieldMessage, ScanField } from '@/components/pos/scan-field';
+import { ShiftChip } from '@/components/shifts/shift-chip';
 import { Alert } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -46,7 +46,7 @@ import {
 } from '@/lib/catalog';
 import { CommitSession, type CommitOutcome, type StatusReply } from '@/lib/commit';
 import { loadDevice, safeStorage } from '@/lib/device';
-import { formatQty, formatQtyUnit } from '@/lib/format';
+import { formatDateTime, formatQty, formatQtyUnit } from '@/lib/format';
 import { getJson, HttpError, requestJson } from '@/lib/http';
 import { normalizeCode } from '@/lib/scanner';
 import { isDialogOpen } from '@/lib/shell';
@@ -57,8 +57,10 @@ import { newUuid } from '@/lib/uuid';
 import { cn } from '@/lib/utils';
 import { lookup as catalogLookup } from '@/routes/catalog';
 import { checkout } from '@/routes/pos';
+import { isStale, sessionStore } from '@/lib/shift';
 import { status as checkoutStatus } from '@/routes/pos/checkout';
 import { receipt } from '@/routes/sales';
+import { edit as closeEdit } from '@/routes/shifts/close';
 import type { Highlight } from '@/components/pos/cart-lines';
 
 type Shift = {
@@ -117,14 +119,31 @@ function Banner({ tone, children }: { tone: 'warning' | 'error'; children: React
 export default function PosIndex({ outlet, shift, suggestedFloat, paymentMethods, categories, can }: Props) {
     const { auth } = usePage().props;
 
-    if (shift === null) return <OpenShift suggestedFloat={suggestedFloat} />;
+    if (shift === null) {
+        return (
+            <>
+                <Head title="Kasir" />
+                <div className="flex justify-end px-6 pt-6 max-md:hidden">
+                    <ShiftChip />
+                </div>
+                <OpenShift suggestedFloat={suggestedFloat} />
+            </>
+        );
+    }
 
     if (shift.status === 'COUNTED') {
         return (
             <PageBody width="task">
-                <h1 className="sr-only">Kasir</h1>
+                <Head title="Kasir" />
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
+                    <h1 className="text-title-page">Kasir</h1>
+                    <ShiftChip className="max-md:hidden" />
+                </div>
                 <Banner tone="warning">
-                    <span>Shift sedang ditutup. Pilih Kembali berjualan untuk melanjutkan.</span>
+                    <span>
+                        Shift sedang ditutup. Buka menu Shift di bagian atas, lalu pilih Tutup shift untuk menyelesaikan
+                        atau kembali berjualan.
+                    </span>
                 </Banner>
             </PageBody>
         );
@@ -235,6 +254,12 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
     const sessionState = useSyncExternalStore(commit.subscribe.bind(commit), () => commit.state);
     const locked = sessionState !== 'idle';
 
+    // ---- Stale shift (POS-STALE-CLOSE, POS-STALE-CONTINUE): non-blocking, hidden for this session ----
+    const ownShift = usePage().props.ownShift;
+    const staleKey = `kasir:stale-dismissed:${ownShift?.id ?? 0}`;
+    const [staleDismissed, setStaleDismissed] = useState(() => sessionStore()?.getItem(staleKey) === '1');
+    const stale = ownShift !== null && ownShift.status === 'OPEN' && isStale(ownShift.openedAt) && !staleDismissed;
+
     // ---- Screen state --------------------------------------------------------------------------------
     const [message, setMessage] = useState<FieldMessage | null>(null);
     const [banner, setBanner] = useState<{ tone: 'warning' | 'error'; text: string } | null>(null);
@@ -256,11 +281,6 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
     const [editing, setEditing] = useState<number | null>(null);
     const [scanIgnored, setScanIgnored] = useState(false);
     const ignoredTimer = useRef<number | undefined>(undefined);
-
-    // The header chip of phones lives in the shell's top bar.
-    useEffect(() => {
-        setLayoutProps<{ chip: ReactNode }>({ chip: <Badge variant="secondary">Shift buka</Badge> });
-    }, []);
 
     useEffect(() => {
         refocus();
@@ -659,9 +679,7 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                         <h1 className="text-title-page">
                             Kasir <span className="font-normal text-muted-foreground">· {outlet.name}</span>
                         </h1>
-                        <Badge variant="secondary" className="max-md:hidden">
-                            Shift buka
-                        </Badge>
+                        <ShiftChip className="max-md:hidden" />
                     </div>
 
                     <div className="grid gap-3">
@@ -701,6 +719,46 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                                 ) : (
                                     <span>Memeriksa transaksi sebelumnya…</span>
                                 )}
+                            </Banner>
+                        )}
+                        {stale && ownShift && (
+                            <Banner tone="warning">
+                                <span>
+                                    Shift ini dibuka sejak {formatDateTime(ownShift.openedAt)}. Jika uang laci sudah
+                                    disetor, tutup shift dulu.
+                                </span>
+                                <div className="flex flex-wrap gap-2">
+                                    <Button
+                                        asChild
+                                        variant="outline"
+                                        size="sm"
+                                        className="bg-background text-foreground"
+                                    >
+                                        <Link
+                                            href={closeEdit.url({ shift: ownShift.id })}
+                                            data-action="POS-STALE-CLOSE"
+                                        >
+                                            Tutup shift
+                                        </Link>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        data-action="POS-STALE-CONTINUE"
+                                        className="bg-background text-foreground"
+                                        onClick={() => {
+                                            try {
+                                                sessionStore()?.setItem(staleKey, '1');
+                                            } catch {
+                                                // Hidden for this page view only when the storage is blocked.
+                                            }
+                                            setStaleDismissed(true);
+                                        }}
+                                    >
+                                        Lanjutkan
+                                    </Button>
+                                </div>
                             </Banner>
                         )}
                         {banner && <Banner tone={banner.tone}>{banner.text}</Banner>}

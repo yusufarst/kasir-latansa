@@ -11,8 +11,7 @@ use Illuminate\Support\Facades\Storage;
 /**
  * kasir:integrity (docs/03 §11, FT-OPS-01): read-only checks in one REPEATABLE READ snapshot, a
  * pass or fail line each, exit code 1 on any failure. The checks follow the data that exists:
- * INV-03 (returns) joins with VS7 and INV-06 (closed shift totals) with VS6, next to the writes
- * they guard.
+ * INV-03 (returns) joins with VS7, next to the writes it guards; until then cash refunds are 0.
  */
 class KasirIntegrity extends Command
 {
@@ -102,6 +101,18 @@ class KasirIntegrity extends Command
                 WHERE (l.track_stock AND (coalesce(m.sold, 0) <> 1 OR m.q <> -l.qty_milli))
                    OR (NOT l.track_stock AND m.source_id IS NOT NULL)
                    OR (l.track_stock AND coalesce(m.voided, 0) <> CASE WHEN s.status = 'VOIDED' THEN 1 ELSE 0 END)
+                SQL],
+            ['INV-06', 'Closed shift totals equal their recomputation (BR-09)', <<<'SQL'
+                SELECT h.id FROM shifts h
+                WHERE h.status = 'CLOSED' AND (
+                    h.counted_cash IS NULL OR h.expected_cash IS NULL
+                    OR h.cash_sales <> (SELECT coalesce(sum(p.amount), 0) FROM sale_payments p JOIN sales x ON x.id = p.sale_id
+                                        WHERE x.shift_id = h.id AND x.status = 'COMPLETED' AND p.kind = 'cash')
+                    OR h.cash_refunds <> 0
+                    OR h.cash_in <> (SELECT coalesce(sum(amount), 0) FROM cash_movements WHERE shift_id = h.id AND direction = 'in')
+                    OR h.cash_out <> (SELECT coalesce(sum(amount), 0) FROM cash_movements WHERE shift_id = h.id AND direction = 'out')
+                    OR h.expected_cash <> h.opening_float + h.cash_sales - h.cash_refunds + h.cash_in - h.cash_out
+                    OR h.difference <> h.counted_cash - h.expected_cash)
                 SQL],
             ['INV-07', 'Each sale belongs to an open shift of its outlet and cashier', <<<'SQL'
                 SELECT s.number FROM sales s JOIN shifts h ON h.id = s.shift_id

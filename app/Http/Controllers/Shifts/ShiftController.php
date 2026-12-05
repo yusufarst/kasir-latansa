@@ -9,14 +9,125 @@ use App\Support\BusinessTime;
 use App\Support\Commit;
 use App\Support\CommitResult;
 use App\Support\OutletContext;
+use App\Support\Permissions;
+use App\Support\Shifts\ShiftCash;
+use App\Support\Shifts\ShiftSummary;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Inertia\Response;
 
-/** Shift open, commit C-12 (BR-08, BR-09): the partial unique index decides a second open. */
+/**
+ * Shifts: open (C-12, the partial unique index decides a second open), the list (SCR-SHIFTS), the
+ * detail (SCR-SHIFT) and the recap print (PR-06). Without shift.manage a user sees only own shifts
+ * (R4); everything stays within the active outlet (R1).
+ */
 class ShiftController
 {
+    public const PER_PAGE = 25;
+
+    public function index(Request $request, OutletContext $outlet): Response|JsonResponse
+    {
+        $user = $request->user();
+        $manage = Permissions::has($user, 'shift.manage');
+        $data = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'status' => ['nullable', Rule::in(['OPEN', 'COUNTED', 'CLOSED'])],
+            'user' => ['nullable', 'integer'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ], ['to.after_or_equal' => 'Tanggal akhir sebelum tanggal awal.']);
+        if (! empty($data['from']) && ! empty($data['to']) && CarbonImmutable::parse($data['from'])->diffInDays(CarbonImmutable::parse($data['to'])) > 365) {
+            throw ValidationException::withMessages(['to' => 'Rentang tanggal paling lama 366 hari.']);
+        }
+        $page = (int) ($data['page'] ?? 1);
+        $userFilter = $manage && ! empty($data['user']) ? (int) $data['user'] : null;
+
+        $query = DB::table('shifts as h')->join('users as u', 'u.id', '=', 'h.user_id')
+            ->where('h.outlet_id', $outlet->id())
+            ->when(! $manage, fn ($q) => $q->where('h.user_id', $user->id))
+            ->when($userFilter, fn ($q, $id) => $q->where('h.user_id', $id))
+            ->when($data['status'] ?? null, fn ($q, $st) => $q->where('h.status', $st))
+            ->when($data['from'] ?? null, fn ($q, $d) => $q->where('h.business_date', '>=', $d))
+            ->when($data['to'] ?? null, fn ($q, $d) => $q->where('h.business_date', '<=', $d));
+        $total = (clone $query)->count();
+        $rows = $query->orderByDesc('h.opened_at')->orderByDesc('h.id')->forPage($page, self::PER_PAGE)
+            ->get(['h.id', 'h.status', 'h.business_date', 'h.opened_at', 'h.closed_at', 'h.difference', 'u.name as cashier']);
+
+        $from = ($page - 1) * self::PER_PAGE + 1;
+        $list = [
+            'from' => $from,
+            'total' => $total,
+            'data' => $rows->map(fn ($r) => [
+                'id' => (int) $r->id,
+                'status' => $r->status,
+                'cashier' => $r->cashier,
+                'date' => $r->business_date,
+                'openedAt' => $r->opened_at,
+                'closedAt' => $r->closed_at,
+                // A difference is shown once the shift is closed (BR-09, blind count).
+                'difference' => $r->status === 'CLOSED' ? (int) $r->difference : null,
+            ])->all(),
+            'nextPage' => $from + $rows->count() - 1 < $total ? $page + 1 : null,
+        ];
+        if ($request->wantsJson()) {
+            return response()->json($list);
+        }
+
+        return Inertia::render('shifts/index', [
+            'shifts' => $list,
+            'filters' => ['from' => $data['from'] ?? null, 'to' => $data['to'] ?? null, 'status' => $data['status'] ?? null, 'user' => $userFilter],
+            'cashiers' => $manage
+                ? DB::table('users as u')->whereExists(fn ($e) => $e->from('shifts')->whereColumn('shifts.user_id', 'u.id')->where('shifts.outlet_id', $outlet->id()))
+                    ->orderByRaw('lower(u.name)')->get(['u.id', 'u.name'])
+                : [],
+            'can' => ['manage' => $manage],
+        ]);
+    }
+
+    public function show(Request $request, Shift $shift, OutletContext $context): Response
+    {
+        $this->authorizeView($request, $shift, $context);
+        $user = $request->user();
+
+        return Inertia::render('shifts/show', [
+            'shift' => ShiftSummary::for($shift, $user),
+            'cashMovements' => DB::table('cash_movements as m')->join('users as u', 'u.id', '=', 'm.user_id')
+                ->where('m.shift_id', $shift->id)->orderBy('m.id')
+                ->get(['m.id', 'm.direction', 'm.amount', 'm.reason', 'm.note', 'm.created_at', 'u.name as user'])
+                ->map(fn ($m) => ['id' => (int) $m->id, 'direction' => $m->direction, 'amount' => (int) $m->amount, 'reason' => $m->reason, 'note' => $m->note, 'at' => $m->created_at, 'user' => $m->user])->all(),
+            'counts' => ShiftSummary::revealsExpected($shift, $user)
+                ? DB::table('shift_counts as c')->join('users as u', 'u.id', '=', 'c.counted_by')->where('c.shift_id', $shift->id)->orderBy('c.seq')
+                    ->get(['c.seq', 'c.counted_cash', 'c.expected_cash', 'c.created_at', 'u.name as user'])
+                    ->map(fn ($c) => ['seq' => (int) $c->seq, 'counted' => (int) $c->counted_cash, 'expected' => (int) $c->expected_cash, 'at' => $c->created_at, 'user' => $c->user])->all()
+                : [],
+            'can' => ['close' => $shift->status !== 'CLOSED' && ShiftCash::mayAct($user, $shift), 'print' => $shift->status === 'CLOSED'],
+        ]);
+    }
+
+    public function print(Request $request, Shift $shift, OutletContext $context): HttpResponse
+    {
+        $this->authorizeView($request, $shift, $context);
+        abort_unless($shift->status === 'CLOSED', 404);
+
+        return response()->view('print.shift', ['s' => ShiftSummary::for($shift, $request->user()), 'outlet' => $shift->outlet, 'paperWidth' => 58])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function authorizeView(Request $request, Shift $shift, OutletContext $context): void
+    {
+        abort_unless($context->allows($shift->outlet_id), 404); // R1
+        $user = $request->user();
+        abort_unless($shift->user_id === $user->id || Permissions::has($user, 'shift.manage'), 403); // R4
+    }
+
     public function store(Request $request, OutletContext $context): RedirectResponse
     {
         $outlet = $context->current();
