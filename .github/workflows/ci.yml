@@ -71,10 +71,10 @@ jobs:
         run: npm run types
       - name: Vitest
         run: npx vitest run
+      - name: Vite build (Inertia pages in Pest render through the manifest)
+        run: npm run build
       - name: Pest (PostgreSQL 18, includes FT-CONTRACT-01)
         run: php artisan test
-      - name: Vite build
-        run: npm run build
       - name: Audits
         run: |
           composer audit
@@ -122,6 +122,7 @@ jobs:
           php artisan key:generate
           npm run build
           php artisan migrate --force --seed --seeder='Database\Seeders\DemoSeeder'
+          mkdir -p storage/logs # ignored by Git, so absent in a fresh checkout
           nohup php artisan serve --host=127.0.0.1 --port=8000 > storage/logs/serve.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/up > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:8000/up > /dev/null
