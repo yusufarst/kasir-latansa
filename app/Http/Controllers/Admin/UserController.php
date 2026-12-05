@@ -12,9 +12,11 @@ use App\Support\CommitResult;
 use App\Support\OptimisticLock;
 use App\Support\Sessions;
 use App\Support\TemporaryPassword;
+use App\Support\Tx;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -76,42 +78,25 @@ class UserController
     public function store(Request $request): RedirectResponse
     {
         $request->merge(['username' => Str::lower(trim((string) $request->input('username')))]);
-        // A retry of a create that already committed must replay, not fail as a taken username.
-        $replayOf = Str::isUuid((string) $request->input('client_uuid'))
-            ? DB::table('idempotency_keys')->where('key', $request->input('client_uuid'))
-                ->where('user_id', $request->user()->id)->where('action', 'admin.users.store')->value('result_id')
-            : null;
         $data = $request->validate($this->rules() + [
-            'username' => ['required', 'string', 'regex:/^[a-z0-9._-]{3,30}$/', Rule::unique('users', 'username')->ignore($replayOf)],
+            'username' => ['required', 'string', 'regex:/^[a-z0-9._-]{3,30}$/'],
             'client_uuid' => ['required', 'uuid'],
         ], $this->messages());
         $outletIds = $data['role'] === Role::Owner->value ? [] : array_values(array_unique(array_map('intval', $data['outlet_ids'] ?? [])));
         sort($outletIds);
         $owner = $request->user();
-        $plain = null;
+        // Hashing is slow on purpose: done before the transaction, never while holding locks.
+        $plain = TemporaryPassword::generate();
+        $hash = Hash::make($plain);
 
-        $result = Commit::run($owner, 'admin.users.store', $data['client_uuid'], [
-            'name' => trim($data['name']), 'username' => $data['username'], 'role' => $data['role'], 'outlet_ids' => $outletIds,
-        ], function () use ($data, $outletIds, $owner, &$plain): CommitResult {
-            $plain = TemporaryPassword::generate();
-            $user = User::query()->create([
-                'name' => trim($data['name']),
-                'username' => $data['username'],
-                'role' => $data['role'],
-                'password' => $plain,
-                'is_active' => true,
-                'must_change_password' => true,
-            ]);
-            $user->forceFill(['updated_by' => $owner->id])->saveQuietly();
-            $user->outlets()->sync($outletIds);
-            Audit::record('user.created', $user, [
-                'role' => $user->role,
-                'outlets' => Outlet::query()->whereIn('id', $outletIds)->orderBy('code')->pluck('code')->all(),
-            ], $user->username);
-
-            // The replay response never carries the password (docs/03 §6; shown once).
-            return new CommitResult(['user_id' => $user->id], 'user', $user->id);
-        });
+        try {
+            $result = Commit::run($owner, 'admin.users.store', $data['client_uuid'], [
+                'name' => trim($data['name']), 'username' => $data['username'], 'role' => $data['role'], 'outlet_ids' => $outletIds,
+            ], fn () => $this->createUser($data, $outletIds, $owner, $hash));
+        } catch (UniqueConstraintViolationException) {
+            // Two creates of one username with different keys: the unique index decides.
+            throw ValidationException::withMessages(['username' => 'Username sudah dipakai.']);
+        }
 
         if ($result->replayed) {
             Inertia::flash('toast', ['type' => 'info', 'message' => 'Pengguna ini sudah tersimpan sebelumnya. Kata sandi sementara hanya tampil sekali; pakai Reset kata sandi bila belum tercatat.']);
@@ -120,6 +105,33 @@ class UserController
         }
 
         return redirect()->route('admin.users.edit', $result->resultId);
+    }
+
+    /** @param  list<int>  $outletIds */
+    private function createUser(array $data, array $outletIds, User $owner, string $hash): CommitResult
+    {
+        // Checked after the key claim, so a resubmission after a lost response replays instead of
+        // failing as a taken username; the unique index still decides a race of different keys.
+        if (User::query()->where('username', $data['username'])->exists()) {
+            throw ValidationException::withMessages(['username' => 'Username sudah dipakai.']);
+        }
+        $user = User::query()->create([
+            'name' => trim($data['name']),
+            'username' => $data['username'],
+            'role' => $data['role'],
+            'password' => $hash,
+            'is_active' => true,
+            'must_change_password' => true,
+        ]);
+        $user->forceFill(['updated_by' => $owner->id])->saveQuietly();
+        $user->outlets()->sync($outletIds);
+        Audit::record('user.created', $user, [
+            'role' => $user->role,
+            'outlets' => Outlet::query()->whereIn('id', $outletIds)->orderBy('code')->pluck('code')->all(),
+        ], $user->username);
+
+        // The replay response never carries the password (docs/03 §6; shown once).
+        return new CommitResult(['user_id' => $user->id], 'user', $user->id);
     }
 
     public function edit(Request $request, User $user): Response
@@ -150,7 +162,7 @@ class UserController
         $outletIds = $data['role'] === Role::Owner->value ? [] : array_values(array_unique(array_map('intval', $data['outlet_ids'] ?? [])));
         sort($outletIds);
 
-        $endSessions = DB::transaction(function () use ($user, $data, $actor, $outletIds): bool {
+        $endSessions = Tx::run(function () use ($user, $data, $actor, $outletIds): bool {
             $locked = OptimisticLock::check($user, (int) $data['version']);
             $oldOutlets = $locked->outlets()->orderBy('outlets.id')->pluck('outlets.id')->all();
             $this->guardOwnAccount($locked, $actor, $data['role'], $outletIds, $oldOutlets);
@@ -189,11 +201,12 @@ class UserController
     {
         $this->forbidSelf($request, $user);
         $plain = TemporaryPassword::generate();
+        $hash = Hash::make($plain); // outside the transaction: no slow work while holding locks
 
-        DB::transaction(function () use ($user, $plain, $request): void {
-            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+        Tx::run(function () use ($user, $hash, $request): void {
+            $locked = User::query()->whereKey($user->id)->lock('for no key update')->firstOrFail();
             $locked->forceFill([
-                'password' => $plain,
+                'password' => $hash,
                 'must_change_password' => true,
                 'updated_by' => $request->user()->id,
                 'version' => $locked->version + 1,
@@ -211,8 +224,8 @@ class UserController
     {
         $this->forbidSelf($request, $user);
 
-        $active = DB::transaction(function () use ($user, $request): bool {
-            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+        $active = Tx::run(function () use ($user, $request): bool {
+            $locked = User::query()->whereKey($user->id)->lock('for no key update')->firstOrFail();
             if ($locked->is_active) {
                 $this->guardLastOwner($locked, false, 'form');
             }
@@ -276,7 +289,7 @@ class UserController
         if ($staysActiveOwner || $target->role !== Role::Owner->value || ! $target->is_active) {
             return;
         }
-        $others = User::query()->where('role', 'owner')->where('is_active', true)->whereKeyNot($target->id)->lockForUpdate()->pluck('id')->count();
+        $others = User::query()->where('role', 'owner')->where('is_active', true)->whereKeyNot($target->id)->lock('for no key update')->pluck('id')->count();
         if ($others === 0) {
             throw ValidationException::withMessages([$field => 'Harus ada minimal satu Owner aktif.']);
         }

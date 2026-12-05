@@ -11,15 +11,16 @@ use Illuminate\Support\Facades\DB;
  * "idempotent client_uuid":
  *
  *  1. the caller validates outside the transaction;
- *  2. BEGIN with lock_timeout 5 s and statement_timeout 15 s;
+ *  2. BEGIN with lock_timeout 5 s and statement_timeout 15 s (Tx);
  *  3. the idempotency key is claimed first (INSERT … ON CONFLICT DO NOTHING); a parallel duplicate
  *     waits for the first transaction and then replays or proceeds;
  *  4. the work closure locks rows in the global order of §5, re-checks the rules, writes rows and the
  *     audit entry, and returns the replay response (never secrets);
  *  5. the response is stored with the key and committed.
  *
- * A deadlock or serialization failure is retried once; lock and statement timeouts surface as BUSY
- * through the ErrorRenderer. Rejections roll back, so they are never stored.
+ * Tx retries the whole transaction, key claim included, on a deadlock or serialization failure with
+ * the same key; lock and statement timeouts surface as BUSY through the ErrorRenderer, and the client
+ * resubmits the same key. Rejections roll back, so they are never stored and never retried.
  */
 final class Commit
 {
@@ -31,10 +32,7 @@ final class Commit
     {
         $hash = self::payloadHash($payload);
 
-        return DB::transaction(function () use ($user, $action, $clientUuid, $hash, $work, $outletId): CommitResult {
-            DB::statement("SET LOCAL lock_timeout = '5s'");
-            DB::statement("SET LOCAL statement_timeout = '15s'");
-
+        return Tx::run(function () use ($user, $action, $clientUuid, $hash, $work, $outletId): CommitResult {
             $claimed = DB::selectOne(
                 'INSERT INTO idempotency_keys (key, user_id, outlet_id, action, payload_hash, created_at)
                  VALUES (?, ?, ?, ?, ?, now()) ON CONFLICT (key) DO NOTHING RETURNING key',
@@ -63,7 +61,7 @@ final class Commit
             );
 
             return $result;
-        }, attempts: 2);
+        });
     }
 
     /** SHA-256 of canonical JSON: sorted keys, no key itself (docs/03 §6). */

@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Support\Audit;
+use App\Support\Catalog\ReferenceData;
 use App\Support\TemporaryPassword;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -83,6 +84,10 @@ class KasirInstall extends Command
     /** @param  list<string>  $created */
     private function installReferenceData(array &$created): void
     {
-        // Units (VS2) and payment methods with the catalog counter (VS3) are added here.
+        $before = DB::table('units')->count() + DB::table('payment_methods')->count();
+        ReferenceData::install();
+        if (DB::table('units')->count() + DB::table('payment_methods')->count() > $before) {
+            $created[] = 'satuan dan metode bayar';
+        }
     }
 }

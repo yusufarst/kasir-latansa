@@ -10,6 +10,10 @@ use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Auth\RequiredPasswordController;
 use App\Http\Controllers\BrandLogoController;
+use App\Http\Controllers\Catalog\CatalogController;
+use App\Http\Controllers\Catalog\CategoryController;
+use App\Http\Controllers\Catalog\ProductController;
+use App\Http\Controllers\Catalog\ProductPhotoController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\VersionController;
@@ -29,6 +33,25 @@ Route::middleware('auth')->group(function () {
     Route::get('/search', SearchController::class)->middleware('throttle:search')->name('search');
 
     Route::get('/admin', AdminController::class)->middleware('perm:settings.manage|users.manage|audit.view')->name('admin.index');
+
+    // Catalog (VS2).
+    Route::get('/catalog', [CatalogController::class, 'index'])->middleware('perm:pos.sell|stock.view|products.view')->name('catalog.index');
+    Route::get('/catalog/lookup', [CatalogController::class, 'lookup'])->middleware(['perm:pos.sell|stock.view|products.view', 'throttle:search'])->name('catalog.lookup');
+    Route::get('/media/products/{file}', ProductPhotoController::class)->name('products.photo');
+    Route::get('/products', [ProductController::class, 'index'])->middleware('perm:products.view')->name('products.index');
+    Route::middleware('perm:products.manage')->group(function () {
+        Route::get('/products/create', [ProductController::class, 'create'])->name('products.create');
+        Route::post('/products', [ProductController::class, 'store'])->name('products.store');
+        Route::get('/products/{product}/edit', [ProductController::class, 'edit'])->name('products.edit');
+        Route::put('/products/{product}', [ProductController::class, 'update'])->name('products.update');
+        Route::post('/products/{product}/toggle', [ProductController::class, 'toggle'])->name('products.toggle');
+    });
+    Route::middleware('perm:categories.manage')->group(function () {
+        Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
+        Route::post('/categories', [CategoryController::class, 'store'])->name('categories.store');
+        Route::put('/categories/{category}', [CategoryController::class, 'update'])->name('categories.update');
+        Route::post('/categories/{category}/toggle', [CategoryController::class, 'toggle'])->name('categories.toggle');
+    });
 
     // R2: users are managed by the Owner alone (users.manage is owner-only in permissions.json).
     Route::middleware('perm:users.manage')->prefix('admin/users')->name('admin.users.')->group(function () {

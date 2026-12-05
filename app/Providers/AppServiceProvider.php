@@ -4,11 +4,13 @@ namespace App\Providers;
 
 use App\Models\User;
 use App\Support\Audit;
+use App\Support\Database\PostgresConcurrencyErrorDetector;
 use App\Support\OutletContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
@@ -28,6 +30,9 @@ class AppServiceProvider extends ServiceProvider
     {
         // One acting outlet per request (R1); reset between requests and queue jobs.
         $this->app->scoped(OutletContext::class);
+
+        // Deadlock and serialization retries by SQLSTATE, not by message text (docs/03 §5).
+        $this->app->singleton(ConcurrencyErrorDetector::class, PostgresConcurrencyErrorDetector::class);
     }
 
     public function boot(): void

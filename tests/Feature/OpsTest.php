@@ -2,9 +2,11 @@
 
 use App\Models\Outlet;
 use App\Models\User;
+use App\Support\Catalog\ReferenceData;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Support\Facades\DB;
 
 /*
  * FT-OPS-01 (docs/06 §4), the VS0 part: health and version endpoints, security headers, CSRF,
@@ -110,6 +112,27 @@ describe('FT-OPS-01', function () {
             ]);
         expect(Outlet::query()->orderBy('code')->pluck('code')->all())->toBe(['LTS1', 'LTS2']);
         expect(User::query()->where('username', 'kasir_lts2')->first()->outlets()->pluck('code')->all())->toBe(['LTS2']);
+    });
+
+    it('installs the first outlet, reference data and owner once (kasir:install)', function () {
+        $this->artisan('kasir:install', ['--outlet-code' => 'lts1', '--outlet-name' => 'Toko Uji', '--owner-username' => 'Pemilik', '--owner-name' => 'Pemilik Uji'])
+            ->expectsOutputToContain('Kata sandi sementara Owner')
+            ->assertSuccessful();
+
+        $owner = User::query()->where('role', 'owner')->sole();
+        expect($owner)->username->toBe('pemilik')->must_change_password->toBeTrue();
+        expect(Outlet::query()->pluck('code')->all())->toBe(['LTS1']);
+        expect(DB::table('units')->pluck('code')->all())->toContain('pcs', 'rim', 'm');
+        expect(DB::table('payment_methods')->where('kind', 'cash')->value('name'))->toBe('Tunai');
+        expect(DB::table('system_counters')->where('name', 'catalog')->value('value'))->toBe(1);
+        $hash = $owner->password;
+
+        $this->artisan('kasir:install', ['--owner-username' => 'lain'])
+            ->expectsOutputToContain('Sudah terpasang')
+            ->doesntExpectOutputToContain('Kata sandi sementara')
+            ->assertSuccessful();
+        expect(User::query()->count())->toBe(1)->and($owner->fresh()->password)->toBe($hash);
+        expect(DB::table('units')->count())->toBe(count(ReferenceData::UNITS));
     });
 
     it('runs the migrations from empty and re-runs them as a no-op', function () {

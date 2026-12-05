@@ -16,3 +16,12 @@ export function parseQty(input: string, allowDecimal = true): number | null {
 export function isWholeQty(milli: number): boolean {
     return milli % QTY_SCALE === 0;
 }
+
+/** Thousandths → an editable field value: 1250 → "1,25", 48000 → "48", 0 → "0" (no grouping, so parseQty reads it back). */
+export function qtyToInput(milli: number): string {
+    const abs = Math.abs(milli);
+    const fraction = String(abs % QTY_SCALE)
+        .padStart(3, '0')
+        .replace(/0+$/, '');
+    return `${milli < 0 ? '-' : ''}${Math.floor(abs / QTY_SCALE)}${fraction ? `,${fraction}` : ''}`;
+}

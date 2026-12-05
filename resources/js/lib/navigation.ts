@@ -1,8 +1,10 @@
-import { CircleUserRound, KeyRound, type LucideIcon, Settings, UserPlus } from 'lucide-react';
+import { CircleUserRound, KeyRound, type LucideIcon, Package, PackagePlus, Settings, UserPlus } from 'lucide-react';
 
 import { index as adminIndex } from '@/routes/admin';
 import { create as usersCreate, index as usersIndex } from '@/routes/admin/users';
+import { index as categoriesIndex } from '@/routes/categories';
 import { edit as pinEdit } from '@/routes/pin';
+import { create as productsCreate, index as productsIndex } from '@/routes/products';
 import { edit as profileEdit } from '@/routes/profile';
 
 import type { Role } from '@/types';
@@ -50,6 +52,19 @@ export const BOTTOM_NAV: Record<Role, string[]> = {
 export function navigation(): NavEntry[] {
     return [
         {
+            action: 'SHELL-NAV-PRODUCTS',
+            label: 'Produk',
+            icon: Package,
+            href: productsIndex.url(),
+            perm: 'products.view',
+            match: '/products',
+            section: 'stok',
+            subs: [
+                { label: 'Produk', href: productsIndex.url(), perm: 'products.view', match: '/products' },
+                { label: 'Kategori', href: categoriesIndex.url(), perm: 'categories.manage', match: '/categories' },
+            ],
+        },
+        {
             action: 'SHELL-NAV-ADMIN',
             label: 'Pengaturan',
             icon: Settings,
@@ -76,7 +91,10 @@ export function accountLinks(): AccountLink[] {
 export type QuickAction = { label: string; href: string; perm: string; icon: LucideIcon };
 
 export function quickActions(): QuickAction[] {
-    return [{ label: 'Tambah pengguna', href: usersCreate.url(), perm: 'users.manage', icon: UserPlus }];
+    return [
+        { label: 'Tambah produk', href: productsCreate.url(), perm: 'products.manage', icon: PackagePlus },
+        { label: 'Tambah pengguna', href: usersCreate.url(), perm: 'users.manage', icon: UserPlus },
+    ];
 }
 
 export function isActive(currentPath: string, match: string): boolean {

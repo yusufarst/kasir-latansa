@@ -2,7 +2,8 @@
 
 namespace App\Support;
 
-use Illuminate\Database\QueryException;
+use App\Support\Database\PostgresConcurrencyErrorDetector;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -26,7 +27,12 @@ final class ErrorRenderer
         }
 
         $status = $response->getStatusCode();
-        if (self::isLockTimeout($e)) {
+        if (self::isBusy($e)) {
+            // A form that hit a lock or statement timeout, or a deadlock that outlived its retries,
+            // keeps its input and its client_uuid: the cashier resubmits the same key (RC-07).
+            if (! $request->isMethodSafe() && ! ($request->expectsJson() && ! $request->header('X-Inertia'))) {
+                return (new ApiError('BUSY'))->render($request);
+            }
             $status = 503;
             $code = 'BUSY';
         }
@@ -70,13 +76,19 @@ final class ErrorRenderer
         return ApiError::envelope($code, ApiError::message($code, $params), status: $code === 'SESSION_EXPIRED' ? $status : null);
     }
 
-    public static function isLockTimeout(Throwable $e): bool
+    /**
+     * BUSY (docs/03 §5): lock_timeout (55P03), statement_timeout (57014), or a deadlock or
+     * serialization failure that is still failing after Tx's bounded retries.
+     */
+    public static function isBusy(Throwable $e): bool
     {
-        while ($e) {
-            if ($e instanceof QueryException && in_array($e->getCode(), ['55P03', '57014'], true)) {
+        if (app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($e)) {
+            return true;
+        }
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            if (in_array(PostgresConcurrencyErrorDetector::sqlState($current), ['55P03', '57014'], true)) {
                 return true;
             }
-            $e = $e->getPrevious();
         }
 
         return false;

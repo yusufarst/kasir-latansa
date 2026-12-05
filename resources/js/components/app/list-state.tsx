@@ -39,21 +39,27 @@ export function ListNoMatch({
     onClear,
     filtered = false,
     action,
+    extra,
 }: {
     query?: string;
     onClear: () => void;
     filtered?: boolean;
     action: string;
+    /** A second next step beside the clear button, e.g. Tambah produk. */
+    extra?: ReactNode;
 }) {
     return (
         <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
             <SearchX className="size-6 text-muted-foreground" aria-hidden />
             <p className="text-sm text-muted-foreground">
-                {query ? `Tidak ada hasil untuk "${query}"` : 'Tidak ada data yang cocok dengan filter.'}
+                {query ? `Tidak ada hasil untuk "${query}".` : 'Tidak ada data yang cocok dengan filter.'}
             </p>
-            <Button variant="outline" size="sm" data-action={action} onClick={onClear}>
-                {filtered ? 'Hapus filter' : 'Hapus pencarian'}
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="outline" size="sm" data-action={action} onClick={onClear}>
+                    {filtered ? 'Hapus filter' : 'Hapus pencarian'}
+                </Button>
+                {extra}
+            </div>
         </div>
     );
 }

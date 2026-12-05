@@ -76,3 +76,48 @@ export async function expectPhoneLayout(page: Page): Promise<void> {
     });
     expect(problems).toEqual([]);
 }
+
+/** A synthetic gradient image drawn in the browser (no fixtures committed); returns the encoded bytes. */
+export async function makeImage(
+    page: Page,
+    width: number,
+    height: number,
+    type: 'image/jpeg' | 'image/png' = 'image/jpeg',
+    hue = 200,
+): Promise<Buffer> {
+    const base64 = await page.evaluate(
+        async ({ width, height, type, hue }) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d')!;
+            const gradient = ctx.createLinearGradient(0, 0, width, height);
+            gradient.addColorStop(0, `hsl(${hue} 70% 40%)`);
+            gradient.addColorStop(1, `hsl(${(hue + 120) % 360} 70% 70%)`);
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+            const blob: Blob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b!), type, 0.8));
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            let binary = '';
+            for (let i = 0; i < bytes.length; i += 0x8000)
+                binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            return btoa(binary);
+        },
+        { width, height, type, hue },
+    );
+    return Buffer.from(base64, 'base64');
+}
+
+/** Natural size of an image URL (http or blob:) as decoded by the browser. */
+export async function imageSize(page: Page, url: string): Promise<{ width: number; height: number }> {
+    return page.evaluate(async (u) => {
+        const bitmap = await createImageBitmap(await (await fetch(u)).blob());
+        return { width: bitmap.width, height: bitmap.height };
+    }, url);
+}
+
+/** Wait until every toast is gone (on phones a toast covers the bottom of the page until it times out). */
+export async function clearToasts(page: Page): Promise<void> {
+    await page.mouse.move(0, 0);
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 12_000 });
+}
