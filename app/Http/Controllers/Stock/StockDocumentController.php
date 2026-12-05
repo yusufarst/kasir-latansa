@@ -39,7 +39,7 @@ class StockDocumentController
         $total = (clone $query)->count();
         $rows = $query->orderByDesc('d.id')->forPage($page, self::PER_PAGE)
             ->get(['d.id', 'd.type', 'd.number', 'd.status', 'd.business_date', 'd.supplier_name', 'd.reason', 'd.posted_at', 'u.name as user',
-                DB::raw('(SELECT count(*) FROM stock_document_lines l WHERE l.stock_document_id = d.id) AS lines')]);
+                DB::raw('(SELECT count(*) FROM stock_document_lines l WHERE l.stock_document_id = d.id) + (SELECT count(*) FROM stock_count_lines c WHERE c.stock_document_id = d.id) AS lines')]);
 
         $start = ($page - 1) * self::PER_PAGE + 1;
         $list = [
@@ -114,6 +114,16 @@ class StockDocumentController
                 'costMissing' => $showCost && $l->cost_missing,
             ])->all(),
             'showCost' => $showCost,
+            // SO (VS8): counted lines with the difference applied at posting (BR-16); quantities only.
+            'countLines' => $document->type !== 'SO' ? [] : DB::table('stock_count_lines as c')
+                ->join('products as p', 'p.id', '=', 'c.product_id')->join('units as u', 'u.id', '=', 'p.unit_id')
+                ->where('c.stock_document_id', $document->id)->orderBy('p.name')
+                ->get(['c.product_id', 'p.name', 'p.code', 'p.photo_sha256', 'u.code as unit', 'c.system_qty_milli', 'c.counted_qty_milli', 'c.delta_qty_milli'])
+                ->map(fn ($c) => [
+                    'productId' => (int) $c->product_id, 'name' => $c->name, 'code' => $c->code, 'photo' => $c->photo_sha256, 'unit' => $c->unit,
+                    'systemMilli' => (int) $c->system_qty_milli, 'countedMilli' => (int) $c->counted_qty_milli,
+                    'deltaMilli' => $c->delta_qty_milli === null ? null : (int) $c->delta_qty_milli,
+                ])->all(),
         ]);
     }
 

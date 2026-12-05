@@ -26,7 +26,10 @@ use App\Http\Controllers\Shifts\CashMovementController;
 use App\Http\Controllers\Shifts\ShiftCloseController;
 use App\Http\Controllers\Shifts\ShiftController;
 use App\Http\Controllers\Stock\StockController;
+use App\Http\Controllers\Stock\StockCountController;
+use App\Http\Controllers\Stock\StockCountLineController;
 use App\Http\Controllers\Stock\StockDocumentController;
+use App\Http\Controllers\Stock\StockIssueController;
 use App\Http\Controllers\Stock\StockReceiveController;
 use App\Http\Controllers\VersionController;
 use Illuminate\Support\Facades\Route;
@@ -107,6 +110,20 @@ Route::middleware('auth')->group(function () {
         Route::get('/stock/receive', [StockReceiveController::class, 'create'])->name('stock.receive.create');
         Route::post('/stock/receive', [StockReceiveController::class, 'store'])->name('stock.receive.store');
     });
+    // Issue and count (VS8).
+    Route::middleware('perm:stock.issue')->group(function () {
+        Route::get('/stock/issue', [StockIssueController::class, 'create'])->name('stock.issue.create');
+        Route::post('/stock/issue', [StockIssueController::class, 'store'])->name('stock.issue.store');
+    });
+    Route::middleware('perm:stock.count')->group(function () {
+        Route::get('/stock/counts', [StockCountController::class, 'index'])->name('stock.counts.index');
+        Route::post('/stock/counts', [StockCountController::class, 'store'])->name('stock.counts.store');
+        Route::get('/stock/counts/{count}', [StockCountController::class, 'show'])->whereNumber('count')->name('stock.counts.show');
+        Route::put('/stock/counts/{count}/lines', [StockCountLineController::class, 'upsert'])->whereNumber('count')->name('stock.counts.lines.upsert');
+        Route::delete('/stock/counts/{count}/lines/{line}', [StockCountLineController::class, 'destroy'])->whereNumber(['count', 'line'])->name('stock.counts.lines.destroy');
+        Route::post('/stock/counts/{count}/cancel', [StockCountController::class, 'cancel'])->whereNumber('count')->name('stock.counts.cancel');
+    });
+    Route::post('/stock/counts/{count}/post', [StockCountController::class, 'post'])->whereNumber('count')->middleware('perm:stock.count_post')->name('stock.counts.post');
 
     // R2: users are managed by the Owner alone (users.manage is owner-only in permissions.json).
     Route::middleware('perm:users.manage')->prefix('admin/users')->name('admin.users.')->group(function () {
