@@ -6,10 +6,13 @@ declare module '@inertiajs/core' {
             auth: Auth;
             flags: { discount: boolean; costing: boolean };
             sidebarOpen: boolean;
+            outlet: { id: number; code: string; name: string } | null;
             [key: string]: unknown;
         };
         flashDataType: {
-            toast?: { type: 'success' | 'error' | 'info'; message: string };
+            toast?: { type: 'success' | 'error' | 'info' | 'warning'; message: string };
+            /** Shown once after creating a user or resetting a password (USR-SAVE, USR-RESET). */
+            temporaryPassword?: { username: string; password: string };
         };
     }
 }

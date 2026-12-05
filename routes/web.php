@@ -6,6 +6,8 @@
  * FT-CONTRACT-01 compares this file's result with the contract.
  */
 
+use App\Http\Controllers\Admin\AdminController;
+use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Auth\RequiredPasswordController;
 use App\Http\Controllers\BrandLogoController;
 use App\Http\Controllers\LandingController;
@@ -25,6 +27,19 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:6,1')->name('password.required.update');
 
     Route::get('/search', SearchController::class)->middleware('throttle:search')->name('search');
+
+    Route::get('/admin', AdminController::class)->middleware('perm:settings.manage|users.manage|audit.view')->name('admin.index');
+
+    // R2: users are managed by the Owner alone (users.manage is owner-only in permissions.json).
+    Route::middleware('perm:users.manage')->prefix('admin/users')->name('admin.users.')->group(function () {
+        Route::get('/', [UserController::class, 'index'])->name('index');
+        Route::get('/create', [UserController::class, 'create'])->name('create');
+        Route::post('/', [UserController::class, 'store'])->name('store');
+        Route::get('/{user}/edit', [UserController::class, 'edit'])->name('edit');
+        Route::put('/{user}', [UserController::class, 'update'])->name('update');
+        Route::post('/{user}/reset-password', [UserController::class, 'resetPassword'])->name('reset-password');
+        Route::post('/{user}/toggle', [UserController::class, 'toggle'])->name('toggle');
+    });
 });
 
 require __DIR__.'/auth.php';

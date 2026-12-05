@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Outlet;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Contracts\Encryption\Encrypter;
@@ -103,7 +104,12 @@ describe('FT-OPS-01', function () {
         $this->seed(DemoSeeder::class);
 
         expect(User::query()->pluck('role', 'username')->all())
-            ->toEqual(['owner1' => 'owner', 'admin1' => 'admin', 'kasir1' => 'cashier', 'kasir2' => 'cashier']);
+            ->toEqual([
+                'owner1' => 'owner', 'admin1' => 'admin', 'admin_nopin' => 'admin',
+                'kasir1' => 'cashier', 'kasir2' => 'cashier', 'kasir_lts2' => 'cashier',
+            ]);
+        expect(Outlet::query()->orderBy('code')->pluck('code')->all())->toBe(['LTS1', 'LTS2']);
+        expect(User::query()->where('username', 'kasir_lts2')->first()->outlets()->pluck('code')->all())->toBe(['LTS2']);
     });
 
     it('runs the migrations from empty and re-runs them as a no-op', function () {

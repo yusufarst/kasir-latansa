@@ -1,5 +1,8 @@
-import { CircleUserRound, type LucideIcon } from 'lucide-react';
+import { CircleUserRound, KeyRound, type LucideIcon, Settings, UserPlus } from 'lucide-react';
 
+import { index as adminIndex } from '@/routes/admin';
+import { create as usersCreate, index as usersIndex } from '@/routes/admin/users';
+import { edit as pinEdit } from '@/routes/pin';
 import { edit as profileEdit } from '@/routes/profile';
 
 import type { Role } from '@/types';
@@ -45,7 +48,18 @@ export const BOTTOM_NAV: Record<Role, string[]> = {
 };
 
 export function navigation(): NavEntry[] {
-    return [];
+    return [
+        {
+            action: 'SHELL-NAV-ADMIN',
+            label: 'Pengaturan',
+            icon: Settings,
+            href: adminIndex.url(),
+            perm: 'settings.manage|users.manage|audit.view',
+            match: '/admin',
+            section: 'kelola',
+            subs: [{ label: 'Pengguna', href: usersIndex.url(), perm: 'users.manage', match: '/admin/users' }],
+        },
+    ];
 }
 
 /** Account pages for the account menu and Pencarian Cepat. */
@@ -54,6 +68,7 @@ export type AccountLink = { action: string; label: string; href: string; perm: s
 export function accountLinks(): AccountLink[] {
     return [
         { action: 'SHELL-PROFILE', label: 'Akun saya', href: profileEdit.url(), perm: 'auth', icon: CircleUserRound },
+        { action: 'SHELL-PIN', label: 'PIN persetujuan', href: pinEdit.url(), perm: 'approvals.give', icon: KeyRound },
     ];
 }
 
@@ -61,7 +76,7 @@ export function accountLinks(): AccountLink[] {
 export type QuickAction = { label: string; href: string; perm: string; icon: LucideIcon };
 
 export function quickActions(): QuickAction[] {
-    return [];
+    return [{ label: 'Tambah pengguna', href: usersCreate.url(), perm: 'users.manage', icon: UserPlus }];
 }
 
 export function isActive(currentPath: string, match: string): boolean {

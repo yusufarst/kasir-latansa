@@ -5,6 +5,7 @@ use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequestId;
 use App\Http\Middleware\RequirePermission;
+use App\Http\Middleware\ResolveOutlet;
 use App\Http\Middleware\SecurityHeaders;
 use App\Support\ApiError;
 use App\Support\ErrorRenderer;
@@ -33,6 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             EnsureActiveUser::class,
             EnsurePasswordChanged::class,
+            ResolveOutlet::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
         ]);
@@ -42,6 +44,7 @@ return Application::configure(basePath: dirname(__DIR__))
             StartSession::class,
             EnsureActiveUser::class,
             EnsurePasswordChanged::class,
+            ResolveOutlet::class,
         ]);
 
         $middleware->redirectGuestsTo(fn () => route('login'));

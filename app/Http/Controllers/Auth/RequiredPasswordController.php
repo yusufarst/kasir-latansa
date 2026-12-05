@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Concerns\PasswordValidationRules;
 use App\Http\Controllers\Controller;
+use App\Support\Audit;
 use App\Support\Sessions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,9 +41,10 @@ class RequiredPasswordController extends Controller
             'must_change_password' => false,
             'updated_by' => $user->id,
         ])->save();
+        Audit::record('auth.password_changed', $user, ['temporary' => true], $user->username);
         Sessions::renewAfterCredentialChange($request);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Kata sandi baru disimpan.']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Kata sandi diperbarui.']);
 
         return redirect()->route('landing');
     }

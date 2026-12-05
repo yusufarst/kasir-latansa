@@ -8,7 +8,10 @@ import { expectAccessible, expectNoDeadControls, expectPhoneLayout, login, ROLES
  * hold and axe finds no serious or critical violation. Screens grow the crawl as slices land.
  */
 
-const shot = (name: string, project: string) => ({ path: `test-results/screens/${project}-${name}.png`, fullPage: true });
+const shot = (name: string, project: string) => ({
+    path: `test-results/screens/${project}-${name}.png`,
+    fullPage: true,
+});
 
 test.describe('E2E-UI-01 shell', () => {
     test('sign-in page', async ({ page }, info) => {
@@ -44,11 +47,18 @@ test.describe('E2E-UI-01 shell', () => {
 
             // Reachability: every navigation entry the shell offers opens without an error.
             if (info.project.name === 'phone') {
-                await page.locator('[data-action="SHELL-MENU-SHEET"]:visible, [data-bottom-nav] button:visible').first().click();
+                await page
+                    .locator('[data-action="SHELL-MENU-SHEET"]:visible, [data-bottom-nav] button:visible')
+                    .first()
+                    .click();
             }
             const hrefs = await page
-                .locator('a[data-action^="SHELL-NAV"], a[data-action="SHELL-BOTTOM-NAV"], a[data-action="SHELL-PROFILE"]')
-                .evaluateAll((els) => [...new Set(els.map((e) => (e as HTMLAnchorElement).getAttribute('href') ?? ''))]);
+                .locator(
+                    'a[data-action^="SHELL-NAV"], a[data-action="SHELL-BOTTOM-NAV"], a[data-action="SHELL-PROFILE"]',
+                )
+                .evaluateAll((els) => [
+                    ...new Set(els.map((e) => (e as HTMLAnchorElement).getAttribute('href') ?? '')),
+                ]);
             if (info.project.name === 'phone') await page.keyboard.press('Escape');
             for (const href of hrefs.filter(Boolean)) {
                 const response = await page.goto(href);
