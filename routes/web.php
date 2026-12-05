@@ -8,6 +8,7 @@
 
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Approvals\ApprovalController;
 use App\Http\Controllers\Auth\RequiredPasswordController;
 use App\Http\Controllers\BrandLogoController;
 use App\Http\Controllers\Catalog\CatalogController;
@@ -66,6 +67,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/pos/checkout', [CheckoutController::class, 'store'])->name('pos.checkout');
         Route::get('/pos/checkout/{clientUuid}', [CheckoutController::class, 'status'])->name('pos.checkout.status');
     });
+    Route::post('/approvals', [ApprovalController::class, 'store'])->middleware('throttle:approvals')->name('approvals.store');
     Route::post('/shifts', [ShiftController::class, 'store'])->middleware('perm:shift.own')->name('shifts.store');
     Route::get('/sales/{number}/receipt', [SaleController::class, 'receipt'])->middleware('perm:pos.sell|sales.view_all')->name('sales.receipt');
 

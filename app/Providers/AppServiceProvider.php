@@ -47,6 +47,8 @@ class AppServiceProvider extends ServiceProvider
         $this->auditAuthentication();
 
         RateLimiter::for('search', fn (Request $request) => Limit::perMinute(60)->by((string) $request->user()?->id));
+        // PIN attempts are also counted per approver (BR-25); this bounds a requester's submissions.
+        RateLimiter::for('approvals', fn (Request $request) => Limit::perMinute(20)->by((string) $request->user()?->id));
     }
 
     /** Sign-in events of docs/03 §13 (BR-26). */
