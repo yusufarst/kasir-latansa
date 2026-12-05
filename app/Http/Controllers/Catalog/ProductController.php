@@ -44,6 +44,8 @@ class ProductController
             'status' => in_array($request->query('status'), ['active', 'inactive'], true) ? $request->query('status') : null,
             'noprice' => $request->boolean('noprice'),
             'nophoto' => $request->boolean('nophoto'),
+            // Beranda queues (HOME-ATTN-UNPRICED, HOME-OPS-NOPHOTO) count sellable products only.
+            'sellable' => $request->boolean('sellable'),
         ];
 
         // A scan or an exact code opens the product (PROD-SEARCH, IS-07: barcode first, then product code).
@@ -71,7 +73,8 @@ class ProductController
             ->when($filters['status'] === 'active', fn (Builder $b) => $b->where('products.is_active', true))
             ->when($filters['status'] === 'inactive', fn (Builder $b) => $b->where('products.is_active', false))
             ->when($filters['noprice'], fn (Builder $b) => $b->where('products.price', 0))
-            ->when($filters['nophoto'], fn (Builder $b) => $b->whereNull('products.photo_sha256'));
+            ->when($filters['nophoto'], fn (Builder $b) => $b->whereNull('products.photo_sha256'))
+            ->when($filters['sellable'], fn (Builder $b) => $b->where('products.is_sellable', true));
 
         $total = (clone $query)->toBase()->getCountForPagination();
         match ($sort) {
