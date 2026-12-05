@@ -20,19 +20,29 @@ use Throwable;
  */
 final class Race
 {
-    public const DATABASE = 'kasir_concurrency';
-
     private const BARRIER = 7_423_001;
+
+    /** `kasir_concurrency`, or RACE_DATABASE when two checkouts run their suites side by side. */
+    public static function database(): string
+    {
+        $name = (string) (getenv('RACE_DATABASE') ?: 'kasir_concurrency');
+        if (preg_match('/^[a-z_][a-z0-9_]{0,62}$/', $name) !== 1) {
+            throw new \InvalidArgumentException('RACE_DATABASE must be a plain database name.');
+        }
+
+        return $name;
+    }
 
     /** Point the default connection at the concurrency database and migrate it fresh. */
     public static function freshDatabase(): void
     {
-        $exists = DB::selectOne('SELECT 1 AS x FROM pg_database WHERE datname = ?', [self::DATABASE]);
+        $database = self::database();
+        $exists = DB::selectOne('SELECT 1 AS x FROM pg_database WHERE datname = ?', [$database]);
         if ($exists === null) {
-            DB::statement('CREATE DATABASE '.self::DATABASE);
+            DB::statement('CREATE DATABASE '.$database);
         }
         DB::disconnect();
-        config(['database.connections.pgsql.database' => self::DATABASE]);
+        config(['database.connections.pgsql.database' => $database]);
         DB::purge('pgsql');
         Artisan::call('migrate:fresh', ['--force' => true]);
     }
