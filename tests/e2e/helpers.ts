@@ -121,3 +121,59 @@ export async function clearToasts(page: Page): Promise<void> {
     await page.mouse.move(0, 0);
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 12_000 });
 }
+
+/**
+ * Scanner emulation (docs/06 §2, IS-20): real key events with scanner timing. The default 8 ms gap is a
+ * burst (≤ 35 ms); the suffix is Enter, the only supported one. `suffix: null` leaves the 100 ms silence to end it.
+ */
+export async function hidScan(
+    page: Page,
+    code: string,
+    { gapMs = 8, suffix = 'Enter' }: { gapMs?: number; suffix?: string | null } = {},
+): Promise<void> {
+    await page.keyboard.type(code, { delay: gapMs });
+    if (suffix) await page.keyboard.press(suffix);
+}
+
+/** Typing like a person: gaps of at least 80 ms never count as a scan (IS-05). */
+export async function humanType(page: Page, text: string, gapMs = 90): Promise<void> {
+    await page.keyboard.type(text, { delay: Math.max(80, gapMs) });
+}
+
+/** Print stub (docs/06 §2): print() in the hidden iframe records the view instead of opening the dialog. */
+export async function installPrintStub(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+        const w = window as unknown as { __prints?: { url: string; html: string }[] };
+        if (window.top === window) {
+            w.__prints = [];
+            return;
+        }
+        window.print = () => {
+            const top = window.top as unknown as { __prints: { url: string; html: string }[] };
+            top.__prints.push({ url: location.pathname + location.search, html: document.documentElement.outerHTML });
+            window.dispatchEvent(new Event('afterprint'));
+        };
+    });
+}
+
+export async function printCalls(page: Page): Promise<{ url: string; html: string }[]> {
+    return page.evaluate(() => (window as unknown as { __prints: { url: string; html: string }[] }).__prints);
+}
+
+/** Records the scan sounds the app announces (docs/04 §9.7) so tests can assert them without audio output. */
+export async function installSoundSpy(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+        const w = window as unknown as { __sounds: string[] };
+        w.__sounds = [];
+        window.addEventListener('kasir:sound', (e) => w.__sounds.push((e as CustomEvent<string>).detail));
+    });
+}
+
+export async function sounds(page: Page): Promise<string[]> {
+    return page.evaluate(() => (window as unknown as { __sounds: string[] }).__sounds);
+}
+
+/** The whole-rupiah text of the app ("Rp 11.500" with a non-breaking space) as a regular expression. */
+export function rupiah(amount: number): RegExp {
+    return new RegExp(`Rp\\s*${new Intl.NumberFormat('id-ID').format(amount).replace(/\./g, '\\.')}(?!\\d|\\.\\d)`);
+}

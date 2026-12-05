@@ -16,32 +16,14 @@ const NOT_YET_BUILT = [
     'SHELL-KEY-CTRL-ENTER',
     'HOME-MIX',
     'POS-STALE-CONTINUE',
-    'POS-SCAN',
-    'POS-SEARCH-PICK',
-    'POS-CATALOG-ADD',
-    'POS-CATEGORY',
     'POS-MULTIPLIER',
     'POS-KEY-F9',
-    'POS-LINE-INC',
-    'POS-LINE-DEC',
-    'POS-LINE-EDIT',
-    'POS-LINE-REMOVE',
-    'POS-CLEAR',
-    'POS-UNKNOWN-VIEW',
     'POS-UNKNOWN-REGISTER',
-    'POS-UNKNOWN-SEARCH',
-    'POS-UNKNOWN-DISMISS',
     'POS-DISCOUNT',
     'POS-DISCOUNT-REMOVE',
-    'POS-PAY',
-    'POS-CART-SHEET',
-    'POS-NEW-SALE',
     'POS-TAKEOVER',
-    'PAY-METHOD',
-    'PAY-QUICK',
     'PAY-ADD-METHOD',
     'PAY-REMOVE-METHOD',
-    'PAY-BACK',
     'DISC-APPLY',
     'DISC-BACK',
     'CASH-BACK',
@@ -71,7 +53,6 @@ const NOT_YET_BUILT = [
     'DEV-SETTINGS',
     'DEV-SOUND',
     'DEV-INSTALL',
-    'PRINT-MANUAL',
 ];
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -81,11 +62,11 @@ const ids = new Set(contract.actions.map((a) => a.id));
 function files(dir: string): string[] {
     return readdirSync(dir).flatMap((name) => {
         const path = join(dir, name);
-        return statSync(path).isDirectory() ? files(path) : /\.tsx?$/.test(name) ? [path] : [];
+        return statSync(path).isDirectory() ? files(path) : /\.(tsx?|blade\.php)$/.test(name) ? [path] : [];
     });
 }
 
-const sources = files(join(root, 'resources/js'))
+const sources = [...files(join(root, 'resources/js')), ...files(join(root, 'resources/views'))]
     .filter((f) => !f.includes('/routes/') && !f.includes('/actions/') && !f.includes('/wayfinder/'))
     .map((f) => readFileSync(f, 'utf8'))
     .join('\n');
