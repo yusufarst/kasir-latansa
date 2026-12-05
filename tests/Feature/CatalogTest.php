@@ -168,6 +168,13 @@ describe('FT-PROD-01', function () {
         expect(auditEvents('category.updated'))->toHaveCount(1);
         expect(auditEvents('category.deactivated'))->toHaveCount(1);
 
+        // The list counts products per category, including those of an inactive one.
+        Product::factory()->create(['category_id' => $cat->id]);
+        $this->get('/categories')->assertOk()->assertInertia(fn ($p) => $p
+            ->component('categories/index')
+            ->where('categories.0.name', 'Kertas & Buku')
+            ->where('categories.0.products', 2));
+
         // Hidden from pickers, kept on the product's own form.
         $this->get('/products/create')->assertInertia(fn ($p) => $p->where('categories', []));
         $this->get("/products/{$product->id}/edit")->assertInertia(fn ($p) => $p->where('categories.0.id', $cat->id));

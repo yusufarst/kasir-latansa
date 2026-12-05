@@ -22,7 +22,7 @@ class CategoryController
 {
     public function index(): Response
     {
-        $counts = DB::table('products')->whereNotNull('category_id')->groupBy('category_id')->pluck(DB::raw('count(*)'), 'category_id');
+        $counts = DB::table('products')->whereNotNull('category_id')->groupBy('category_id')->selectRaw('category_id, count(*) AS n')->pluck('n', 'category_id');
 
         return Inertia::render('categories/index', [
             'categories' => Category::query()->orderByDesc('is_active')->orderByRaw('lower(name)')->get()
