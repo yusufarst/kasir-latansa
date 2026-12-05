@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
+use App\Support\Stock\Receiving;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -52,9 +53,31 @@ class DemoSeeder extends Seeder
         }
 
         ReferenceData::install();
-        $this->seedCatalog(User::query()->where('username', 'admin1')->value('id'));
+        $admin = User::query()->where('username', 'admin1')->firstOrFail();
+        $this->seedCatalog($admin->id);
+        $this->seedStock($admin, $lts1);
 
         $this->command?->info("Akun demo: owner1, admin1, admin_nopin, kasir1, kasir2, kasir_lts2. Kata sandi: $plain. PIN owner1/admin1: $pin");
+    }
+
+    /**
+     * Opening stock through one posted receiving document, so the ledger is consistent (docs/06 §2):
+     * P000005 has only 2 pcs (the "stok tidak cukup" path), P000009 none, P000006 is untracked.
+     */
+    private function seedStock(User $admin, Outlet $outlet): void
+    {
+        if (DB::table('stock_documents')->exists()) {
+            return;
+        }
+        $ids = Product::query()->pluck('id', 'code');
+        $lines = [];
+        foreach ([
+            'P000001' => [40, 48000], 'P000002' => [30, 51000], 'P000003' => [200, 3000], 'P000004' => [150, 1800],
+            'P000005' => [2, 7000], 'P000007' => [100, 2800], 'P000008' => [80, 2200], 'P000010' => [50, 1500],
+        ] as $code => [$qty, $cost]) {
+            $lines[] = ['product_id' => $ids[$code], 'entered_qty_milli' => $qty * 1000, 'unit_cost' => $cost];
+        }
+        DB::transaction(fn () => Receiving::post($admin, $outlet, $lines, ['supplier_name' => 'CV Contoh Grosir', 'note' => 'Stok awal demo']));
     }
 
     /** Synthetic stationery catalog (docs/06 §2): no stock here, stock arrives through stock documents. */
@@ -82,7 +105,7 @@ class DemoSeeder extends Seeder
         ] as [$code, $name, $category, $unit, $price, $barcodes]) {
             $product = Product::query()->firstOrCreate(['code' => $code], [
                 'name' => $name, 'category_id' => $categories[$category], 'unit_id' => $units[$unit], 'price' => $price,
-                'is_sellable' => $code !== 'P000012', 'created_by' => $userId, 'min_stock_milli' => 5000,
+                'is_sellable' => $code !== 'P000012', 'track_stock' => $code !== 'P000006', 'created_by' => $userId, 'min_stock_milli' => 5000,
             ]);
             foreach ($barcodes as $barcode) {
                 ProductBarcode::query()->firstOrCreate(['code' => $barcode], ['product_id' => $product->id, 'created_by' => $userId]);
