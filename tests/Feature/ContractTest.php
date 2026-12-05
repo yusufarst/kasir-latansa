@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
  * removed from its list, and the release gate (G-05) requires every list to be empty except P2 cuts.
  */
 
-const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'catalog.index', 'catalog.lookup', 'pos.index',
+const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'pos.index',
     'pos.checkout', 'pos.checkout.status', 'approvals.store', 'shifts.index', 'shifts.store', 'shifts.show',
     'shifts.print', 'shifts.cash-movements.store', 'shifts.close.edit', 'shifts.count', 'shifts.resume',
     'shifts.close', 'sales.index', 'sales.show', 'sales.receipt', 'sales.void', 'sales.returns.create',
@@ -18,10 +18,8 @@ const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'catalog.index', 'ca
     'stock.receive.store', 'stock.issue.create', 'stock.issue.store', 'stock.documents.index',
     'stock.documents.show', 'stock.counts.index', 'stock.counts.store', 'stock.counts.show',
     'stock.counts.lines.upsert', 'stock.counts.lines.destroy', 'stock.counts.post', 'stock.counts.cancel',
-    'stock.corrections.store', 'products.index', 'products.create', 'products.store', 'products.edit',
-    'products.update', 'products.toggle', 'products.photo', 'products.labels', 'products.quick-store',
-    'products.import.create', 'products.import.template', 'products.import.preview', 'products.import.store',
-    'categories.index', 'categories.store', 'categories.update', 'categories.toggle', 'reports.index',
+    'stock.corrections.store', 'products.labels', 'products.quick-store',
+    'products.import.create', 'products.import.template', 'products.import.preview', 'products.import.store', 'reports.index',
     'reports.export', 'admin.outlet.edit', 'admin.outlet.update', 'admin.payment-methods.index',
     'admin.payment-methods.store', 'admin.payment-methods.update', 'admin.payment-methods.toggle',
     'admin.units.index', 'admin.units.store', 'admin.units.update', 'admin.audit.index', 'device.test', 'device.test-receipt',
@@ -30,8 +28,8 @@ const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'catalog.index', 'ca
 const NOT_YET_BUILT_SCREENS = [
     'SCR-HOME', 'SCR-POS', 'SCR-POS-PAY', 'SCR-POS-DISCOUNT', 'SCR-CASHMOVE', 'SCR-QREG', 'SCR-APPROVAL',
     'SCR-SHIFT-CLOSE', 'SCR-SHIFTS', 'SCR-SHIFT', 'SCR-SALES', 'SCR-SALE', 'SCR-RETURN', 'SCR-STOCK',
-    'SCR-STOCK-ITEM', 'SCR-RECEIVE', 'SCR-ISSUE', 'SCR-COUNTS', 'SCR-COUNT', 'SCR-DOCS', 'SCR-DOC', 'SCR-PRODUCTS',
-    'SCR-PRODUCT-FORM', 'SCR-CATEGORIES', 'SCR-IMPORT', 'SCR-REPORTS', 'SCR-ADMIN-OUTLET',
+    'SCR-STOCK-ITEM', 'SCR-RECEIVE', 'SCR-ISSUE', 'SCR-COUNTS', 'SCR-COUNT', 'SCR-DOCS', 'SCR-DOC',
+    'SCR-PRODUCT-FORM', 'SCR-IMPORT', 'SCR-REPORTS', 'SCR-ADMIN-OUTLET',
     'SCR-ADMIN-PAY', 'SCR-ADMIN-UNITS', 'SCR-AUDIT', 'SCR-DEVICE', 'SCR-PRINT',
 ];
 
@@ -39,7 +37,7 @@ const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01', 'E2E-DEVICE-01', 'E2E-INV-01', 'E2E-
     'E2E-POS-01', 'E2E-POS-02', 'E2E-POS-03', 'E2E-POS-04', 'E2E-POS-05', 'E2E-POS-06', 'E2E-PROD-01',
     'E2E-ROLE-01', 'E2E-RPT-01', 'E2E-SALES-01', 'E2E-SHIFT-01',
     'FT-APPR-01',
-    'FT-IMPORT-01', 'FT-INV-01', 'FT-INV-02', 'FT-LIST-01', 'FT-PHOTO-01', 'FT-PROD-01', 'FT-PROD-02', 'FT-RET-01',
+    'FT-IMPORT-01', 'FT-INV-01', 'FT-INV-02', 'FT-PROD-02', 'FT-RET-01',
     'FT-RET-02', 'FT-RPT-01', 'FT-RPT-02', 'FT-SALE-01', 'FT-SALE-02', 'FT-SALE-03', 'FT-SEARCH-01', 'FT-SHIFT-01',
     'FT-SHIFT-02',
 ];

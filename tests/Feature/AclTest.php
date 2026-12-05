@@ -1,7 +1,10 @@
 <?php
 
+use App\Models\Category;
 use App\Models\Outlet;
+use App\Models\Product;
 use App\Models\User;
+use App\Support\Catalog\ReferenceData;
 use App\Support\Permissions;
 use Illuminate\Support\Facades\Route;
 
@@ -20,12 +23,21 @@ beforeEach(function () {
         'cashier' => userWithRole('cashier', [$this->outlet]),
     ];
     $this->target = userWithRole('cashier', [$this->outlet], ['username' => 'target']);
+    ReferenceData::install();
+    $this->product = Product::factory()->create();
+    $this->category = Category::factory()->create();
 });
 
 /** Values for route parameters; a slice that adds a parameter adds its value here. */
-function aclParams(User $target): array
+function aclParams(object $test): array
 {
-    return ['user' => $target->id, 'variant' => 'mark'];
+    return [
+        'user' => $test->target->id,
+        'variant' => 'mark',
+        'product' => $test->product->id,
+        'category' => $test->category->id,
+        'file' => str_repeat('a', 64).'.webp',
+    ];
 }
 
 /** @return list<array{name: string, method: string, path: string, perm: string}> */
@@ -49,7 +61,7 @@ describe('FT-ACL-01', function () {
         expect(count($routes))->toBeGreaterThan(5);
 
         foreach ($routes as $route) {
-            $params = array_intersect_key(aclParams($this->target), array_flip(Route::getRoutes()->getByName($route['name'])->parameterNames()));
+            $params = array_intersect_key(aclParams($this), array_flip(Route::getRoutes()->getByName($route['name'])->parameterNames()));
             $missing = array_diff(Route::getRoutes()->getByName($route['name'])->parameterNames(), array_keys($params));
             expect($missing)->toBe([], "add a value for {$route['name']} parameters to aclParams()");
             $url = route($route['name'], $params);

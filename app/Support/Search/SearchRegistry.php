@@ -8,7 +8,7 @@ use App\Models\User;
 final class SearchRegistry
 {
     /** @var list<class-string<SearchGroup>> */
-    private const GROUPS = [];
+    private const GROUPS = [ProductSearch::class];
 
     /** @return list<array{key: string, label: string, total: int, items: list<array<string, mixed>>, more: ?string}> */
     public static function search(User $user, string $q): array

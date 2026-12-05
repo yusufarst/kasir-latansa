@@ -1,0 +1,208 @@
+<?php
+
+use App\Models\Category;
+use App\Models\Outlet;
+use App\Models\Product;
+use App\Models\ProductBarcode;
+use App\Models\Unit;
+use App\Support\Catalog\CatalogVersion;
+use App\Support\Catalog\ReferenceData;
+use App\Support\Permissions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/*
+ * FT-PROD-01 (VS2 part, docs/06 §4): codes, barcodes (BR-19), deactivation (BR-21), categories, the
+ * catalog version, price audit and R6. "Unit fixed after the first movement" joins with VS3, and the
+ * label print view with VS12.
+ */
+
+beforeEach(function () {
+    ReferenceData::install();
+    $this->outlet = Outlet::factory()->create(['code' => 'LTS1']);
+    $this->admin = userWithRole('admin', [$this->outlet], ['name' => 'Dimas Operasional']);
+    $this->pcs = Unit::query()->where('code', 'pcs')->value('id');
+    $this->actingAs($this->admin);
+});
+
+describe('FT-PROD-01', function () {
+    it('generates P000123-style codes and keeps codes unique case-insensitively', function () {
+        DB::statement('ALTER SEQUENCE product_code_seq RESTART WITH 1'); // sequences ignore test rollbacks
+        $this->post('/products', productPayload())->assertRedirect('/products');
+        $this->post('/products', productPayload(['name' => 'Pensil 2B']))->assertRedirect('/products');
+        expect(Product::query()->orderBy('id')->pluck('code')->all())->toBe(['P000001', 'P000002']);
+
+        // A hand-typed code that the sequence would reach next is skipped.
+        $this->post('/products', productPayload(['name' => 'Manual', 'code' => 'p000003']))->assertSessionHasNoErrors();
+        $this->post('/products', productPayload(['name' => 'Berikutnya']))->assertSessionHasNoErrors();
+        expect(Product::query()->where('name', 'Berikutnya')->value('code'))->toBe('P000004');
+
+        $this->from('/products/create')->post('/products', productPayload(['name' => 'Kembar', 'code' => 'P000001']))
+            ->assertSessionHasErrors(['code' => 'Kode sudah dipakai oleh Pulpen gel hitam.']);
+    });
+
+    it('stores barcodes exactly as scanned: leading zeros, case and length', function () {
+        $this->post('/products', productPayload(['barcodes' => [' 0012345678905 ', 'Ab-12', str_repeat('9', 64)]]))->assertSessionHasNoErrors();
+        expect(ProductBarcode::query()->orderBy('id')->pluck('code')->all())->toBe(['0012345678905', 'Ab-12', str_repeat('9', 64)]);
+
+        $this->from('/products/create');
+        $this->post('/products', productPayload(['name' => 'B', 'barcodes' => [str_repeat('9', 65)]]))->assertSessionHasErrors('barcodes.0');
+        $this->post('/products', productPayload(['name' => 'C', 'barcodes' => ["bad\tcode"]]))->assertSessionHasErrors('barcodes.0');
+        $this->post('/products', productPayload(['name' => 'D', 'barcodes' => ['X1', 'X1']]))->assertSessionHasErrors(['barcodes.1' => 'Barcode ini sudah ada di daftar.']);
+
+        // Case-sensitive: ab-12 is another barcode.
+        $this->post('/products', productPayload(['name' => 'E', 'barcodes' => ['ab-12']]))->assertSessionHasNoErrors();
+    });
+
+    it('refuses a barcode another product holds, or that equals another product code', function () {
+        $first = Product::factory()->create(['name' => 'Spidol', 'code' => 'SPD-01']);
+        ProductBarcode::query()->create(['product_id' => $first->id, 'code' => '8991234500055', 'created_by' => $this->admin->id]);
+        $this->from('/products/create');
+
+        $this->post('/products', productPayload(['barcodes' => ['8991234500055']]))
+            ->assertSessionHasErrors(['barcodes.0' => 'Barcode sudah dipakai oleh Spidol.']);
+        $this->postJson('/products', productPayload(['barcodes' => ['8991234500055']]))
+            ->assertStatus(422)->assertJsonPath('error.code', 'BARCODE_TAKEN');
+        $this->post('/products', productPayload(['barcodes' => ['spd-01']]))
+            ->assertSessionHasErrors(['barcodes.0' => 'Barcode sudah dipakai oleh Spidol.']);
+        $this->post('/products', productPayload(['code' => '8991234500055']))
+            ->assertSessionHasErrors(['code' => 'Kode ini dipakai sebagai barcode Spidol.']);
+        expect(Product::query()->count())->toBe(1);
+    });
+
+    it('adds and removes barcodes on edit with audit', function () {
+        $this->post('/products', productPayload(['barcodes' => ['111', '222']]));
+        $product = Product::query()->firstOrFail();
+
+        $this->put("/products/{$product->id}", productPayload(['barcodes' => ['222', '333'], 'version' => 1, 'client_uuid' => null]))
+            ->assertSessionHasNoErrors();
+        expect($product->barcodes()->pluck('code')->all())->toBe(['222', '333']);
+        expect(auditEvents('product.barcode_removed')->pluck('data.code')->all())->toBe(['111']);
+        expect(auditEvents('product.barcode_added')->pluck('data.code')->all())->toBe(['333']);
+    });
+
+    it('audits a price change from old to new and refuses a stale edit', function () {
+        $product = Product::factory()->create(['price' => 4500]);
+        $this->put("/products/{$product->id}", productPayload(['code' => $product->code, 'price' => 5000, 'version' => 1, 'client_uuid' => null]))->assertSessionHasNoErrors();
+        expect(auditEvents('product.price_changed')->first()->data)->toEqual(['old' => 4500, 'new' => 5000]);
+
+        $this->from("/products/{$product->id}/edit")
+            ->put("/products/{$product->id}", productPayload(['code' => $product->code, 'price' => 6000, 'version' => 1, 'client_uuid' => null]))
+            ->assertSessionHasErrors(['form' => 'Data ini baru diubah oleh Dimas Operasional. Muat ulang lalu terapkan lagi.']);
+        expect($product->fresh()->price)->toBe(5000);
+    });
+
+    it('refuses price fields to a user without products.price (R6)', function () {
+        $role = Permissions::contract();
+        // No contract role has products.manage without products.price; simulate one by removing the grant.
+        $contract = $role;
+        $contract['roles']['admin']['grants'] = array_values(array_diff($contract['roles']['admin']['grants'], ['products.price']));
+        (new ReflectionProperty(Permissions::class, 'contract'))->setValue(null, $contract);
+
+        try {
+            $this->postJson('/products', productPayload(['price' => 4500]))->assertForbidden();
+            $this->post('/products', productPayload(['price' => null]))->assertSessionHasNoErrors();
+            $product = Product::query()->firstOrFail();
+            expect($product->price)->toBe(0);
+            $this->putJson("/products/{$product->id}", productPayload(['code' => $product->code, 'price' => 100, 'version' => 1, 'client_uuid' => null]))->assertForbidden();
+            $this->put("/products/{$product->id}", productPayload(['code' => $product->code, 'price' => null, 'name' => 'Baru', 'version' => 1, 'client_uuid' => null]))->assertSessionHasNoErrors();
+            expect($product->fresh())->name->toBe('Baru')->price->toBe(0);
+        } finally {
+            Permissions::forget();
+        }
+    });
+
+    it('deactivates instead of deleting and bumps the catalog version on every change', function () {
+        $v0 = CatalogVersion::current();
+        $this->post('/products', productPayload());
+        $product = Product::query()->firstOrFail();
+        expect(CatalogVersion::current())->toBe($v0 + 1);
+
+        $this->post("/products/{$product->id}/toggle")->assertRedirect();
+        expect($product->fresh()->is_active)->toBeFalse()->and(CatalogVersion::current())->toBe($v0 + 2);
+        expect(auditEvents('product.deactivated'))->toHaveCount(1);
+        expect(Product::query()->count())->toBe(1);
+
+        $this->post("/products/{$product->id}/toggle");
+        expect($product->fresh()->is_active)->toBeTrue();
+        expect(Route::has('products.destroy'))->toBeFalse();
+    });
+
+    it('replays a repeated create (FT-IDEM-01)', function () {
+        $payload = productPayload();
+        $this->post('/products', $payload);
+        $this->post('/products', $payload)->assertRedirect('/products');
+        expect(Product::query()->count())->toBe(1);
+        expect(auditEvents('product.created'))->toHaveCount(1);
+    });
+
+    it('keeps unit and category for Simpan & tambah lagi', function () {
+        $cat = Category::factory()->create();
+        $this->post('/products', productPayload(['category_id' => $cat->id, 'next' => 1]))
+            ->assertRedirect("/products/create?unit_id={$this->pcs}&category_id={$cat->id}");
+        $this->get("/products/create?category_id={$cat->id}&unit_id={$this->pcs}")
+            ->assertInertia(fn ($p) => $p->component('products/form')->where('defaults.categoryId', $cat->id)->where('defaults.unitId', $this->pcs));
+    });
+
+    it('refuses fractions of a unit without decimals', function () {
+        $this->from('/products/create')->post('/products', productPayload(['min_stock_milli' => 1500]))
+            ->assertSessionHasErrors(['min_stock_milli' => 'Satuan ini tidak memakai desimal.']);
+        $meter = Unit::query()->where('code', 'm')->value('id');
+        $this->post('/products', productPayload(['unit_id' => $meter, 'min_stock_milli' => 1500]))->assertSessionHasNoErrors();
+    });
+
+    it('manages categories: unique names, rename with version, deactivate keeps products', function () {
+        $this->post('/categories', ['name' => 'Kertas', 'client_uuid' => (string) Str::uuid()])->assertSessionHasNoErrors();
+        $this->from('/categories')->post('/categories', ['name' => ' kertas ', 'client_uuid' => (string) Str::uuid()])
+            ->assertSessionHasErrors(['name' => 'Nama kategori sudah dipakai.']);
+        $cat = Category::query()->firstOrFail();
+        $product = Product::factory()->create(['category_id' => $cat->id]);
+
+        $this->put("/categories/{$cat->id}", ['name' => 'Kertas & Buku', 'version' => 1])->assertSessionHasNoErrors();
+        $this->from('/categories')->put("/categories/{$cat->id}", ['name' => 'Lain', 'version' => 1])->assertSessionHasErrors('form');
+        $this->post("/categories/{$cat->id}/toggle")->assertSessionHasNoErrors();
+
+        expect($cat->fresh())->name->toBe('Kertas & Buku')->is_active->toBeFalse();
+        expect($product->fresh()->category_id)->toBe($cat->id);
+        expect(auditEvents('category.created'))->toHaveCount(1);
+        expect(auditEvents('category.updated'))->toHaveCount(1);
+        expect(auditEvents('category.deactivated'))->toHaveCount(1);
+
+        // Hidden from pickers, kept on the product's own form.
+        $this->get('/products/create')->assertInertia(fn ($p) => $p->where('categories', []));
+        $this->get("/products/{$product->id}/edit")->assertInertia(fn ($p) => $p->where('categories.0.id', $cat->id));
+    });
+
+    it('serves the catalog with the version as ETag and looks up barcode before code', function () {
+        $a = Product::factory()->create(['code' => '12345', 'name' => 'A']);
+        $b = Product::factory()->create(['code' => 'B-1', 'name' => 'B']);
+        ProductBarcode::query()->create(['product_id' => $b->id, 'code' => '12345', 'created_by' => $this->admin->id]);
+        Product::factory()->create(['is_active' => false, 'name' => 'Nonaktif']);
+
+        $response = $this->getJson('/catalog')->assertOk();
+        expect($response->json('products'))->toHaveCount(2)
+            ->and($response->json('version'))->toBe(CatalogVersion::current())
+            ->and($response->json('products.1.barcodes.0.code'))->toBe('12345');
+        $this->getJson('/catalog', ['If-None-Match' => $response->headers->get('ETag')])->assertStatus(304);
+
+        $this->getJson('/catalog/lookup?code=12345')->assertOk()->assertJsonPath('product.id', $b->id)->assertJsonPath('match', 'barcode');
+        $this->getJson('/catalog/lookup?code=b-1')->assertOk()->assertJsonPath('product.id', $b->id)->assertJsonPath('match', 'code');
+        $this->getJson('/catalog/lookup?code=1234')->assertNotFound();
+        expect($a->id)->toBeInt();
+    });
+
+    it('opens an exact scanned code and reports a scan miss', function () {
+        $p = Product::factory()->create(['code' => 'P000777']);
+        ProductBarcode::query()->create(['product_id' => $p->id, 'code' => '0099', 'created_by' => $this->admin->id]);
+
+        $this->get('/products?q=0099&scan=1')->assertRedirect("/products/{$p->id}/edit");
+        $this->get('/products?q=p000777')->assertRedirect("/products/{$p->id}/edit");
+        $this->get('/products?q=777000&scan=1')->assertInertia(fn ($a) => $a->where('scanMiss', '777000')->where('products.total', 0));
+    });
+
+    it('finds products in Pencarian Cepat for products.view only', function () {
+        Product::factory()->create(['name' => 'Kertas HVS A4']);
+        $this->getJson('/search?q=hvs')->assertJsonPath('groups.0.key', 'products')->assertJsonPath('groups.0.total', 1);
+        $this->actingAs(userWithRole('cashier', [$this->outlet]))->getJson('/search?q=hvs')->assertJsonPath('groups', []);
+    });
+});
