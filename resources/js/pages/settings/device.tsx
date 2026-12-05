@@ -98,7 +98,13 @@ function ScanTest({ gapMs, attached }: { gapMs: number; attached: boolean }) {
         // with nothing pending Tab still moves on, so the box is never a keyboard trap.
         if (d.pending() && suffixKey) e.preventDefault();
         window.clearTimeout(timer.current);
-        publish(d.key(e.key, performance.now(), { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey }));
+        publish(
+            d.key(e.key, e.timeStamp > 0 ? e.timeStamp : performance.now(), {
+                ctrl: e.ctrlKey,
+                alt: e.altKey,
+                meta: e.metaKey,
+            }),
+        );
         if (d.pending()) {
             timer.current = window.setTimeout(() => publish(d.idle()), IDLE_END_MS);
         }
