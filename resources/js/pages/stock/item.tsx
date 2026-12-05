@@ -13,6 +13,7 @@ import { getJson } from '@/lib/http';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { edit as productEdit } from '@/routes/products';
+import { show as saleShow } from '@/routes/sales';
 import { show as documentShow } from '@/routes/stock/documents';
 import { show } from '@/routes/stock/items';
 import { create as receiveCreate } from '@/routes/stock/receive';
@@ -25,6 +26,7 @@ type Movement = {
     afterMilli: number;
     number: string | null;
     document: boolean;
+    sale: boolean;
     at: string;
     user: string;
 };
@@ -79,13 +81,15 @@ function StateBadge({ state }: { state: State }) {
     );
 }
 
-/** The document number of a ledger row: a link for stock documents (ITEM-DOC), plain text otherwise (sale pages come later). */
+/** The document number of a ledger row: a link for stock documents and, with pos.sell or sales.view_all, for sales (ITEM-DOC). */
 function DocCell({ row }: { row: Movement }): ReactNode {
+    const can = useCan();
     if (!row.number) return '—';
-    if (!row.document) return row.number;
+    const sale = row.sale && can('pos.sell|sales.view_all');
+    if (!row.document && !sale) return row.number;
     return (
         <Link
-            href={documentShow.url({ number: row.number })}
+            href={sale ? saleShow.url({ number: row.number }) : documentShow.url({ number: row.number })}
             data-action="ITEM-DOC"
             className="font-medium underline-offset-4 hover:underline"
         >

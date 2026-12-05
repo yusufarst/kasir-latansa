@@ -26,6 +26,9 @@ class SaleReturnController
         $sale = SaleController::find($number, $context->id());
         abort_if($sale === null, 404);
         $sale->load('lines');
+        // What earlier returns already took per line, so the screen shows the exact remainder of BR-12 (display only).
+        $taken = DB::table('sale_return_lines')->whereIn('sale_line_id', $sale->lines->pluck('id'))
+            ->groupBy('sale_line_id')->selectRaw('sale_line_id, sum(amount) AS amount')->pluck('amount', 'sale_line_id');
 
         return Inertia::render('sales/return', [
             'sale' => [
@@ -36,6 +39,7 @@ class SaleReturnController
                 'lines' => $sale->lines->sortBy('line_no')->values()->map(fn ($l) => [
                     'id' => $l->id, 'name' => $l->product_name, 'unit' => $l->unit_code, 'trackStock' => $l->track_stock,
                     'qtyMilli' => $l->qty_milli, 'returnedMilli' => $l->returned_qty_milli, 'price' => $l->unit_price, 'amount' => $l->net_amount,
+                    'returnedAmount' => (int) ($taken[$l->id] ?? 0),
                     'allowsDecimal' => (bool) DB::table('products as p')->join('units as u', 'u.id', '=', 'p.unit_id')->where('p.id', $l->product_id)->value('u.allows_decimal'),
                 ])->all(),
             ],

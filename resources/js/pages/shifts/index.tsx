@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { DataList } from '@/components/app/data-list';
 import { ListEmpty } from '@/components/app/list-state';
 import { PageBody, PageHeader } from '@/components/app/page-header';
+import { SalesTabs } from '@/components/app/sales-tabs';
 import { Difference, type ShiftStatus as Status, StatusBadge } from '@/components/shifts/shift-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -107,6 +108,7 @@ export default function ShiftsIndex({ shifts, filters, cashiers, can }: Props) {
                 title="Shift"
                 context={can.manage ? `${shifts.total} shift di outlet ini` : `${shifts.total} shift Anda`}
             />
+            <SalesTabs current="shifts" />
 
             <div
                 role="group"

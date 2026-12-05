@@ -23,8 +23,6 @@ const NOT_YET_BUILT = [
     'DISC-APPLY',
     'DISC-BACK',
     'QREG-BACK',
-    'APPR-BACK',
-    'RET-ALL',
     'RCV-REGISTER',
     'ISS-SCAN',
     'ISS-UNIT',

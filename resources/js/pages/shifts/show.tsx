@@ -5,9 +5,12 @@ import { PageBody, PageHeader } from '@/components/app/page-header';
 import { PrintRecap } from '@/components/shifts/print-recap';
 import { CashFigures, NoncashLine, Row, type ShiftSummary } from '@/components/shifts/shift-figures';
 import { Difference, StatusBadge } from '@/components/shifts/shift-status';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDate, formatDateTimeCompact, formatMoney } from '@/lib/format';
+import { SALE_STATUS_LABEL, type SaleStatus } from '@/lib/sales';
 import { reasonLabel } from '@/lib/shift';
+import { show as saleShow } from '@/routes/sales';
 import { edit as closeEdit } from '@/routes/shifts/close';
 
 type Movement = {
@@ -20,12 +23,15 @@ type Movement = {
     user: string;
 };
 
+type ShiftSale = { id: number; number: string; status: SaleStatus; total: number; at: string };
+
 type Count = { seq: number; counted: number; expected: number; at: string; user: string };
 
 type Props = {
     shift: ShiftSummary;
     cashMovements: Movement[];
     counts: Count[];
+    sales: ShiftSale[];
     can: { close: boolean; print: boolean };
 };
 
@@ -39,7 +45,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** SCR-SHIFT, Detail shift: totals, cash movements and counts; Cetak rekap once closed. */
-export default function ShiftShow({ shift, cashMovements, counts, can }: Props) {
+export default function ShiftShow({ shift, cashMovements, counts, sales, can }: Props) {
     const context = `${shift.cashier} · ${shift.outlet} · ${shift.businessDate ? formatDate(shift.businessDate) : ''}`;
 
     return (
@@ -98,6 +104,42 @@ export default function ShiftShow({ shift, cashMovements, counts, can }: Props) 
                         <NoncashLine shift={shift} />
                     </div>
                 </Section>
+
+                {sales.length > 0 && (
+                    <Section title="Daftar transaksi">
+                        <ul className="divide-y" data-testid="shift-sales">
+                            {sales.map((s) => (
+                                <li key={s.id}>
+                                    <Link
+                                        href={saleShow.url({ number: s.number })}
+                                        data-action="SHIFT-OPEN-SALE"
+                                        className="flex min-h-11 items-center justify-between gap-4 py-2 text-sm"
+                                    >
+                                        <span className="min-w-0">
+                                            <span className="tabular block font-medium">{s.number}</span>
+                                            <span className="block text-xs text-muted-foreground">
+                                                {formatDateTimeCompact(s.at)}
+                                            </span>
+                                        </span>
+                                        <span className="flex shrink-0 items-center gap-2">
+                                            {s.status === 'VOIDED' && (
+                                                <Badge className="border-transparent bg-muted text-muted-foreground">
+                                                    {SALE_STATUS_LABEL.VOIDED}
+                                                </Badge>
+                                            )}
+                                            <span className="tabular">{formatMoney(s.total)}</span>
+                                        </span>
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                        {shift.sales.completed + shift.sales.voided > sales.length && (
+                            <p className="mt-2 text-xs text-muted-foreground">
+                                Menampilkan {sales.length} transaksi terakhir.
+                            </p>
+                        )}
+                    </Section>
+                )}
 
                 <Section title="Kas masuk dan keluar">
                     {cashMovements.length === 0 ? (
