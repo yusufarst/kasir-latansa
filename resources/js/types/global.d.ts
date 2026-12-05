@@ -6,6 +6,8 @@ declare module '@inertiajs/core' {
             auth: Auth;
             flags: { discount: boolean; costing: boolean };
             sidebarOpen: boolean;
+            /** The user's own OPEN or COUNTED shift at the active outlet (SHELL-SHIFT-MENU). */
+            ownShift: { id: number; status: 'OPEN' | 'COUNTED'; openedAt: string } | null;
             outlet: { id: number; code: string; name: string } | null;
             [key: string]: unknown;
         };

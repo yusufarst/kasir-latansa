@@ -13,6 +13,8 @@ import { type ReactNode, useEffect, useState } from 'react';
 
 import { BrandLockup, BrandMark } from '@/components/app/brand';
 import { CommandPalette } from '@/components/app/command-palette';
+import { CashMovementHost } from '@/components/shifts/cash-movement-dialog';
+import { ShiftChip } from '@/components/shifts/shift-chip';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -66,7 +68,7 @@ function currentPath(url: string): string {
  */
 export function AppShell({ children, title, task = false, rail = false, chip }: AppShellProps) {
     const page = usePage();
-    const { auth, sidebarOpen } = page.props;
+    const { auth, sidebarOpen, ownShift } = page.props;
     const can = useCan();
     const isPhone = useIsPhone();
     const isWide = useIsWide();
@@ -139,6 +141,11 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                         <SidebarToggle expanded={false} onClick={toggleSidebar} />
                     </div>
                 )}
+                {path !== '/pos' && (
+                    <div className={cn('px-3 pb-2', !expanded && 'flex justify-center px-0')}>
+                        <ShiftChip rail={!expanded} />
+                    </div>
+                )}
                 <div className={cn('border-t border-sidebar-border p-2', !expanded && 'flex justify-center')}>
                     <AccountMenu compact={!expanded} />
                 </div>
@@ -165,6 +172,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                             <span className="block truncate text-base font-semibold">{title}</span>
                         )}
                     </div>
+                    <ShiftChip className="mr-1" />
                     {chip}
                     <button
                         type="button"
@@ -261,6 +269,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                 </SheetContent>
             </Sheet>
 
+            <CashMovementHost shiftId={ownShift?.status === 'OPEN' ? ownShift.id : null} />
             <CommandPalette />
             <Toaster />
         </div>

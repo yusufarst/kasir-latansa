@@ -1,0 +1,370 @@
+import { expect, type Page, test, type TestInfo } from '@playwright/test';
+import { mkdirSync, readFileSync } from 'node:fs';
+
+import {
+    clearToasts,
+    DEMO_PASSWORD,
+    expectAccessible,
+    expectNoDeadControls,
+    expectPhoneLayout,
+    installPrintStub,
+    login,
+    printCalls,
+    ROLES,
+    rupiah,
+} from './helpers';
+
+/*
+ * E2E-SHIFT-01 (VS6): cash in and out, the blind count with denominations, the reveal, the difference note,
+ * the recap print, recount, resume, and the shift list and detail by role. Shifts persist across runs and
+ * pos.spec.ts shares the demo cashiers, so every test works on whatever shift is open (or opens one) and
+ * asserts relative figures only. Phone uses kasir1, desktop kasir2.
+ */
+
+const authFile = (project: string) => `test-results/.auth/shift-${project}.json`;
+const cashier = (project: string) => (project === 'phone' ? 'kasir1' : 'kasir2');
+const shot = (name: string, project: string) => ({
+    path: `test-results/screens/${project}-${name}.png`,
+    fullPage: true,
+});
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async ({ browser }, info) => {
+    mkdirSync('test-results/.auth', { recursive: true });
+    const context = await browser.newContext({ baseURL: info.project.use.baseURL, locale: 'id-ID' });
+    const page = await context.newPage();
+    await login(page, cashier(info.project.name), DEMO_PASSWORD);
+    await context.storageState({ path: authFile(info.project.name) });
+    await context.close();
+});
+
+test.beforeEach(async ({ context, page }, info) => {
+    const state = JSON.parse(readFileSync(authFile(info.project.name), 'utf8')) as {
+        cookies: Parameters<typeof context.addCookies>[0];
+    };
+    await context.addCookies(state.cookies);
+    await installPrintStub(page);
+});
+
+/** A fresh browser context shaped like the running project (viewport, touch), for the other roles. */
+function device(info: TestInfo) {
+    const use = info.project.use;
+    return {
+        baseURL: use.baseURL,
+        locale: 'id-ID',
+        viewport: use.viewport,
+        isMobile: use.isMobile,
+        hasTouch: use.hasTouch,
+    };
+}
+
+async function checkScreen(page: Page, name: string, project: string): Promise<void> {
+    await expectNoDeadControls(page);
+    await expectAccessible(page);
+    if (project === 'phone') await expectPhoneLayout(page);
+    await page.screenshot(shot(name, project));
+}
+
+const chip = (page: Page) => page.locator('[data-testid=shift-chip]:visible').first();
+const int = (text: string | null) => Number((text ?? '').replace(/[^\d-]/g, ''));
+
+/** Opens the register, opening a shift first when this cashier has none. Returns the shift id from the chip menu. */
+async function ensureOpenShift(page: Page): Promise<number> {
+    await page.goto('/pos');
+    const open = page.getByRole('button', { name: 'Buka shift' });
+    const scan = page.getByRole('combobox', { name: 'Scan barcode atau cari produk' });
+    await expect(scan.or(open)).toBeVisible();
+    if (await open.isVisible()) {
+        await expect(chip(page)).toHaveText('Belum buka shift');
+        await page.getByLabel('Uang di laci sekarang (modal awal)').fill('200000');
+        await open.click();
+        await expect(page.getByText('Shift dibuka. Selamat berjualan.').first()).toBeVisible();
+    }
+    await expect(scan).toBeVisible();
+    await expect(chip(page)).toContainText('Shift buka');
+    return openChipLink(page, 'Ringkasan shift');
+}
+
+/** Opens the shift chip menu and follows a link item; returns the shift id found in the URL. */
+async function openChipLink(page: Page, name: 'Ringkasan shift' | 'Tutup shift'): Promise<number> {
+    await chip(page).click();
+    await page.getByRole('menuitem', { name }).click();
+    await page.waitForURL(/\/shifts\/\d+(\/close)?$/);
+    return Number(new URL(page.url()).pathname.split('/')[2]);
+}
+
+async function cashMove(
+    page: Page,
+    kind: 'masuk' | 'keluar',
+    amount: string,
+    reason: string,
+    note?: string,
+): Promise<void> {
+    await chip(page).click();
+    await page.getByRole('menuitem', { name: `Kas ${kind}`, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: `Kas ${kind}` });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Jumlah').fill(amount);
+    await dialog.getByRole('radio', { name: reason }).click();
+    if (note) await dialog.getByLabel(/^Keterangan/).fill(note);
+    await dialog.getByRole('button', { name: 'Simpan', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+}
+
+test.describe('E2E-SHIFT-01', () => {
+    test('cash in and out, blind count with denominations, difference note, recap print, new shift', async ({
+        page,
+    }, info) => {
+        test.setTimeout(180_000);
+        const project = info.project.name;
+        await ensureOpenShift(page);
+        await expect(chip(page)).toContainText('Shift buka');
+
+        // SCR-CASHMOVE: validation reasons beside the button, Lainnya needs a note, Kembali closes.
+        await chip(page).click();
+        await page.getByRole('menuitem', { name: 'Kas keluar', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Kas keluar' });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByRole('button', { name: 'Simpan', exact: true })).toBeDisabled();
+        await expect(dialog.getByText('Isi jumlah lebih dari Rp0.')).toBeVisible();
+        await expect(dialog.getByRole('radio', { name: 'Tambah modal' })).toHaveCount(0);
+        await dialog.getByLabel('Jumlah').fill('1000');
+        await dialog.getByRole('radio', { name: 'Lainnya' }).click();
+        await expect(dialog.getByText('Tulis keterangan untuk alasan Lainnya.')).toBeVisible();
+        await expect(dialog.getByRole('button', { name: 'Simpan', exact: true })).toBeDisabled();
+        if (project === 'phone') await expectPhoneLayout(page);
+        await expectNoDeadControls(page);
+        await expectAccessible(page);
+        await dialog.getByRole('button', { name: 'Kembali' }).click();
+        await expect(dialog).toHaveCount(0);
+
+        // Cash in and out are recorded with their toasts.
+        await cashMove(page, 'masuk', '50000', 'Tambah modal');
+        await expect(page.getByText(/Kas masuk Rp\s50\.000 tercatat\./)).toBeVisible();
+        await cashMove(page, 'keluar', '20000', 'Beli keperluan toko', 'Lakban dan kertas');
+        await expect(page.getByText(/Kas keluar Rp\s20\.000 tercatat\./)).toBeVisible();
+
+        // SCR-SHIFT of the own open shift: movements listed, the expected cash stays hidden (blind count).
+        const shiftId = await openChipLink(page, 'Ringkasan shift');
+        await expect(page.getByRole('heading', { name: `Shift ${shiftId}` })).toBeVisible();
+        await expect(page.getByText('Kas masuk · Tambah modal')).toBeVisible();
+        await expect(page.getByText('Kas keluar · Beli keperluan toko')).toBeVisible();
+        await expect(page.getByText('Lakban dan kertas')).toBeVisible();
+        await expect(page.getByText('Seharusnya di laci', { exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Cetak rekap' })).toHaveCount(0);
+        await clearToasts(page);
+        await checkScreen(page, 'shift-show-open', project);
+
+        // SCR-SHIFT-CLOSE step 1: the expected cash is not shown; denominations fill the total.
+        await page.getByRole('link', { name: 'Tutup shift' }).click();
+        await page.waitForURL(`**/shifts/${shiftId}/close`);
+        await expect(page.getByRole('heading', { name: 'Tutup shift', level: 1 })).toBeVisible();
+        await expect(page.locator('[aria-current=step]')).toHaveText(/Hitung uang/);
+        await expect(page.getByText('Seharusnya di laci')).toHaveCount(0);
+        const next = page.getByRole('button', { name: 'Lanjut', exact: true });
+        await expect(next).toBeDisabled();
+        await expect(page.getByText('Isi total uang di laci.')).toBeVisible();
+        await checkScreen(page, 'shift-close-step1', project);
+
+        await page.getByRole('button', { name: 'Hitung per pecahan' }).click();
+        await page.getByLabel('100.000 ×', { exact: true }).fill('1');
+        await page.getByLabel('50.000 ×', { exact: true }).fill('2');
+        await page.getByLabel('1.000 ×', { exact: true }).fill('3');
+        await page.getByLabel('Lainnya (Rp)').fill('500');
+        // 100.000 + 2 × 50.000 + 3 × 1.000 + 500, summed in whole rupiah.
+        await expect(page.getByLabel('Total uang di laci')).toHaveValue('203.500');
+        await checkScreen(page, 'shift-close-denominations', project);
+        await next.click();
+
+        // Step 2: the server reveals the expected cash and the difference; the note is required.
+        await expect(page.locator('[aria-current=step]')).toHaveText(/Cocokkan/);
+        await expect(page.getByTestId('counted-cash')).toHaveText(rupiah(203_500));
+        const expected = int(await page.getByTestId('expected-cash').textContent());
+        expect(expected).toBeGreaterThanOrEqual(230_000); // float 200.000 + 50.000 in − 20.000 out, plus any cash sales
+        await expect(page.getByTestId('difference')).toContainText(`Kurang`);
+        await expect(page.getByTestId('difference')).toContainText(
+            new Intl.NumberFormat('id-ID').format(expected - 203_500),
+        );
+        const closeButton = page.getByRole('button', { name: 'Tutup shift', exact: true });
+        await expect(closeButton).toBeDisabled();
+        await expect(page.getByText('Tulis catatan selisih.')).toBeVisible();
+        await checkScreen(page, 'shift-close-step2', project);
+
+        // Recount: step 1 again with an empty amount; the first count stays on record.
+        await page.getByRole('button', { name: 'Hitung ulang' }).click();
+        await expect(page.locator('[aria-current=step]')).toHaveText(/Hitung uang/);
+        await expect(page.getByLabel('Total uang di laci')).toHaveValue('');
+        await page.getByLabel('Total uang di laci').fill('205000');
+        await next.click();
+        await expect(page.getByTestId('counted-cash')).toHaveText(rupiah(205_000));
+        await expect(page.getByText(/Hitungan pertama: Rp\s203\.500/)).toBeVisible();
+
+        // Close with the difference note.
+        await clearToasts(page);
+        await page.getByLabel('Catatan selisih (wajib)').fill('Uang receh terselip, dicek besok.');
+        await expect(closeButton).toBeEnabled();
+        await closeButton.click();
+        await expect(page.locator('[aria-current=step]')).toHaveText(/Selesai/);
+        await expect(page.getByTestId('closed-summary')).toContainText(/Shift ditutup \d\d:\d\d · selisih kurang Rp\s/);
+        await checkScreen(page, 'shift-close-step3', project);
+
+        // Recap print (hidden iframe, stubbed print): the print view carries the figures and the note.
+        await page.getByRole('button', { name: 'Cetak rekap' }).click();
+        await expect.poll(async () => (await printCalls(page)).length).toBe(1);
+        const [call] = await printCalls(page);
+        expect(call.url).toBe(`/shifts/${shiftId}/print`);
+        expect(call.html).toContain('REKAP SHIFT');
+        expect(call.html).toContain('Uang receh terselip, dicek besok.');
+        expect(call.html).toContain('Hitungan pertama');
+
+        // The closed shift detail shows the frozen BR-09 breakdown and the recap button.
+        const detail = await page.request.get(`/shifts/${shiftId}/print`);
+        expect(detail.status()).toBe(200);
+        await page.goto(`/shifts/${shiftId}`);
+        const figure = async (label: string) =>
+            int(await page.locator(`dt:text-is("${label}") + dd`).first().textContent());
+        const sales = await figure('Penjualan tunai');
+        expect(await figure('Seharusnya di laci')).toBe((await figure('Modal awal')) + sales + 50_000 - 20_000);
+        expect(await figure('Hasil hitung')).toBe(205_000);
+        await expect(page.getByText('Hitungan pertama').first()).toBeVisible();
+        await expect(page.getByText('Hitung ulang ke-1')).toBeVisible();
+        await expect(page.getByText(/Catatan selisih:/)).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Cetak rekap' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Tutup shift' })).toHaveCount(0);
+        await checkScreen(page, 'shift-show-closed', project);
+
+        // The closed shift has no chip menu and no cash dialog; Buka shift baru leads to the open-shift card.
+        await page.goto(`/shifts/${shiftId}/close`);
+        await expect(page.getByTestId('closed-summary')).toBeVisible();
+        await page.getByRole('link', { name: 'Buka shift baru' }).click();
+        await page.waitForURL('**/pos');
+        await expect(page.getByRole('heading', { name: 'Buka shift untuk mulai berjualan' })).toBeVisible();
+        await expect(chip(page)).toHaveText('Belum buka shift');
+    });
+
+    test('resume and recount, stale warning is absent for a fresh shift, then close and sign out', async ({
+        page,
+    }, info) => {
+        test.setTimeout(180_000);
+        const project = info.project.name;
+        const shiftId = await ensureOpenShift(page);
+        await page.goto('/pos');
+        await expect(page.locator('[data-action="POS-STALE-CLOSE"]')).toHaveCount(0);
+
+        // A count makes the shift wait for closing; the Kasir screen says so and offers the way on.
+        await openChipLink(page, 'Tutup shift');
+        await expect(page.getByRole('link', { name: 'Kembali berjualan' })).toBeVisible();
+        await page.getByLabel('Total uang di laci').fill('1000');
+        await page.getByRole('button', { name: 'Lanjut', exact: true }).click();
+        await expect(page.locator('[aria-current=step]')).toHaveText(/Cocokkan/);
+        await page.goto('/pos');
+        await expect(page.getByText(/Shift sedang ditutup/)).toBeVisible();
+        await expect(chip(page)).toContainText('Menunggu tutup');
+        await expectNoDeadControls(page);
+
+        // Reloaded as COUNTED, step 2 shows the revealed figures; Kembali berjualan resumes the shift.
+        await openChipLink(page, 'Tutup shift');
+        await expect(page.locator('[aria-current=step]')).toHaveText(/Cocokkan/);
+        await expect(page.getByTestId('expected-cash')).toBeVisible();
+        await page.getByRole('button', { name: 'Kembali berjualan' }).click();
+        await page.waitForURL('**/pos');
+        await expect(page.getByRole('combobox', { name: 'Scan barcode atau cari produk' })).toBeVisible();
+        await expect(chip(page)).toContainText('Shift buka');
+        // Cash in is allowed again after resuming.
+        await cashMove(page, 'masuk', '10000', 'Lainnya', 'Koreksi modal');
+        await expect(page.getByText(/Kas masuk Rp\s10\.000 tercatat\./)).toBeVisible();
+        await clearToasts(page);
+
+        // Count again (a recount of the same shift), then close with a note and sign out from step 3.
+        await openChipLink(page, 'Tutup shift');
+        await page.waitForURL(`**/shifts/${shiftId}/close`);
+        await page.getByLabel('Total uang di laci').fill('1');
+        await page.getByRole('button', { name: 'Lanjut', exact: true }).click();
+        await expect(page.getByTestId('counted-cash')).toHaveText(rupiah(1));
+        await page.getByLabel('Catatan selisih (wajib)').fill('Hitung uji.');
+        await page.getByRole('button', { name: 'Tutup shift', exact: true }).click();
+        await expect(page.getByTestId('closed-summary')).toBeVisible();
+        if (project === 'phone') await expectPhoneLayout(page);
+        await page.getByRole('button', { name: 'Keluar' }).click();
+        await page.waitForURL(/\/login$/);
+    });
+
+    test('shift list and detail by role: own shifts for a Kasir, every shift with a Kasir filter for Admin and Owner', async ({
+        page,
+        browser,
+    }, info) => {
+        test.setTimeout(120_000);
+        const project = info.project.name;
+        // The previous test signed this cashier out and revoked the session: sign in again.
+        await login(page, cashier(project));
+
+        await page.goto('/shifts');
+        await expect(page.getByRole('heading', { name: 'Shift', level: 1 })).toBeVisible();
+        await expect(page.getByRole('combobox', { name: 'Kasir', exact: true })).toHaveCount(0);
+        await expect(page.getByLabel('Dari tanggal')).toBeVisible();
+        const rows =
+            project === 'phone'
+                ? page.locator('ul li a[href^="/shifts/"]')
+                : page.locator('table tbody tr a[href^="/shifts/"]');
+        await expect.poll(() => rows.count()).toBeGreaterThan(0);
+        await checkScreen(page, 'shifts-list', project);
+
+        // Filters: an empty period says so; clearing restores the list.
+        await page.getByLabel('Dari tanggal').fill('2000-01-01');
+        await page.getByLabel('Sampai tanggal').fill('2000-01-31');
+        await expect(page.getByText('Belum ada shift pada periode ini.')).toBeVisible();
+        await page.getByRole('button', { name: 'Hapus filter' }).click();
+        await expect.poll(() => rows.count()).toBeGreaterThan(0);
+        await page.getByLabel('Status').selectOption('CLOSED');
+        await expect.poll(() => rows.count()).toBeGreaterThan(0);
+        await rows.first().click();
+        await page.waitForURL(/\/shifts\/\d+$/);
+        await expect(page.getByTestId('expected-cash')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Cetak rekap' })).toBeVisible();
+        const mine = new URL(page.url()).pathname;
+
+        // Navigation: the Transaksi group offers Shift to a Kasir.
+        if (project === 'desktop') {
+            await page.locator('[data-action="SHELL-NAV-SALES"]:visible').first().click();
+        }
+
+        // Admin Operasional sees every shift of the outlet, filters by Kasir and may open the Kasir's shift (R4).
+        const other = await browser.newContext(device(info));
+        const admin = await other.newPage();
+        await installPrintStub(admin);
+        await login(admin, ROLES.admin);
+        await admin.goto('/shifts');
+        await expect(admin.getByRole('combobox', { name: 'Kasir', exact: true })).toBeVisible();
+        await admin.getByLabel('Status').selectOption('CLOSED');
+        await expect(
+            admin
+                .locator(project === 'phone' ? 'ul li a[href^="/shifts/"]' : 'table tbody tr a[href^="/shifts/"]')
+                .first(),
+        ).toBeVisible();
+        await admin
+            .getByRole('combobox', { name: 'Kasir', exact: true })
+            .selectOption({ label: project === 'phone' ? 'Sari Kasir' : 'Bayu Kasir' });
+        await expect(admin.locator(`a[href="${mine}"]:visible`).first()).toBeVisible();
+        await checkScreen(admin, 'shifts-list-admin', project);
+        await admin.goto(mine);
+        await expect(admin.getByTestId('expected-cash')).toBeVisible();
+        await expect(admin.getByRole('button', { name: 'Cetak rekap' })).toBeVisible();
+
+        // R4: a Kasir never opens another user's shift (the JSON list of the Admin names the shift owners).
+        const listing = await admin.request.get('/shifts', { headers: { Accept: 'application/json' } });
+        const all = (await listing.json()) as { data: { id: number; cashier: string }[] };
+        const myName = project === 'phone' ? 'Sari Kasir' : 'Bayu Kasir';
+        const foreign = all.data.find((r) => r.cashier !== myName);
+        if (foreign) expect((await page.request.get(`/shifts/${foreign.id}`)).status()).toBe(403);
+        else test.info().annotations.push({ type: 'note', description: 'no other cashier shift to probe R4 with' });
+        await other.close();
+        const ownerCtx = await browser.newContext(device(info));
+        const owner = await ownerCtx.newPage();
+        await login(owner, ROLES.owner);
+        await owner.goto(mine);
+        await expect(owner.getByRole('heading', { name: /^Shift \d+$/ })).toBeVisible();
+        await expect(owner.getByTestId('shift-chip')).toHaveCount(0); // the Owner's pages stay free of the chip
+        await ownerCtx.close();
+    });
+});
