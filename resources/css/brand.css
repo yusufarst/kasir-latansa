@@ -1,0 +1,18 @@
+/* COMMON-STANDARD 1.4.1 §6.3 brand: Kasir Latansa (Latansa Warm Bronze) */
+:root {
+    --primary: #714e33;
+    --primary-foreground: #ffffff;
+    --sidebar-primary: #714e33;
+    --sidebar-primary-foreground: #ffffff;
+    --primary-strong: #5a3d27;
+    --secondary: #f2ebe3;
+    --secondary-foreground: #4a3323;
+    --sidebar-accent: #f2ebe3;
+    --accent: #f4eee7;
+    --accent-foreground: #1b2733;
+    --ring: #714e33;
+    --sidebar-ring: #714e33;
+    --highlight: #f7f1ea;
+    --chart-1: #714e33;
+    --chart-2: #9a8b7d;
+}
