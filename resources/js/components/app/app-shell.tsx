@@ -85,8 +85,10 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
     const bottom = BOTTOM_NAV[role]
         .map((id) => entries.find((e) => e.action === id))
         .filter((e): e is NavEntry => e !== undefined);
-    const hasBottomNav = bottom.length >= 3;
-    const showBottomNav = isPhone && hasBottomNav && !task && !keyboardOpen;
+    // Task screens show their sticky action bar instead of the bottom navigation, so for them the menu button
+    // returns to the top bar and the title replaces the logo (docs/04 §5.2); the keyboard only hides the bar.
+    const hasBottomNav = bottom.length >= 3 && !task;
+    const showBottomNav = isPhone && hasBottomNav && !keyboardOpen;
     const onBottomDestination = hasBottomNav && bottom.some((e) => isEntryActive(path, e));
 
     const expanded = isWide && expandedPref && !rail;

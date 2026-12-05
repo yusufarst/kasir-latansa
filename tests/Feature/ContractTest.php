@@ -19,10 +19,9 @@ const NOT_YET_BUILT_SCREENS = [
     'SCR-POS-DISCOUNT', 'SCR-QREG', 'SCR-IMPORT',
 ];
 
-const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01',
-    'E2E-POS-03', 'E2E-POS-05', 'E2E-ROLE-01',
+const NOT_YET_BUILT_TESTS = [
+    'E2E-POS-03', 'E2E-POS-05',
     'FT-IMPORT-01', 'FT-PROD-02',
-    'FT-SEARCH-01',
 ];
 
 function contract(string $file): array

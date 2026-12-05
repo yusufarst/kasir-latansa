@@ -7,6 +7,7 @@ import {
     type LucideIcon,
     Package,
     PackagePlus,
+    Printer,
     ReceiptText,
     ScanBarcode,
     ScanLine,
@@ -228,6 +229,7 @@ export function quickActions(): QuickAction[] {
         { label: 'Terima barang baru', href: receiveCreate.url(), perm: 'stock.receive', icon: Warehouse },
         { label: 'Mulai hitung stok', href: countsIndex.url(), perm: 'stock.count', icon: ClipboardCheck },
         { label: 'Tambah pengguna', href: usersCreate.url(), perm: 'users.manage', icon: UserPlus },
+        { label: 'Cetak ulang struk', href: salesIndex.url(), perm: 'sales.reprint', icon: Printer },
     ];
 }
 
