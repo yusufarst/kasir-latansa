@@ -27,8 +27,6 @@ const NOT_YET_BUILT = [
     'IMP-RESET',
     'RPT-PRINT',
 
-    'DEV-SCAN-TEST',
-    'DEV-SETTINGS',
     'DEV-SOUND',
     'DEV-INSTALL',
 ];

@@ -12,18 +12,14 @@ use Illuminate\Support\Str;
 
 const NOT_YET_BUILT_ROUTES = ['outlet.switch', 'stock.corrections.store',
     'products.labels', 'products.quick-store', 'products.import.create', 'products.import.template',
-    'products.import.preview', 'products.import.store', 'reports.export', 'admin.outlet.edit',
-    'admin.outlet.update', 'admin.payment-methods.index', 'admin.payment-methods.store',
-    'admin.payment-methods.update', 'admin.payment-methods.toggle', 'admin.units.index', 'admin.units.store',
-    'admin.units.update', 'admin.audit.index', 'device.test', 'device.test-receipt',
+    'products.import.preview', 'products.import.store', 'reports.export',
 ];
 
 const NOT_YET_BUILT_SCREENS = [
-    'SCR-POS-DISCOUNT', 'SCR-QREG',
-    'SCR-IMPORT', 'SCR-ADMIN-OUTLET', 'SCR-ADMIN-PAY', 'SCR-ADMIN-UNITS', 'SCR-AUDIT', 'SCR-DEVICE',
+    'SCR-POS-DISCOUNT', 'SCR-QREG', 'SCR-IMPORT',
 ];
 
-const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01', 'E2E-DEVICE-01',
+const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01',
     'E2E-POS-03', 'E2E-POS-05', 'E2E-ROLE-01',
     'FT-IMPORT-01', 'FT-PROD-02',
     'FT-SEARCH-01',
