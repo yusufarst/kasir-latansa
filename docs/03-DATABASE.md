@@ -293,6 +293,8 @@ audit_logs                                                 append-only
   ix (occurred_at) · ix (event, occurred_at) · ix (subject_type, subject_id) · ix (user_id, occurred_at)
 ```
 
+The approval token is returned once by `approvals.store`. The PIN is hashed and checked outside the transaction; a wrong PIN is counted in its own committed transaction, so failures survive the error response. A resubmitted key replays the same token from the idempotency response, where it is stored encrypted with the application key, never in plain text. Expiry follows the database clock (`expires_at > now()` in the consuming `UPDATE`).
+
 **Append-only tables** (`stock_movements`, `audit_logs`, `cash_movements`, `shift_counts`) get a trigger function `forbid_change()` that raises an exception on row UPDATE or DELETE and on TRUNCATE. The triggers stop application bugs, not a compromised database owner; backups (07) cover the rest.
 
 ## 4. Invariants
