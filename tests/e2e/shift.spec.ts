@@ -69,6 +69,27 @@ async function checkScreen(page: Page, name: string, project: string): Promise<v
 const chip = (page: Page) => page.locator('[data-testid=shift-chip]:visible').first();
 const int = (text: string | null) => Number((text ?? '').replace(/[^\d-]/g, ''));
 
+/**
+ * Opens the shift chip menu and picks an item. On the phone project in CI the menu has been seen to close
+ * again while it rendered (not reproducible locally, Chromium 1243 or 1255, even with CPU throttling); the
+ * chip is then clicked again, and each reopening is recorded as an annotation so it stays visible.
+ */
+async function chipMenu(page: Page, name: string): Promise<void> {
+    const menu = page.getByRole('menu');
+    const item = menu.getByRole('menuitem', { name, exact: true });
+    let attempts = 0;
+    await expect(async () => {
+        if ((await menu.count()) === 0) {
+            if (attempts++ > 0) {
+                test.info().annotations.push({ type: 'chip-menu-reopened', description: name });
+                console.log(`chip menu closed by itself before "${name}" was picked; reopening`);
+            }
+            await chip(page).click();
+        }
+        await item.click({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
+}
+
 /** Opens the register, opening a shift first when this cashier has none. Returns the shift id from the chip menu. */
 async function ensureOpenShift(page: Page): Promise<number> {
     await page.goto('/pos');
@@ -88,8 +109,7 @@ async function ensureOpenShift(page: Page): Promise<number> {
 
 /** Opens the shift chip menu and follows a link item; returns the shift id found in the URL. */
 async function openChipLink(page: Page, name: 'Ringkasan shift' | 'Tutup shift'): Promise<number> {
-    await chip(page).click();
-    await page.getByRole('menuitem', { name }).click();
+    await chipMenu(page, name);
     await page.waitForURL(/\/shifts\/\d+(\/close)?$/);
     const id = Number(new URL(page.url()).pathname.split('/')[2]);
     // The URL changes before Inertia renders the new page; a chip clicked in between belongs to the
@@ -106,8 +126,7 @@ async function cashMove(
     reason: string,
     note?: string,
 ): Promise<void> {
-    await chip(page).click();
-    await page.getByRole('menuitem', { name: `Kas ${kind}`, exact: true }).click();
+    await chipMenu(page, `Kas ${kind}`);
     const dialog = page.getByRole('dialog', { name: `Kas ${kind}` });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Jumlah').fill(amount);
@@ -127,8 +146,7 @@ test.describe('E2E-SHIFT-01', () => {
         await expect(chip(page)).toContainText('Shift buka');
 
         // SCR-CASHMOVE: validation reasons beside the button, Lainnya needs a note, Kembali closes.
-        await chip(page).click();
-        await page.getByRole('menuitem', { name: 'Kas keluar', exact: true }).click();
+        await chipMenu(page, 'Kas keluar');
         const dialog = page.getByRole('dialog', { name: 'Kas keluar' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByRole('button', { name: 'Simpan', exact: true })).toBeDisabled();
