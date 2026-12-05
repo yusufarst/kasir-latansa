@@ -36,7 +36,7 @@ function receive(Product $product, int $qty, int $cost): void
     DB::transaction(fn () => Receiving::post(test()->admin, test()->outlet, [['product_id' => $product->id, 'entered_qty_milli' => $qty * 1000, 'unit_cost' => $cost]]));
 }
 
-function stockOf(Product $product): object
+function countedStock(Product $product): object
 {
     return DB::table('stock_balances')->where('product_id', $product->id)->first(['qty_milli', 'value']) ?? (object) ['qty_milli' => 0, 'value' => 0];
 }
@@ -71,7 +71,7 @@ describe('FT-INV-01 (issue)', function () {
             ->assertOk()->assertJson(['replayed' => true, 'number' => $first->json('number')]);
 
         expect($first->json('number'))->toStartWith('BK-LTS1-')
-            ->and(stockOf($this->pulpen))->qty_milli->toBe(11_000)->value->toBe(24_200) // mulDiv(33.000, 4, 15) = 8.800
+            ->and(countedStock($this->pulpen))->qty_milli->toBe(11_000)->value->toBe(24_200) // mulDiv(33.000, 4, 15) = 8.800
             ->and(DB::table('stock_document_lines')->where('stock_document_id', $first->json('document_id'))->value('value'))->toBe(8_800)
             ->and(DB::table('stock_documents')->where('type', 'BK')->value('reason'))->toBe('dipakai')
             ->and(auditEvents('stock.issued'))->toHaveCount(1);
@@ -79,7 +79,7 @@ describe('FT-INV-01 (issue)', function () {
         // A Dus of 12 is issued as 12 pcs; the rest of the balance goes with the whole value.
         receive($this->pulpen, 1, 2_200);
         issue($this->admin, [['product_id' => $this->pulpen->id, 'pack_id' => $this->dus, 'entered_qty_milli' => 1000]])->assertOk();
-        expect(stockOf($this->pulpen))->qty_milli->toBe(0)->value->toBe(0);
+        expect(countedStock($this->pulpen))->qty_milli->toBe(0)->value->toBe(0);
         expect(Artisan::call('kasir:integrity'))->toBe(0);
     });
 
@@ -92,7 +92,7 @@ describe('FT-INV-01 (issue)', function () {
         ])->assertStatus(409)->assertJsonPath('error.code', 'INSUFFICIENT_STOCK')
             ->assertJsonPath('error.message', 'Stok Pulpen gel tidak cukup. Tersedia 3 pcs.')
             ->assertJsonCount(2, 'error.details.lines');
-        expect(stockOf($this->pulpen)->qty_milli)->toBe(3_000)->and(DB::table('stock_documents')->where('type', 'BK')->count())->toBe(0);
+        expect(countedStock($this->pulpen)->qty_milli)->toBe(3_000)->and(DB::table('stock_documents')->where('type', 'BK')->count())->toBe(0);
     });
 
     it('crosses zero at the last purchase cost when the outlet allows negative stock', function () {
@@ -100,7 +100,7 @@ describe('FT-INV-01 (issue)', function () {
         receive($this->pulpen, 1, 3_000);
         receive($this->pulpen, 2, 3_500); // 3 pcs, 10.000; last cost 3.500 a piece
         issue($this->admin, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 5000]])->assertOk();
-        expect(stockOf($this->pulpen))->qty_milli->toBe(-2_000)->value->toBe(-7_000);
+        expect(countedStock($this->pulpen))->qty_milli->toBe(-2_000)->value->toBe(-7_000);
         expect(Artisan::call('kasir:integrity'))->toBe(0);
     });
 
@@ -150,8 +150,8 @@ describe('FT-INV-02 (counts)', function () {
             ->where('can.post', true));
 
         countCall($this->admin, 'POST', "/stock/counts/$count/post")->assertOk()->assertJson(['number' => $number, 'adjusted' => 1]);
-        expect(stockOf($this->pulpen))->qty_milli->toBe(7_000)->value->toBe(14_000)
-            ->and(stockOf($this->spidol))->qty_milli->toBe(4_000)->value->toBe(4_000) // uncounted: unchanged
+        expect(countedStock($this->pulpen))->qty_milli->toBe(7_000)->value->toBe(14_000)
+            ->and(countedStock($this->spidol))->qty_milli->toBe(4_000)->value->toBe(4_000) // uncounted: unchanged
             ->and(DB::table('stock_movements')->where('type', 'COUNT')->count())->toBe(1)
             ->and(DB::table('stock_count_lines')->value('delta_qty_milli'))->toBe(-1000)
             ->and(auditEvents('stock_count.posted'))->toHaveCount(1);
@@ -166,7 +166,7 @@ describe('FT-INV-02 (counts)', function () {
         $count = startCount($this->admin);
         $line = countLine($this->admin, $count, $this->pulpen, 12)->assertOk();
         countCall($this->admin, 'POST', "/stock/counts/$count/post")->assertOk();
-        expect(stockOf($this->pulpen))->qty_milli->toBe(12_000)->value->toBe(24_000);
+        expect(countedStock($this->pulpen))->qty_milli->toBe(12_000)->value->toBe(24_000);
 
         countLine($this->admin, $count, $this->pulpen, 11, 1)->assertStatus(409)->assertJsonPath('error.message', 'Dokumen ini sudah diposting.');
         countCall($this->admin, 'DELETE', "/stock/counts/$count/lines/{$line->json('line_id')}")->assertStatus(409)->assertJsonPath('error.code', 'DOCUMENT_STATE');
@@ -176,7 +176,7 @@ describe('FT-INV-02 (counts)', function () {
         countLine($this->admin, $other, $this->pulpen, 1)->assertOk();
         countCall($this->admin, 'POST', "/stock/counts/$other/cancel")->assertOk()->assertJson(['status' => 'CANCELLED']);
         countCall($this->admin, 'POST', "/stock/counts/$other/post")->assertStatus(409)->assertJsonPath('error.message', 'Dokumen ini sudah dibatalkan.');
-        expect(stockOf($this->pulpen)->qty_milli)->toBe(12_000)->and(auditEvents('stock_count.cancelled'))->toHaveCount(1);
+        expect(countedStock($this->pulpen)->qty_milli)->toBe(12_000)->and(auditEvents('stock_count.cancelled'))->toHaveCount(1);
     });
 
     it('updates lines by version, refuses a stale version and deletes lines', function () {
@@ -200,7 +200,7 @@ describe('FT-INV-02 (counts)', function () {
         countLine($this->admin, $count, $this->pulpen, 0)->assertOk(); // system 10 → delta −10
         issue($this->admin, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 5000]])->assertOk(); // balance 5
         countCall($this->admin, 'POST', "/stock/counts/$count/post")->assertStatus(409)->assertJsonPath('error.code', 'INSUFFICIENT_STOCK');
-        expect(stockOf($this->pulpen)->qty_milli)->toBe(5_000);
+        expect(countedStock($this->pulpen)->qty_milli)->toBe(5_000);
     });
 
     it('lists counts with drafts first and scopes them to the outlet and the permission', function () {
