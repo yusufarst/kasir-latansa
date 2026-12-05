@@ -91,7 +91,12 @@ async function openChipLink(page: Page, name: 'Ringkasan shift' | 'Tutup shift')
     await chip(page).click();
     await page.getByRole('menuitem', { name }).click();
     await page.waitForURL(/\/shifts\/\d+(\/close)?$/);
-    return Number(new URL(page.url()).pathname.split('/')[2]);
+    const id = Number(new URL(page.url()).pathname.split('/')[2]);
+    // The URL changes before Inertia renders the new page; a chip clicked in between belongs to the
+    // page being replaced and its menu disappears with it.
+    const heading = name === 'Tutup shift' ? 'Tutup shift' : `Shift ${id}`;
+    await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
+    return id;
 }
 
 async function cashMove(
