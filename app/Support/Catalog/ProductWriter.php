@@ -25,12 +25,25 @@ final class ProductWriter
     public const BARCODE_PATTERN = '/^[\x21-\x7E](?:[\x20-\x7E]{0,62}[\x21-\x7E])?$/';
 
     /**
+     * The unit's decimal flag, read FOR SHARE inside the transaction: a flag change (UnitController
+     * locks the unit FOR UPDATE) waits, so a whole-number unit never gets a fractional minimum stock.
+     */
+    private static function guardUnit(int $unitId, int $minStockMilli): void
+    {
+        $unit = DB::selectOne('SELECT allows_decimal FROM units WHERE id = ? FOR SHARE', [$unitId]);
+        if ($unit !== null && ! $unit->allows_decimal && $minStockMilli % 1000 !== 0) {
+            throw ValidationException::withMessages(['min_stock_milli' => 'Satuan ini tidak memakai desimal.']);
+        }
+    }
+
+    /**
      * @param  array{name: string, code: ?string, category_id: ?int, unit_id: int, price: ?int, min_stock_milli: int,
      *               track_stock: bool, is_sellable: bool, barcodes: list<string>, photo_sha256: ?string, remove_photo: bool}  $data
      */
     public static function create(User $user, array $data): Product
     {
         self::guardPrice($user, $data['price'] ?? null, 0);
+        self::guardUnit((int) $data['unit_id'], (int) $data['min_stock_milli']);
         $code = $data['code'] ?? null;
         $code = $code === null || $code === '' ? self::nextCode() : $code;
         self::guardCode($code, null);
@@ -69,6 +82,7 @@ final class ProductWriter
         $locked = OptimisticLock::check($product, $version);
         $priceGiven = array_key_exists('price', $data) && $data['price'] !== null;
         self::guardPrice($user, $priceGiven ? $data['price'] : null, $locked->price);
+        self::guardUnit((int) $data['unit_id'], (int) $data['min_stock_milli']);
         $code = ($data['code'] ?? '') === '' ? $locked->code : $data['code'];
         self::guardCode($code, $locked->id);
         $barcodes = self::guardBarcodes($data['barcodes'], $locked->id);

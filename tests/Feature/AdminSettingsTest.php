@@ -5,10 +5,12 @@ use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\Unit;
 use App\Support\Catalog\CatalogVersion;
+use App\Support\Catalog\ProductWriter;
 use App\Support\Catalog\ReferenceData;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /*
  * FT-ADMIN-01 (settings parts), FT-IDEM-01 and FT-EDIT-01 for SCR-ADMIN-OUTLET, SCR-ADMIN-PAY and
@@ -298,5 +300,13 @@ describe('FT-ADMIN-01 (units)', function () {
         // Renaming a used unit keeps its flag and is allowed.
         $this->put("/admin/units/{$pak->id}", ['code' => 'pak', 'name' => 'Pak isi', 'allows_decimal' => true, 'version' => 2])->assertSessionHasNoErrors();
         expect($pak->fresh()->name)->toBe('Pak isi');
+    });
+
+    it('rechecks the decimals flag inside the product transaction', function () {
+        // The form validated against a decimal unit that became whole before the write: the writer refuses.
+        $pcs = Unit::query()->where('code', 'pcs')->firstOrFail();
+        expect(fn () => ProductWriter::create($this->owner, productPayload(['unit_id' => $pcs->id, 'min_stock_milli' => 1500, 'category_id' => null, 'photo_sha256' => null, 'remove_photo' => false])))
+            ->toThrow(ValidationException::class, 'Satuan ini tidak memakai desimal.');
+        expect(Product::query()->count())->toBe(0);
     });
 });
