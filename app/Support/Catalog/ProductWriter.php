@@ -9,6 +9,7 @@ use App\Support\ApiError;
 use App\Support\Audit;
 use App\Support\OptimisticLock;
 use App\Support\Permissions;
+use App\Support\Tx;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -126,7 +127,7 @@ final class ProductWriter
 
     public static function toggle(User $user, Product $product): Product
     {
-        $locked = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
+        $locked = Product::query()->whereKey($product->id)->lock('for no key update')->firstOrFail();
         $locked->forceFill(['is_active' => ! $locked->is_active, 'updated_by' => $user->id, 'version' => $locked->version + 1])->save();
         Audit::record($locked->is_active ? 'product.activated' : 'product.deactivated', $locked, [], $locked->code);
         CatalogVersion::bump();
@@ -211,7 +212,7 @@ final class ProductWriter
     private static function persist(\Closure $write, ?string $barcode = null): mixed
     {
         try {
-            return DB::transaction($write);
+            return Tx::run($write);
         } catch (UniqueConstraintViolationException $e) {
             if ($barcode !== null || str_contains($e->getMessage(), 'product_barcodes')) {
                 $owner = ProductBarcode::query()->where('code', $barcode)->first()?->product?->name ?? 'produk lain';

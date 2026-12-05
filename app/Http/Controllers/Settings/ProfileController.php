@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Support\OptimisticLock;
+use App\Support\Tx;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -34,7 +34,7 @@ class ProfileController extends Controller
             'version' => ['required', 'integer', 'min:0'],
         ]);
 
-        DB::transaction(function () use ($request, $data): void {
+        Tx::run(function () use ($request, $data): void {
             $user = OptimisticLock::check($request->user(), (int) $data['version']);
             $user->forceFill(['name' => trim($data['name']), 'updated_by' => $user->id])->save();
         });

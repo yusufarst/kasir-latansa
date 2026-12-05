@@ -12,6 +12,7 @@ use App\Support\Commit;
 use App\Support\CommitResult;
 use App\Support\OutletContext;
 use App\Support\Permissions;
+use App\Support\Tx;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -163,7 +164,7 @@ class ProductController
         $user = $request->user();
         $photo = $request->file('photo') ? ProductPhotos::store($request->file('photo')) : null;
 
-        DB::transaction(fn () => ProductWriter::update($user, $product, ['photo_sha256' => $photo] + $data, (int) $data['version']));
+        Tx::run(fn () => ProductWriter::update($user, $product, ['photo_sha256' => $photo] + $data, (int) $data['version']));
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Produk disimpan.']);
 
         return redirect()->route('products.index');
@@ -171,7 +172,7 @@ class ProductController
 
     public function toggle(Request $request, Product $product): RedirectResponse
     {
-        $updated = DB::transaction(fn () => ProductWriter::toggle($request->user(), $product));
+        $updated = Tx::run(fn () => ProductWriter::toggle($request->user(), $product));
         Inertia::flash('toast', [
             'type' => 'success',
             'message' => $updated->is_active ? "{$updated->name} diaktifkan." : "{$updated->name} dinonaktifkan.",

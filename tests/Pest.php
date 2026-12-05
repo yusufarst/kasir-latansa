@@ -15,6 +15,8 @@ use Tests\TestCase;
  */
 pest()->extend(TestCase::class)->use(RefreshDatabase::class)->in('Feature');
 pest()->extend(TestCase::class)->in('Unit');
+// Real contention between processes (docs/06 §2): its own database, real commits, no RefreshDatabase.
+pest()->extend(TestCase::class)->in('Concurrency');
 
 /** A synthetic user of the role, assigned to the given outlets (owners need none, R1). */
 function userWithRole(string $role, array $outlets = [], array $attributes = []): User

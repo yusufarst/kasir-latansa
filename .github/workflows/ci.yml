@@ -18,7 +18,7 @@ concurrency:
 env:
   PHP_VERSION: '8.4'
   NODE_VERSION: '24'
-  PHP_EXTENSIONS: bcmath, exif, gd, intl, pdo_pgsql, pgsql
+  PHP_EXTENSIONS: bcmath, exif, gd, intl, pcntl, pdo_pgsql, pgsql, posix
   DB_CONNECTION: pgsql
   DB_HOST: 127.0.0.1
   DB_PORT: '5432'

@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Settings;
 
 use App\Support\Audit;
 use App\Support\Permissions;
+use App\Support\Tx;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -32,10 +32,12 @@ class PinController
             'pin.confirmed' => 'Ulangi PIN tidak sama.',
         ]);
 
-        DB::transaction(function () use ($request): void {
+        $hash = Hash::make((string) $request->input('pin')); // outside the transaction
+
+        Tx::run(function () use ($request, $hash): void {
             $user = $request->user();
             $user->forceFill([
-                'pin_hash' => Hash::make((string) $request->input('pin')),
+                'pin_hash' => $hash,
                 'pin_failed_attempts' => 0,
                 'pin_locked_until' => null,
                 'updated_by' => $user->id,

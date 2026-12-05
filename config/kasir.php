@@ -18,6 +18,12 @@ return [
     'demo_password' => env('DEMO_PASSWORD'),
     'demo_pin' => env('DEMO_PIN'),
 
+    // Whole-transaction attempts on a deadlock or serialization failure (docs/03 §5, App\Support\Tx).
+    'tx_attempts' => 3,
+
+    // Seconds a photo upload waits for the processing lock before BUSY (FT-PHOTO-01).
+    'photo_lock_wait' => 10,
+
     // Off-server bucket for app:backup-files (D-09).
     'files_bucket' => env('KASIR_FILES_BUCKET'),
 ];
