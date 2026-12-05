@@ -42,12 +42,14 @@ RUN echo "6d70a3da98c5cf2d4d6296d431c2c2ea30f39e16f39add10b96155a526ad87e8  /usr
     && rclone version | head -1
 USER www-data
 
+# Start-up links storage and builds caches only. It never migrates: production migrations run only
+# through kasir:migrate after the owner authorizes them (docs/09 §5).
 ENV APP_VERSION=${APP_VERSION} \
     PHP_OPCACHE_ENABLE=1 \
     HEALTHCHECK_PATH=/up \
     NGINX_LISTEN_IP_PROTOCOL=ipv4 \
     AUTORUN_ENABLED=true \
-    AUTORUN_LARAVEL_MIGRATION_ISOLATION=true \
+    AUTORUN_LARAVEL_MIGRATION=false \
     LOG_CHANNEL=stderr
 
 LABEL org.opencontainers.image.source=${SOURCE_URL} \

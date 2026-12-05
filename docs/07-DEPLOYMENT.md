@@ -33,7 +33,7 @@ flowchart LR
   M --> REL["release.yml: image, image smoke, push to GHCR"]
   REL --> RPR["Release PR: deploy/Dockerfile pinned to the digest"]
   RPR -->|merged only on owner authorization| W["Coolify webhook, watch path deploy/**, queue of one"]
-  W --> C["New container: migrate isolated, caches"]
+  W --> C["New container: caches only, no migrations"]
   C --> H{"Healthy on /up?"}
   H -->|yes| TR["Traefik switches traffic, old container stops"]
   H -->|no| KEEP["Old container keeps serving, deploy marked failed"]
