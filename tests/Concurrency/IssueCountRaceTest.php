@@ -38,7 +38,8 @@ describe('FT-INV-01 and FT-INV-02 (concurrency)', function () {
         $results = Race::run([$issue, $issue, $issue, $issue]);
         expect(collect($results)->every('ok'))->toBeTrue(json_encode($results));
         $codes = collect($results)->pluck('value')->countBy()->all();
-        expect($codes)->toBe(['OK' => 3, 'INSUFFICIENT_STOCK' => 1]);
+        ksort($codes); // the order in which the four racers finish is not fixed
+        expect($codes)->toBe(['INSUFFICIENT_STOCK' => 1, 'OK' => 3]);
 
         expect(DB::table('stock_balances')->value('qty_milli'))->toBe(1_000)
             ->and(DB::table('stock_documents')->where('type', 'BK')->pluck('number')->map(fn ($n) => (int) substr($n, -4))->sort()->values()->all())->toBe([1, 2, 3]);

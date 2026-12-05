@@ -10,9 +10,7 @@ use Illuminate\Support\Str;
  * removed from its list, and the release gate (G-05) requires every list to be empty except P2 cuts.
  */
 
-const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'stock.issue.create', 'stock.issue.store',
-    'stock.counts.index', 'stock.counts.store', 'stock.counts.show', 'stock.counts.lines.upsert',
-    'stock.counts.lines.destroy', 'stock.counts.post', 'stock.counts.cancel', 'stock.corrections.store',
+const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'stock.corrections.store',
     'products.labels', 'products.quick-store', 'products.import.create', 'products.import.template',
     'products.import.preview', 'products.import.store', 'reports.index', 'reports.export', 'admin.outlet.edit',
     'admin.outlet.update', 'admin.payment-methods.index', 'admin.payment-methods.store',
@@ -22,13 +20,12 @@ const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'stock.issue.create'
 
 const NOT_YET_BUILT_SCREENS = [
     'SCR-HOME', 'SCR-POS-DISCOUNT', 'SCR-QREG',
-    'SCR-ISSUE', 'SCR-COUNTS', 'SCR-COUNT',
     'SCR-IMPORT', 'SCR-REPORTS', 'SCR-ADMIN-OUTLET', 'SCR-ADMIN-PAY', 'SCR-ADMIN-UNITS', 'SCR-AUDIT', 'SCR-DEVICE',
 ];
 
-const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01', 'E2E-DEVICE-01', 'E2E-INV-02', 'E2E-OPS-01',
+const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01', 'E2E-DEVICE-01', 'E2E-OPS-01',
     'E2E-POS-03', 'E2E-POS-05', 'E2E-ROLE-01', 'E2E-RPT-01',
-    'FT-IMPORT-01', 'FT-INV-02', 'FT-PROD-02',
+    'FT-IMPORT-01', 'FT-PROD-02',
     'FT-RPT-01', 'FT-RPT-02', 'FT-SEARCH-01',
 ];
 

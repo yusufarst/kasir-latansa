@@ -92,7 +92,7 @@ class StockCountController
             'count' => [
                 'id' => (int) $document->id, 'number' => $document->number, 'status' => $document->status, 'date' => $document->business_date,
                 'createdAt' => $document->created_at, 'postedAt' => $document->posted_at, 'cancelledAt' => $document->cancelled_at,
-                'user' => $document->user, 'poster' => $document->poster, 'category' => $document->category,
+                'user' => $document->user, 'poster' => $document->poster, 'category' => $document->category, 'categoryId' => $document->scope_category_id === null ? null : (int) $document->scope_category_id,
             ],
             'lines' => $lines->map(function ($l) use ($draft) {
                 // BR-16: the difference against the system quantity at count; a draft shows its effect on today's balance.

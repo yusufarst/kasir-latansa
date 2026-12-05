@@ -36,6 +36,10 @@ type Props = {
     onTyping: () => void;
     /** data-action ID of the field and its results (contract: RCV-SCAN). */
     action: string;
+    /** The field's label and placeholder; "Scan atau cari produk" unless the contract names another one. */
+    label?: string;
+    /** Results show the balance, except on a count where the system quantity stays hidden (docs/04 J-11). */
+    showStock?: boolean;
 };
 
 /**
@@ -54,6 +58,8 @@ export function ProductScanField({
     onPick,
     onTyping,
     action,
+    label = 'Scan atau cari produk',
+    showStock = true,
 }: Props) {
     const listId = useId();
     const [text, setText] = useState('');
@@ -132,12 +138,12 @@ export function ProductScanField({
                     data-scan-field
                     data-action={action}
                     role="combobox"
-                    aria-label="Scan atau cari produk"
+                    aria-label={label}
                     aria-expanded={open}
                     aria-controls={open ? listId : undefined}
                     aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
                     aria-autocomplete="list"
-                    placeholder="Scan atau cari produk"
+                    placeholder={label}
                     value={text}
                     disabled={disabled}
                     onChange={(e) => {
@@ -199,9 +205,11 @@ export function ProductScanField({
                                 <span className="block truncate text-sm font-medium">{p.name}</span>
                                 <span className="text-caption block text-muted-foreground">{p.code}</span>
                             </span>
-                            <span className="tabular shrink-0 text-sm text-muted-foreground">
-                                {formatQtyUnit(p.stockMilli, p.unit)}
-                            </span>
+                            {showStock && (
+                                <span className="tabular shrink-0 text-sm text-muted-foreground">
+                                    {formatQtyUnit(p.stockMilli, p.unit)}
+                                </span>
+                            )}
                         </button>
                     ))}
                 </div>

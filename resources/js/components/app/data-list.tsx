@@ -64,7 +64,7 @@ export function DataList<T>({
                                     key={c.key}
                                     scope="col"
                                     aria-sort={
-                                        sort?.key === c.sort
+                                        sort !== undefined && sort.key === c.sort
                                             ? sort?.dir === 'asc'
                                                 ? 'ascending'
                                                 : 'descending'

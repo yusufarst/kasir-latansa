@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateCompact } from '@/lib/format';
 import { getJson } from '@/lib/http';
+import { reasonLabel } from '@/lib/issuing';
 import { useCan } from '@/lib/permissions';
 import { index, show } from '@/routes/stock/documents';
 import { create as receiveCreate } from '@/routes/stock/receive';
@@ -35,11 +36,15 @@ type Props = { documents: Page; filters: Filters };
 
 const TYPE_LABEL: Record<DocType, string> = { TB: 'Penerimaan', BK: 'Pengeluaran', SO: 'Hitung stok' };
 
-// Only the types a slice can create are offered: Pengeluaran and Hitung stok join when they are built.
-const TYPE_OPTIONS: DocType[] = ['TB'];
+const TYPE_OPTIONS: DocType[] = ['TB', 'BK', 'SO'];
 
 const selectClass =
     'h-9 w-full rounded-md border border-input bg-background px-3 text-base text-foreground outline-none transition-[border-color] duration-[var(--dur-fast)] focus-visible:border-ring pointer-coarse:h-11 md:text-sm';
+
+/** The reason of an issue (BR-18) in words; the code itself is never shown. */
+function partyOf(d: Doc): string | null {
+    return reasonLabel(d.reason) ?? d.reason;
+}
 
 function toQuery(filters: Filters, extra: Record<string, string> = {}): Record<string, string> {
     const query: Record<string, string> = {};
@@ -49,8 +54,8 @@ function toQuery(filters: Filters, extra: Record<string, string> = {}): Record<s
     return { ...query, ...extra };
 }
 
-function Status({ status }: { status: string }) {
-    if (status === 'POSTED') return <>Tersimpan</>;
+function Status({ status, type }: { status: string; type: DocType }) {
+    if (status === 'POSTED') return <>{type === 'SO' ? 'Diposting' : 'Tersimpan'}</>;
     return <Badge className="border-transparent bg-muted text-muted-foreground">Dibatalkan</Badge>;
 }
 
@@ -194,10 +199,10 @@ export default function StockDocuments({ documents, filters }: Props) {
                             },
                             { key: 'type', label: 'Jenis', cell: (d) => TYPE_LABEL[d.type] },
                             { key: 'date', label: 'Tanggal', cell: (d) => formatDateCompact(d.date) },
-                            { key: 'party', label: 'Pemasok / alasan', cell: (d) => d.supplier ?? d.reason ?? '—' },
+                            { key: 'party', label: 'Pemasok / alasan', cell: (d) => d.supplier ?? partyOf(d) ?? '—' },
                             { key: 'lines', label: 'Baris', align: 'right', cell: (d) => d.lines },
                             { key: 'user', label: 'Pengguna', cell: (d) => d.user },
-                            { key: 'status', label: 'Status', cell: (d) => <Status status={d.status} /> },
+                            { key: 'status', label: 'Status', cell: (d) => <Status status={d.status} type={d.type} /> },
                         ]}
                         phoneRow={(d) => ({
                             title: <span className="tabular">{d.number}</span>,
@@ -205,7 +210,7 @@ export default function StockDocuments({ documents, filters }: Props) {
                             secondary: (
                                 <>
                                     {TYPE_LABEL[d.type]} · {formatDateCompact(d.date)}
-                                    {(d.supplier ?? d.reason) && ` · ${d.supplier ?? d.reason}`}
+                                    {(d.supplier ?? partyOf(d)) && ` · ${d.supplier ?? partyOf(d)}`}
                                     {d.status !== 'POSTED' && ' · Dibatalkan'}
                                 </>
                             ),

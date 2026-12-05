@@ -1,6 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { CircleAlert, CircleCheck, TriangleAlert, X } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { CircleCheck, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 
 import { ActionBar } from '@/components/app/action-bar';
@@ -9,8 +9,8 @@ import { ListFailed, ListLoading } from '@/components/app/list-state';
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { ProductThumb } from '@/components/app/product-thumb';
 import { MoneyInput } from '@/components/pos/money-input';
+import { Banner, selectClass } from '@/components/stock/banner';
 import { type FieldMessage, ProductScanField } from '@/components/stock/product-scan-field';
-import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -46,7 +46,6 @@ import { normalizeCode } from '@/lib/scanner';
 import { isDialogOpen } from '@/lib/shell';
 import { playSound } from '@/lib/sound';
 import { newUuid } from '@/lib/uuid';
-import { cn } from '@/lib/utils';
 import { show as documentShow } from '@/routes/stock/documents';
 import { store } from '@/routes/stock/receive';
 
@@ -64,26 +63,7 @@ type StoreReply = { document_id: number; number: string; products: number; repla
 
 const IGNORED_MS = 4000;
 
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-base text-foreground outline-none transition-[border-color] duration-[var(--dur-fast)] focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-70 pointer-coarse:h-11 md:text-sm';
-
 type ServerErrors = Record<string, string>;
-
-function Banner({ tone, children }: { tone: 'warning' | 'error' | 'info'; children: ReactNode }) {
-    return (
-        <Alert
-            role={tone === 'error' ? 'alert' : 'status'}
-            className={cn(
-                tone === 'error' && 'border-destructive/40 bg-destructive-tint text-destructive',
-                tone === 'warning' && 'border-warning/40 bg-warning-tint text-warning',
-                tone === 'info' && 'bg-muted text-foreground',
-            )}
-        >
-            {tone === 'error' ? <CircleAlert aria-hidden /> : <TriangleAlert aria-hidden />}
-            <div className="col-start-2 grid gap-2 text-sm font-medium">{children}</div>
-        </Alert>
-    );
-}
 
 /** The commit session of C-04; other commits repeat the idempotent request to learn an unknown outcome (RC-01). */
 function createSession(onUuid: (uuid: string | null) => void, uuid: string | null) {
