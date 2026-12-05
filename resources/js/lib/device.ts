@@ -1,5 +1,5 @@
-// Per-device settings (docs/04 §9.1 IS-02): localStorage key `kasir.device.v1`. The settings page arrives
-// later; until then the defaults apply and the stored values are only read.
+// Per-device settings (docs/04 §9.1 IS-02): localStorage key `kasir.device.v1`, written by Perangkat ini
+// (SCR-DEVICE) and read by the scan and print screens. Nothing here is ever sent to the server.
 
 import { BURST_GAP_MS, clampGap } from '@/lib/scanner';
 
@@ -44,4 +44,20 @@ export function safeStorage(): Storage | null {
     } catch {
         return null;
     }
+}
+
+/** Merges a change into the stored settings (unknown or missing keys keep their stored value); returns what was saved. */
+export function saveDevice(
+    patch: Partial<DeviceSettings>,
+    storage: Pick<Storage, 'getItem' | 'setItem'> | null = safeStorage(),
+): DeviceSettings {
+    const next = { ...loadDevice(storage), ...patch };
+    next.burstGapMs = clampGap(next.burstGapMs);
+    next.paperWidth = next.paperWidth === 80 ? 80 : 58;
+    try {
+        storage?.setItem(DEVICE_KEY, JSON.stringify(next));
+    } catch {
+        // Storage refused (private mode, quota): the settings then apply to this page view only.
+    }
+    return next;
 }

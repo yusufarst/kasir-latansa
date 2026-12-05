@@ -1,17 +1,42 @@
 import { Head, Link } from '@inertiajs/react';
-import { ChevronRight, type LucideIcon, Users } from 'lucide-react';
+import { ChevronRight, History, type LucideIcon, Ruler, Store, Users, WalletCards } from 'lucide-react';
 
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { useCan } from '@/lib/permissions';
+import { index as auditIndex } from '@/routes/admin/audit';
+import { edit as outletEdit } from '@/routes/admin/outlet';
+import { index as paymentMethodsIndex } from '@/routes/admin/payment-methods';
+import { index as unitsIndex } from '@/routes/admin/units';
 import { index as usersIndex } from '@/routes/admin/users';
 
 type Section = { action: string; label: string; description: string; href: string; perm: string; icon: LucideIcon };
 
-/**
- * SCR-ADMIN, Pengaturan: a hub of the settings areas the user may open. Later slices add ADM-OUTLET,
- * ADM-PAY, ADM-UNITS and ADM-AUDIT here.
- */
+/** SCR-ADMIN, Pengaturan: a hub of the settings areas the user may open, each only with its permission. */
 const SECTIONS: Section[] = [
+    {
+        action: 'ADM-OUTLET',
+        label: 'Outlet & struk',
+        description: 'Data outlet, teks struk, dan kebijakan stok minus',
+        href: outletEdit.url(),
+        perm: 'settings.manage',
+        icon: Store,
+    },
+    {
+        action: 'ADM-PAY',
+        label: 'Metode pembayaran',
+        description: 'Tambah, urutkan, dan nonaktifkan metode non-tunai',
+        href: paymentMethodsIndex.url(),
+        perm: 'settings.manage',
+        icon: WalletCards,
+    },
+    {
+        action: 'ADM-UNITS',
+        label: 'Satuan',
+        description: 'Satuan barang dan pilihan desimalnya',
+        href: unitsIndex.url(),
+        perm: 'settings.manage',
+        icon: Ruler,
+    },
     {
         action: 'ADM-USERS',
         label: 'Pengguna',
@@ -19,6 +44,14 @@ const SECTIONS: Section[] = [
         href: usersIndex.url(),
         perm: 'users.manage',
         icon: Users,
+    },
+    {
+        action: 'ADM-AUDIT',
+        label: 'Log aktivitas',
+        description: 'Siapa mengubah apa dan kapan',
+        href: auditIndex.url(),
+        perm: 'audit.view',
+        icon: History,
     },
 ];
 
