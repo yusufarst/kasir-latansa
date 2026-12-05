@@ -60,6 +60,9 @@ function Toaster(props: ToasterProps) {
                     '--normal-bg': 'var(--popover)',
                     '--normal-text': 'var(--popover-foreground)',
                     '--normal-border': 'var(--border)',
+                    // An open modal (the phone cart sheet) sets pointer-events: none on the body; toasts such as
+                    // "Dihapus · Urungkan" must stay clickable above it.
+                    pointerEvents: 'auto',
                 } as React.CSSProperties
             }
             {...props}

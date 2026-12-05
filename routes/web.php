@@ -15,7 +15,11 @@ use App\Http\Controllers\Catalog\CategoryController;
 use App\Http\Controllers\Catalog\ProductController;
 use App\Http\Controllers\Catalog\ProductPhotoController;
 use App\Http\Controllers\LandingController;
+use App\Http\Controllers\Pos\CheckoutController;
+use App\Http\Controllers\Pos\PosController;
+use App\Http\Controllers\Sales\SaleController;
 use App\Http\Controllers\SearchController;
+use App\Http\Controllers\Shifts\ShiftController;
 use App\Http\Controllers\VersionController;
 use Illuminate\Support\Facades\Route;
 
@@ -52,6 +56,15 @@ Route::middleware('auth')->group(function () {
         Route::put('/categories/{category}', [CategoryController::class, 'update'])->name('categories.update');
         Route::post('/categories/{category}/toggle', [CategoryController::class, 'toggle'])->name('categories.toggle');
     });
+
+    // Selling (VS3).
+    Route::middleware('perm:pos.sell')->group(function () {
+        Route::get('/pos', [PosController::class, 'index'])->name('pos.index');
+        Route::post('/pos/checkout', [CheckoutController::class, 'store'])->name('pos.checkout');
+        Route::get('/pos/checkout/{clientUuid}', [CheckoutController::class, 'status'])->name('pos.checkout.status');
+    });
+    Route::post('/shifts', [ShiftController::class, 'store'])->middleware('perm:shift.own')->name('shifts.store');
+    Route::get('/sales/{number}/receipt', [SaleController::class, 'receipt'])->middleware('perm:pos.sell|sales.view_all')->name('sales.receipt');
 
     // R2: users are managed by the Owner alone (users.manage is owner-only in permissions.json).
     Route::middleware('perm:users.manage')->prefix('admin/users')->name('admin.users.')->group(function () {

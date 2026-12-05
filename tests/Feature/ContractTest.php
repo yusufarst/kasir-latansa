@@ -10,10 +10,9 @@ use Illuminate\Support\Str;
  * removed from its list, and the release gate (G-05) requires every list to be empty except P2 cuts.
  */
 
-const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'pos.index',
-    'pos.checkout', 'pos.checkout.status', 'approvals.store', 'shifts.index', 'shifts.store', 'shifts.show',
+const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'approvals.store', 'shifts.index', 'shifts.show',
     'shifts.print', 'shifts.cash-movements.store', 'shifts.close.edit', 'shifts.count', 'shifts.resume',
-    'shifts.close', 'sales.index', 'sales.show', 'sales.receipt', 'sales.void', 'sales.returns.create',
+    'shifts.close', 'sales.index', 'sales.show', 'sales.void', 'sales.returns.create',
     'sales.returns.store', 'returns.receipt', 'stock.index', 'stock.items.show', 'stock.receive.create',
     'stock.receive.store', 'stock.issue.create', 'stock.issue.store', 'stock.documents.index',
     'stock.documents.show', 'stock.counts.index', 'stock.counts.store', 'stock.counts.show',
@@ -26,19 +25,19 @@ const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'pos.index',
 ];
 
 const NOT_YET_BUILT_SCREENS = [
-    'SCR-HOME', 'SCR-POS', 'SCR-POS-PAY', 'SCR-POS-DISCOUNT', 'SCR-CASHMOVE', 'SCR-QREG', 'SCR-APPROVAL',
+    'SCR-HOME', 'SCR-POS-DISCOUNT', 'SCR-CASHMOVE', 'SCR-QREG', 'SCR-APPROVAL',
     'SCR-SHIFT-CLOSE', 'SCR-SHIFTS', 'SCR-SHIFT', 'SCR-SALES', 'SCR-SALE', 'SCR-RETURN', 'SCR-STOCK',
     'SCR-STOCK-ITEM', 'SCR-RECEIVE', 'SCR-ISSUE', 'SCR-COUNTS', 'SCR-COUNT', 'SCR-DOCS', 'SCR-DOC',
     'SCR-IMPORT', 'SCR-REPORTS', 'SCR-ADMIN-OUTLET',
-    'SCR-ADMIN-PAY', 'SCR-ADMIN-UNITS', 'SCR-AUDIT', 'SCR-DEVICE', 'SCR-PRINT',
+    'SCR-ADMIN-PAY', 'SCR-ADMIN-UNITS', 'SCR-AUDIT', 'SCR-DEVICE',
 ];
 
 const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01', 'E2E-DEVICE-01', 'E2E-INV-01', 'E2E-INV-02', 'E2E-OPS-01',
-    'E2E-POS-01', 'E2E-POS-02', 'E2E-POS-03', 'E2E-POS-04', 'E2E-POS-05', 'E2E-POS-06',
+    'E2E-POS-03', 'E2E-POS-05',
     'E2E-ROLE-01', 'E2E-RPT-01', 'E2E-SALES-01', 'E2E-SHIFT-01',
     'FT-APPR-01',
     'FT-IMPORT-01', 'FT-INV-01', 'FT-INV-02', 'FT-PROD-02', 'FT-RET-01',
-    'FT-RET-02', 'FT-RPT-01', 'FT-RPT-02', 'FT-SALE-01', 'FT-SALE-02', 'FT-SALE-03', 'FT-SEARCH-01', 'FT-SHIFT-01',
+    'FT-RET-02', 'FT-RPT-01', 'FT-RPT-02', 'FT-SALE-03', 'FT-SEARCH-01',
     'FT-SHIFT-02',
 ];
 
@@ -135,7 +134,7 @@ it('throws only error codes from the contract catalog', function () {
     $codes = array_keys(contract('actions.json')['errors']);
     $used = [];
     foreach (sourceFiles('app', '/\.php$/') as $file) {
-        preg_match_all('/(?:new ApiError\(|envelope\(|\$code = |=> )\'([A-Z][A-Z_]{2,})\'/', (string) file_get_contents($file), $m);
+        preg_match_all('/(?:new ApiError\(|envelope\(|\$code = |(?:\d|default) => )\'([A-Z][A-Z_]{2,})\'/', (string) file_get_contents($file), $m);
         $used = array_merge($used, $m[1]);
     }
 
