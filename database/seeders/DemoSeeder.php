@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductBarcode;
+use App\Models\ProductPack;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Stock\Receiving;
@@ -111,6 +112,10 @@ class DemoSeeder extends Seeder
                 ProductBarcode::query()->firstOrCreate(['code' => $barcode], ['product_id' => $product->id, 'created_by' => $userId]);
             }
         }
+        // One pack for the receiving demo (E2E-INV-01): a Dus of 12 pulpen with its own barcode.
+        $pen = Product::query()->where('code', 'P000003')->firstOrFail();
+        $dus = ProductPack::query()->firstOrCreate(['product_id' => $pen->id, 'name' => 'Dus'], ['factor_milli' => 12_000]);
+        ProductBarcode::query()->firstOrCreate(['code' => '8991234500093'], ['product_id' => $pen->id, 'pack_id' => $dus->id, 'created_by' => $userId]);
         // Generated codes continue after the seeded ones (BR-19).
         DB::statement("SELECT setval('product_code_seq', GREATEST((SELECT last_value FROM product_code_seq), 12))");
     }

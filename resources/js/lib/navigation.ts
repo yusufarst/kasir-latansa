@@ -1,4 +1,13 @@
-import { CircleUserRound, KeyRound, type LucideIcon, Package, PackagePlus, Settings, UserPlus } from 'lucide-react';
+import {
+    CircleUserRound,
+    KeyRound,
+    type LucideIcon,
+    Package,
+    PackagePlus,
+    Settings,
+    UserPlus,
+    Warehouse,
+} from 'lucide-react';
 
 import { index as adminIndex } from '@/routes/admin';
 import { create as usersCreate, index as usersIndex } from '@/routes/admin/users';
@@ -6,6 +15,9 @@ import { index as categoriesIndex } from '@/routes/categories';
 import { edit as pinEdit } from '@/routes/pin';
 import { create as productsCreate, index as productsIndex } from '@/routes/products';
 import { edit as profileEdit } from '@/routes/profile';
+import { index as stockIndex } from '@/routes/stock';
+import { index as documentsIndex } from '@/routes/stock/documents';
+import { create as receiveCreate } from '@/routes/stock/receive';
 
 import type { Role } from '@/types';
 
@@ -20,6 +32,8 @@ export type NavSub = {
     perm: string;
     /** Path prefix that marks the item active. */
     match: string;
+    /** Path prefixes that belong to another sub-item, so this one is not marked active for them. */
+    except?: string[];
 };
 
 export type NavEntry = {
@@ -51,6 +65,26 @@ export const BOTTOM_NAV: Record<Role, string[]> = {
 
 export function navigation(): NavEntry[] {
     return [
+        {
+            action: 'SHELL-NAV-STOCK',
+            label: 'Stok',
+            icon: Warehouse,
+            href: stockIndex.url(),
+            perm: 'stock.view',
+            match: '/stock',
+            section: 'stok',
+            subs: [
+                {
+                    label: 'Ringkasan stok',
+                    href: stockIndex.url(),
+                    perm: 'stock.view',
+                    match: '/stock',
+                    except: ['/stock/receive', '/stock/documents'],
+                },
+                { label: 'Terima barang', href: receiveCreate.url(), perm: 'stock.receive', match: '/stock/receive' },
+                { label: 'Riwayat dokumen', href: documentsIndex.url(), perm: 'stock.view', match: '/stock/documents' },
+            ],
+        },
         {
             action: 'SHELL-NAV-PRODUCTS',
             label: 'Produk',
@@ -93,10 +127,16 @@ export type QuickAction = { label: string; href: string; perm: string; icon: Luc
 export function quickActions(): QuickAction[] {
     return [
         { label: 'Tambah produk', href: productsCreate.url(), perm: 'products.manage', icon: PackagePlus },
+        { label: 'Terima barang baru', href: receiveCreate.url(), perm: 'stock.receive', icon: Warehouse },
         { label: 'Tambah pengguna', href: usersCreate.url(), perm: 'users.manage', icon: UserPlus },
     ];
 }
 
 export function isActive(currentPath: string, match: string): boolean {
     return currentPath === match || currentPath.startsWith(`${match}/`);
+}
+
+/** A sub-item is active under its prefix unless the path belongs to a sibling's prefix. */
+export function isSubActive(currentPath: string, sub: NavSub): boolean {
+    return isActive(currentPath, sub.match) && !(sub.except ?? []).some((e) => isActive(currentPath, e));
 }

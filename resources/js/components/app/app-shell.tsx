@@ -30,6 +30,7 @@ import {
     accountLinks,
     BOTTOM_NAV,
     isActive,
+    isSubActive,
     navigation,
     type NavEntry,
     SECTION_LABELS,
@@ -359,7 +360,7 @@ function useVisibleSubs(entry: NavEntry) {
 
 function SidebarItem({ entry, path }: { entry: NavEntry; path: string }) {
     const subs = useVisibleSubs(entry);
-    const active = isActive(path, entry.match) || subs.some((s) => isActive(path, s.match));
+    const active = isActive(path, entry.match) || subs.some((s) => isSubActive(path, s));
     const [open, setOpen] = useState(active);
     const rowBase =
         'flex h-[34px] w-full items-center gap-2 rounded-md px-2 text-sm transition-[background-color,color] duration-[var(--dur-fast)]';
@@ -416,7 +417,7 @@ function SidebarItem({ entry, path }: { entry: NavEntry; path: string }) {
             >
                 <ul className="overflow-hidden" inert={!open}>
                     {subs.map((sub) => {
-                        const subActive = isActive(path, sub.match);
+                        const subActive = isSubActive(path, sub);
                         return (
                             <li key={sub.href}>
                                 <Link
@@ -443,7 +444,7 @@ function SidebarItem({ entry, path }: { entry: NavEntry; path: string }) {
 
 function RailItem({ entry, path }: { entry: NavEntry; path: string }) {
     const subs = useVisibleSubs(entry);
-    const active = isActive(path, entry.match) || subs.some((s) => isActive(path, s.match));
+    const active = isActive(path, entry.match) || subs.some((s) => isSubActive(path, s));
     const cls = cn(
         'inline-flex size-10 items-center justify-center rounded-md transition-[background-color,color] duration-[var(--dur-fast)]',
         active ? 'bg-sidebar-primary text-sidebar-primary-foreground' : '[@media(hover:hover)]:hover:bg-sidebar-accent',
@@ -482,7 +483,7 @@ function RailItem({ entry, path }: { entry: NavEntry; path: string }) {
                         <Link
                             href={sub.href}
                             data-action="SHELL-NAV-SUB"
-                            aria-current={isActive(path, sub.match) ? 'page' : undefined}
+                            aria-current={isSubActive(path, sub) ? 'page' : undefined}
                         >
                             {sub.label}
                         </Link>

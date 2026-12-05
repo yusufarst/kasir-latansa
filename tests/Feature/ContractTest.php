@@ -13,9 +13,8 @@ use Illuminate\Support\Str;
 const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'approvals.store', 'shifts.index', 'shifts.show',
     'shifts.print', 'shifts.cash-movements.store', 'shifts.close.edit', 'shifts.count', 'shifts.resume',
     'shifts.close', 'sales.index', 'sales.show', 'sales.void', 'sales.returns.create',
-    'sales.returns.store', 'returns.receipt', 'stock.index', 'stock.items.show', 'stock.receive.create',
-    'stock.receive.store', 'stock.issue.create', 'stock.issue.store', 'stock.documents.index',
-    'stock.documents.show', 'stock.counts.index', 'stock.counts.store', 'stock.counts.show',
+    'sales.returns.store', 'returns.receipt', 'stock.issue.create',
+    'stock.issue.store', 'stock.counts.index', 'stock.counts.store', 'stock.counts.show',
     'stock.counts.lines.upsert', 'stock.counts.lines.destroy', 'stock.counts.post', 'stock.counts.cancel',
     'stock.corrections.store', 'products.labels', 'products.quick-store',
     'products.import.create', 'products.import.template', 'products.import.preview', 'products.import.store', 'reports.index',
@@ -26,17 +25,16 @@ const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'approvals.store', '
 
 const NOT_YET_BUILT_SCREENS = [
     'SCR-HOME', 'SCR-POS-DISCOUNT', 'SCR-CASHMOVE', 'SCR-QREG', 'SCR-APPROVAL',
-    'SCR-SHIFT-CLOSE', 'SCR-SHIFTS', 'SCR-SHIFT', 'SCR-SALES', 'SCR-SALE', 'SCR-RETURN', 'SCR-STOCK',
-    'SCR-STOCK-ITEM', 'SCR-RECEIVE', 'SCR-ISSUE', 'SCR-COUNTS', 'SCR-COUNT', 'SCR-DOCS', 'SCR-DOC',
-    'SCR-IMPORT', 'SCR-REPORTS', 'SCR-ADMIN-OUTLET',
+    'SCR-SHIFT-CLOSE', 'SCR-SHIFTS', 'SCR-SHIFT', 'SCR-SALES', 'SCR-SALE', 'SCR-RETURN',
+    'SCR-ISSUE', 'SCR-COUNTS', 'SCR-COUNT', 'SCR-IMPORT', 'SCR-REPORTS', 'SCR-ADMIN-OUTLET',
     'SCR-ADMIN-PAY', 'SCR-ADMIN-UNITS', 'SCR-AUDIT', 'SCR-DEVICE',
 ];
 
-const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01', 'E2E-DEVICE-01', 'E2E-INV-01', 'E2E-INV-02', 'E2E-OPS-01',
+const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01', 'E2E-DEVICE-01', 'E2E-INV-02', 'E2E-OPS-01',
     'E2E-POS-03', 'E2E-POS-05',
     'E2E-ROLE-01', 'E2E-RPT-01', 'E2E-SALES-01', 'E2E-SHIFT-01',
     'FT-APPR-01',
-    'FT-IMPORT-01', 'FT-INV-01', 'FT-INV-02', 'FT-PROD-02', 'FT-RET-01',
+    'FT-IMPORT-01', 'FT-INV-02', 'FT-PROD-02', 'FT-RET-01',
     'FT-RET-02', 'FT-RPT-01', 'FT-RPT-02', 'FT-SALE-03', 'FT-SEARCH-01',
     'FT-SHIFT-02',
 ];
