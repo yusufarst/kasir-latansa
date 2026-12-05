@@ -5,7 +5,9 @@
 Claude Code notes, in addition to AGENTS.md:
 
 - On the owner's Windows laptop do documentation and coordination only: no installs, local database, Docker or builds. Code is built in Claude Code Cloud sessions and tested in GitHub Actions.
-- Take exact labels, confirmations, permissions and test IDs from `contracts/`. Write to the owner in Indonesian.
+- Take exact labels, confirmations, permissions and test IDs from `contracts/`.
+- **Owner-visible communication is Indonesian only** (owner directive 2026-12-05): progress narration, task lists, explanations, warnings, questions, checkpoints, final reports and cross-session messages. Code, docs, command output and logs stay in their original language. Pass this rule to every delegated agent.
+- **Readiness-based execution** (owner directive 2026-12-05): no calendar waiting; continue through all slices without routine approval and report at each merged slice with the status labels of docs/08 §4. Production release authorization stays separate.
 
 ## Model routing (Router Picks Adaptive v6.0.0)
 

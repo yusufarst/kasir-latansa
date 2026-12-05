@@ -1,0 +1,35 @@
+# Preview Codespace: the app and PostgreSQL 18 with synthetic data only. Never connected to production.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sleep infinity
+    volumes:
+      - ..:/workspaces/kasir-latansa:cached
+    environment:
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: '5432'
+      DB_DATABASE: kasir
+      DB_USERNAME: kasir
+      DB_PASSWORD: preview-only
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # 18
+    environment:
+      POSTGRES_USER: kasir
+      POSTGRES_PASSWORD: preview-only
+      POSTGRES_DB: kasir
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kasir']
+      interval: 5s
+      retries: 20
+
+volumes:
+  pgdata:

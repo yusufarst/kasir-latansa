@@ -77,26 +77,23 @@ Estimates are agent hours including CI waits. P1 slices are never cut; P2 lives 
 | VS12 | P2 by value | Build in this order and stop where the clock says (section 5 cuts from the end): quick registration (CAP-11), packs (CAP-09), discount if D-04 allows (CAP-22), split payment (CAP-21), shortcuts and multiplier (CAP-26), denominations (CAP-36), sounds (CAP-27), receipt code (CAP-25), barcode labels (CAP-16), one-line correction, uncounted list and count from item (CAP-42), setup checklist and attention extras (CAP-49), second-tab takeover, outlet switcher if D-02 (CAP-06), installable app (CAP-58), report print and export (CAP-52), CSV/XLSX import (CAP-12) | FT-PROD-02, FT-IMPORT-01, FT-PROD-01 and E2E-PROD-01 (labels), E2E-POS-03, E2E-POS-05, remaining parts of E2E-POS-02 | 6 |
 | VS13 | Hardening and go-live | Full regression; UXT-01/03 timing; accessibility and layout checks (COMMON §5.6, §10); HW-01…HW-06; UXV in the preview Codespace; gate G-01…G-12; real setup in production; go-live | All | 4 |
 
-## 4. Timeline and checkpoints (WIB)
+## 4. Readiness-based execution and checkpoints
 
-The target is three days of implementation from the owner's final execution authorization (D0), which follows the visual approval (B-12) and the package approval (B-01); it is not guaranteed. P1 totals about 38 agent hours (VS0–VS11) plus 4 for VS13, so P2 is planned to be partly cut unless work runs ahead. Hours count from the start of Day 1.
+Owner directive of 2026-12-05: execution is readiness-based, not calendar-based. There is no waiting for a day or hour; the target is completion as fast as correctness allows (preferably within 24 hours, never at the cost of correctness or a false completion claim). Slices run continuously without routine approval; production releases stay sequential (Kasir first, then Latansa Jogja after Kasir's stability and resource checks) and each needs the owner's separate authorization.
 
-| When | Work | Checkpoint (agent reports in Indonesian) |
-|---|---|---|
-| D0 | Owner approves the interactive preview and this package, gives the execution authorization and answers what it can (D-02, D-03 first) | **CP-0** publication: docs and contracts pushed after the secret scan |
-| Day 1, hours 0–16 | VS0–VS3 | **CP-1 (M1)** first end-to-end cash sale with receipt green in CI |
-| Day 1 hour 16 → Day 2 hour 34 | VS4–VS8; the owner runs the Hostinger Agent setup (07 §3, §12) in parallel | **CP-2** selling, shift, after-sale and stock flows green |
-| Day 2 hour 34 → Day 3 hour 50 | VS9–VS11 | **CP-3** all P1 released to production on owner authorization, holding only `kasir:install` data; backup and restore drill passed; preview Codespace ready for practice |
-| Day 3, hours 50–56 | VS12 | **CP-4** P2 frozen; cuts listed |
-| Day 3, hours 56–64 | VS13; staff practice and UXV in the preview | **CP-5** go/no-go with the owner on gate results |
-| Day 3 evening | Real setup in production and go-live, or a reported slip with a new date | — |
+| Checkpoint | Reached when |
+|---|---|
+| **CP-1 (M1)** | VS0–VS3 merged: first end-to-end cash sale with receipt green in CI |
+| **CP-2** | VS4–VS8 merged: selling, shift, after-sale and stock flows green; the owner may run the Hostinger Agent setup (07 §3, §12) in parallel |
+| **CP-3** | VS9–VS11 merged: all P1 ready for release on owner authorization; backup and restore drill planned |
+| **CP-4** | VS12 merged or cut: P2 frozen, cuts listed |
+| **CP-5** | VS13 merged: go/no-go with the owner on gate results |
+
+**Reports** (Indonesian, after each merged slice): project, slices done/total, remaining, verified percentage (merged and CI-verified slices only), active and next task, branch and PR, CI status, blockers, estimate when evidence allows, additional cost (Rp0), production readiness. Status labels, used verbatim: **SEDANG DIKERJAKAN**, **HAMBATAN — BUTUH TINDAKAN ANDA**, **CODING SELESAI — SIAP DEPLOYMENT**, **MENUNGGU OTORISASI DEPLOYMENT**, **VERIFIKASI PRODUCTION**, **PRODUCTION SELESAI — GO LIVE**. *Coding selesai* requires every mandatory slice merged, required CI green, and release artifacts plus deployment instructions ready; then development stops at *menunggu otorisasi deployment*.
 
 **At every checkpoint** the agent links the CI screenshot pack (phone and desktop) and says how to open the preview Codespace; the Codespace is deleted after the review.
 
-**Slip rules:**
-- If CP-1 is later than hour 20, cut from the end of section 5 immediately.
-- If CP-3 is later than hour 54, VS12 is skipped.
-- If P1 is incomplete at CP-5, go-live moves: P1 is never shipped partially.
+**Cut rule:** P2 is cut in the order of section 5 only when it would delay P1 readiness; P1 is never shipped partially.
 
 ## 5. Scope cut order
 
@@ -166,8 +163,9 @@ features or paid usage. If time runs short, cut P2 in the order of section 5 and
 never cut P1, business rules, authorization, idempotency, the stock ledger, shift reconciliation,
 backups or the release gate. Merge a release pull request only when the owner authorizes that
 release. Stop and ask only for missing access, risk to other applications, paid usage, an
-unresolved correctness or security blocker, or a destructive action. Report in Indonesian at CP-1
-to CP-5: done, test results, cuts, blockers, next step.
+unresolved correctness or security blocker, or a destructive action. Execution is readiness-based
+(section 4): no calendar waiting. All owner-visible communication is in Indonesian; report after
+each merged slice with the section 4 fields and status labels.
 ```
 
 ## 8. Progress log

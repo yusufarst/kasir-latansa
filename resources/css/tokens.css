@@ -1,0 +1,39 @@
+/* COMMON-STANDARD 1.4.1 §6.3, §7 (shared) */
+:root {
+    --background: #ffffff;
+    --card: #ffffff;
+    --popover: #ffffff;
+    --canvas: #f5f6f8;
+    --sidebar: #f5f6f8;
+    --foreground: #1b2733;
+    --card-foreground: #1b2733;
+    --popover-foreground: #1b2733;
+    --sidebar-foreground: #1b2733;
+    --muted: #eef2f6;
+    --muted-foreground: #526171;
+    --border: #dce3ea;
+    --sidebar-border: #dce3ea;
+    --input: #7b8896;
+    --success: #28784f;
+    --success-tint: #e6f2eb;
+    --warning: #8f600f;
+    --warning-tint: #fbf1dd;
+    --destructive: #b33d42;
+    --destructive-foreground: #ffffff;
+    --destructive-strong: #943236;
+    --destructive-tint: #fbebec;
+
+    --radius: 0.5rem;
+    --shadow-overlay: 0 8px 24px rgb(27 39 51 / 0.12), 0 2px 6px rgb(27 39 51 / 0.08);
+    --shadow-bar: 0 -4px 12px rgb(27 39 51 / 0.06);
+    --shadow-raised: 0 1px 2px rgb(27 39 51 / 0.04);
+
+    --dur-instant: 0ms;
+    --dur-fast: 120ms;
+    --dur-base: 180ms;
+    --dur-slow: 240ms;
+    --dur-highlight: 600ms;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}

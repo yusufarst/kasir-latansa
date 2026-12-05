@@ -1,0 +1,168 @@
+# COMMON-STANDARD §12.1 and docs/07 §2: checks, e2e and secrets run on every pull request and on
+# main; `gate` needs all of them and is the only required status check. Actions are pinned by commit
+# SHA and images by digest (AGENTS.md rule 11).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PHP_VERSION: '8.4'
+  NODE_VERSION: '24'
+  PHP_EXTENSIONS: bcmath, exif, gd, intl, pdo_pgsql, pgsql
+  DB_CONNECTION: pgsql
+  DB_HOST: 127.0.0.1
+  DB_PORT: '5432'
+  DB_USERNAME: kasir
+  DB_PASSWORD: postgres
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # 18
+        env:
+          POSTGRES_USER: kasir
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kasir_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U kasir" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DB_DATABASE: kasir_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+          tools: composer:v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          npm ci
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php artisan wayfinder:generate --with-form
+      - name: Pint
+        run: vendor/bin/pint --test
+      - name: ESLint and Prettier
+        run: npm run lint
+      - name: TypeScript
+        run: npm run types
+      - name: Vitest
+        run: npx vitest run
+      - name: Vite build (Inertia pages in Pest render through the manifest)
+        run: npm run build
+      - name: Pest (PostgreSQL 18, includes FT-CONTRACT-01)
+        run: php artisan test
+      - name: Audits
+        run: |
+          composer audit
+          npm audit --audit-level=high
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # 18
+        env:
+          POSTGRES_USER: kasir
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kasir_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U kasir" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DB_DATABASE: kasir_e2e
+      APP_ENV: local
+      APP_URL: http://127.0.0.1:8000
+      DEMO_PASSWORD: demo-kasir # synthetic users only (DemoSeeder)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+          tools: composer:v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Build and start the app with synthetic data
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          npm run build
+          php artisan migrate --force --seed --seeder='Database\Seeders\DemoSeeder'
+          mkdir -p storage/logs # ignored by Git, so absent in a fresh checkout
+          nohup php artisan serve --host=127.0.0.1 --port=8000 > storage/logs/serve.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/up > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8000/up > /dev/null
+      - name: Playwright (phone and desktop, axe)
+        run: npx playwright test --trace off
+      - name: Screenshot pack
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screens
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Gitleaks (full history)
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --redact --no-banner --exit-code 1 /repo
+
+  gate:
+    name: gate
+    if: always()
+    needs: [checks, e2e, secrets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All required jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "checks, e2e, secrets: $RESULTS"
+          for r in $RESULTS; do [ "$r" = "success" ] || exit 1; done

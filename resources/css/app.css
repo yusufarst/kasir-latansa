@@ -1,0 +1,228 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/inter';
+@import './tokens.css';
+@import './brand.css';
+
+@source '../views';
+
+/* Roles only: every colour value lives in tokens.css or brand.css (UT-TOKENS-01). */
+@theme inline {
+    --font-sans: 'Inter Variable', system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
+
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) + 4px);
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-canvas: var(--canvas);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary-strong: var(--primary-strong);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-destructive-strong: var(--destructive-strong);
+    --color-destructive-tint: var(--destructive-tint);
+    --color-success: var(--success);
+    --color-success-tint: var(--success-tint);
+    --color-warning: var(--warning);
+    --color-warning-tint: var(--warning-tint);
+    --color-highlight: var(--highlight);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+
+    --shadow-overlay: var(--shadow-overlay);
+    --shadow-bar: var(--shadow-bar);
+    --shadow-raised: var(--shadow-raised);
+
+    --ease-out: var(--ease-out);
+    --ease-in: var(--ease-in);
+    --ease-standard: var(--ease-standard);
+
+    --animate-page-in: page-in var(--dur-base) var(--ease-out);
+    --animate-highlight: highlight-fade var(--dur-highlight) var(--ease-standard);
+    --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+}
+
+@keyframes page-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+}
+
+@keyframes highlight-fade {
+    from {
+        background-color: var(--highlight);
+        box-shadow: inset 2px 0 0 var(--primary);
+    }
+}
+
+@keyframes pulse-soft {
+    50% {
+        opacity: 0.6;
+    }
+}
+
+@layer base {
+    *,
+    ::after,
+    ::before {
+        border-color: var(--border);
+    }
+
+    html {
+        background-color: var(--background);
+        color: var(--foreground);
+        -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+        font-family: var(--font-sans);
+        font-feature-settings: 'cv11';
+    }
+
+    /* A11Y-03: opaque 2 px ring with a 2 px offset in the surface colour; appears instantly. */
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+
+    /* Inputs are 16 px on phones so iOS never zooms (COMMON-STANDARD §5.4). */
+    input,
+    select,
+    textarea {
+        font-size: 16px;
+    }
+
+    @media (min-width: 768px) {
+        input,
+        select,
+        textarea {
+            font-size: 14px;
+        }
+    }
+
+    button:not(:disabled),
+    [role='button']:not(:disabled) {
+        cursor: pointer;
+    }
+}
+
+@layer utilities {
+    .tabular {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .text-caption {
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+    }
+
+    .text-title-page {
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+    }
+
+    @media (min-width: 1024px) {
+        .text-title-page {
+            font-size: 22px;
+        }
+    }
+
+    .text-title-section {
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 600;
+        letter-spacing: -0.005em;
+    }
+
+    .text-figure {
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        font-variant-numeric: tabular-nums;
+    }
+
+    @media (min-width: 768px) {
+        .text-figure {
+            font-size: 24px;
+            line-height: 32px;
+        }
+    }
+
+    .text-figure-xl {
+        font-size: 32px;
+        line-height: 36px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+    }
+
+    @media (min-width: 1024px) {
+        .text-figure-xl {
+            font-size: 40px;
+            line-height: 44px;
+        }
+    }
+
+    .pb-safe {
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .flash-highlight {
+        animation: var(--animate-highlight);
+    }
+}
+
+/* COMMON-STANDARD §7 reduced motion: no translate or scale, fades ≤ 120 ms, static highlight outline. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        animation-duration: 120ms !important;
+        transition-duration: 120ms !important;
+        scroll-behavior: auto !important;
+    }
+
+    .animate-page-in {
+        animation-name: none !important;
+    }
+
+    .flash-highlight {
+        animation: none !important;
+        outline: 2px solid var(--primary);
+        outline-offset: -2px;
+    }
+
+    .animate-pulse-soft {
+        animation: none !important;
+    }
+}

@@ -1,0 +1,53 @@
+<?php
+
+use App\Http\Middleware\EnsureActiveUser;
+use App\Http\Middleware\EnsurePasswordChanged;
+use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RequestId;
+use App\Http\Middleware\RequirePermission;
+use App\Http\Middleware\SecurityHeaders;
+use App\Support\ApiError;
+use App\Support\ErrorRenderer;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
+use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
+use Symfony\Component\HttpFoundation\Response;
+
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+    )
+    ->withMiddleware(function (Middleware $middleware): void {
+        // COMMON-STANDARD §3.6 order: RequestId → SecurityHeaders → session and
+        // authentication → EnsureActiveUser → EnsurePasswordChanged → scope →
+        // HandleInertiaRequests.
+        $middleware->prepend([RequestId::class, SecurityHeaders::class]);
+        $middleware->encryptCookies(except: ['sidebar_state']);
+        $middleware->trustProxies(at: array_filter(explode(',', (string) env('TRUSTED_PROXIES', ''))) ?: null);
+
+        $middleware->web(append: [
+            EnsureActiveUser::class,
+            EnsurePasswordChanged::class,
+            HandleInertiaRequests::class,
+            AddLinkHeadersForPreloadedAssets::class,
+        ]);
+
+        $middleware->alias(['perm' => RequirePermission::class]);
+        $middleware->priority([
+            StartSession::class,
+            EnsureActiveUser::class,
+            EnsurePasswordChanged::class,
+        ]);
+
+        $middleware->redirectGuestsTo(fn () => route('login'));
+        $middleware->redirectUsersTo(fn () => route('landing'));
+    })
+    ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontReport([ApiError::class]);
+        $exceptions->respond(fn (Response $response, Throwable $e, Request $request) => ErrorRenderer::respond($response, $e, $request));
+    })->create();

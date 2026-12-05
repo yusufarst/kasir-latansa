@@ -1,0 +1,21 @@
+import * as React from 'react';
+
+import { cn } from '@/lib/utils';
+
+function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+    return (
+        <input
+            type={type}
+            data-slot="input"
+            className={cn(
+                'flex h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1 text-base text-foreground transition-[border-color] duration-[var(--dur-fast)] outline-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 pointer-coarse:h-11 md:text-sm',
+                'focus-visible:border-ring',
+                'aria-invalid:border-destructive',
+                className,
+            )}
+            {...props}
+        />
+    );
+}
+
+export { Input };
