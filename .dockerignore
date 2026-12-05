@@ -1,6 +1,6 @@
 # Build context of the release image (docs/07-DEPLOYMENT.md §2).
-# Included on purpose: application code, contracts/ (read at runtime) and public/build (built by CI before docker build).
-# vendor is installed inside the image with composer install --no-dev.
+# Included on purpose: application code and contracts/ (read at runtime). vendor and public/build are
+# produced inside the image's build stage (composer install --no-dev, npm run build), never copied in.
 
 .git
 .github
@@ -43,6 +43,10 @@ private
 PRIVATE-REFERENCES
 
 public/hot
+public/build
+resources/js/actions
+resources/js/routes
+resources/js/wayfinder
 public/storage
 bootstrap/cache/*.php
 storage/logs/*

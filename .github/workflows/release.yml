@@ -1,0 +1,167 @@
+# Release pipeline (COMMON-STANDARD §12.1, §12.4; docs/07-DEPLOYMENT.md §2). On main: build the root
+# Dockerfile, smoke the exact image with PostgreSQL 18 (migrations from empty, /up, /version,
+# kasir:integrity, non-root, no .env/tests/docs, E2E-POS-01), push it to GHCR by digest, then open or
+# update the single release pull request that pins deploy/Dockerfile to that digest. Merging that pull
+# request deploys production and happens only on the owner's authorization (D-08). No third-party
+# actions beyond the SHA-pinned ones of ci.yml; Docker and gh are the runner's own.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['deploy/**', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/yusufarst/kasir-latansa
+  RELEASE_BRANCH: release/next
+  NODE_VERSION: '24'
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+      statuses: write
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build the release image
+        run: |
+          docker build --pull --build-arg APP_VERSION="$GITHUB_SHA" \
+            --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:sha-$GITHUB_SHA" .
+
+      - name: Image smoke (PostgreSQL 18 through Docker Compose)
+        env:
+          KASIR_IMAGE: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          EXPECTED_VERSION: ${{ github.sha }}
+        run: .github/release/image-smoke.sh
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: E2E-POS-01 against the image
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+          DEMO_PASSWORD: demo-kasir # synthetic users only (DemoSeeder)
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test --trace off --grep "E2E-POS-01"
+
+      - name: Stop the smoke stack
+        if: always()
+        run: docker compose -f .github/release/compose.smoke.yaml down -v || true
+
+      - name: Wait for the ci gate on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release pull request carries the gate result of the commit it releases.
+          for i in $(seq 1 90); do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=gate&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last | "\(.status) \(.conclusion)"')
+            echo "gate: $result"
+            case "$result" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::ci gate on $GITHUB_SHA is not green"; exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "::error::ci gate on $GITHUB_SHA did not finish in 30 minutes"; exit 1
+
+      - name: Push to GHCR by digest
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          ref=$(docker image inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^$IMAGE@sha256:" | head -1)
+          [ -n "$ref" ] || { echo "::error::no registry digest after push"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Pushed $ref"
+
+      - name: Open or update the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          set -euo pipefail
+          # What production runs now: the revision label of the digest in deploy/Dockerfile, if any.
+          prev=""
+          if [ -f deploy/Dockerfile ]; then
+            current=$(sed -nE 's/^FROM[[:space:]]+([^[:space:]]+).*/\1/p' deploy/Dockerfile | head -1)
+            prev=$(docker buildx imagetools inspect "$current" --format '{{json .Image}}' 2>/dev/null \
+              | sed -nE 's/.*"org.opencontainers.image.revision":"([0-9a-f]{40})".*/\1/p' || true)
+          fi
+          if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
+            range="$prev..$GITHUB_SHA"; since="since \`${prev:0:12}\` (production)"
+          else
+            range="$GITHUB_SHA"; since="(first release: latest 30 commits)"
+          fi
+          commits=$(git log --no-merges --format='- %h %s' -n 30 "$range")
+          if git diff --quiet "${range%%..*}" "$GITHUB_SHA" -- database/migrations 2>/dev/null && [ -n "$prev" ]; then
+            migrations="No"
+          else
+            migrations="**Yes** (or first release): run **Back up now** for \`kasir-db\` first and release outside opening hours (docs/07 §5)."
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$RELEASE_BRANCH" "$GITHUB_SHA"
+          mkdir -p deploy
+          printf 'FROM %s\n' "$REF" > deploy/Dockerfile
+          git add deploy/Dockerfile
+          git commit -m "Release ${GITHUB_SHA:0:12}" -m "Pins deploy/Dockerfile to $REF."
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$RELEASE_BRANCH"
+          head_sha=$(git rev-parse HEAD)
+
+          body=$(cat <<EOF
+          ## Release \`${GITHUB_SHA:0:12}\`
+
+          - **Image:** \`$REF\`
+          - **Version** (\`/version\` after deploy): \`$GITHUB_SHA\`
+          - **Migrations:** $migrations
+          - **Gates on this commit:** ci \`gate\` green (checks, e2e, secrets); image smoke passed (migrations from empty, \`/up\`, \`/version\`, \`kasir:integrity\`, non-root, no \`.env\`/tests/docs); E2E-POS-01 passed against the image. [Run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
+
+          **Merging this pull request deploys production.** Merge only on the owner's authorization (D-08), after the checks of docs/07 §5: no deployment queued or running for either app, Latansa Jogja answers on \`/up\`, the latest backup is less than 26 hours old.
+
+          ### Commits $since
+          $commits
+          EOF
+          )
+
+          owner=${GITHUB_REPOSITORY%%/*}
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$owner:$RELEASE_BRANCH" --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Release ${GITHUB_SHA:0:12}" \
+              -f head="$RELEASE_BRANCH" -f base=main -f body="$body" --jq .number)
+          else
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="Release ${GITHUB_SHA:0:12}" -f body="$body" > /dev/null
+          fi
+
+          # A pull request pushed with the workflow token starts no workflows, so the gate result of
+          # the released commit is posted on the release commit (docs/07 §2).
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$head_sha" -f state=success -f context=gate \
+            -f description="ci gate and image smoke passed on ${GITHUB_SHA:0:12}" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          echo "Release pull request #$number updated to $REF"

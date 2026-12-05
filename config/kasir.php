@@ -24,6 +24,9 @@ return [
     // Seconds a photo upload waits for the processing lock before BUSY (FT-PHOTO-01).
     'photo_lock_wait' => 10,
 
-    // Off-server bucket for app:backup-files (D-09).
+    // Off-server bucket for app:backup-files (D-09). rclone reads the `offsite` remote from the
+    // RCLONE_CONFIG_OFFSITE_* environment itself; only whether it is set is kept here, never a key.
     'files_bucket' => env('KASIR_FILES_BUCKET'),
+    'offsite_configured' => filled(env('RCLONE_CONFIG_OFFSITE_TYPE')) && filled(env('RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID')) && filled(env('RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY')),
+    'deleted_files_days' => 90,
 ];
