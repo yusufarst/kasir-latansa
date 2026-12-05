@@ -19,6 +19,8 @@ use App\Http\Controllers\LandingController;
 use App\Http\Controllers\Pos\CheckoutController;
 use App\Http\Controllers\Pos\PosController;
 use App\Http\Controllers\Sales\SaleController;
+use App\Http\Controllers\Sales\SaleReturnController;
+use App\Http\Controllers\Sales\SaleVoidController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\Shifts\CashMovementController;
 use App\Http\Controllers\Shifts\ShiftCloseController;
@@ -81,7 +83,18 @@ Route::middleware('auth')->group(function () {
         Route::post('/shifts/{shift}/close', [ShiftCloseController::class, 'close'])->whereNumber('shift')->name('shifts.close');
     });
     Route::post('/shifts/{shift}/cash-movements', [CashMovementController::class, 'store'])->whereNumber('shift')->middleware('perm:shift.own')->name('shifts.cash-movements.store');
-    Route::get('/sales/{number}/receipt', [SaleController::class, 'receipt'])->middleware('perm:pos.sell|sales.view_all')->name('sales.receipt');
+    // Sales (VS3 receipt, VS7 list, detail, void and returns). R-VIEW is applied in the controllers.
+    Route::middleware('perm:pos.sell|sales.view_all')->group(function () {
+        Route::get('/sales', [SaleController::class, 'index'])->name('sales.index');
+        Route::get('/sales/{number}', [SaleController::class, 'show'])->name('sales.show');
+        Route::get('/sales/{number}/receipt', [SaleController::class, 'receipt'])->name('sales.receipt');
+        Route::get('/returns/{number}/receipt', [SaleReturnController::class, 'receipt'])->name('returns.receipt');
+    });
+    Route::post('/sales/{number}/void', SaleVoidController::class)->middleware('perm:sales.void|approval:sales.void')->name('sales.void');
+    Route::middleware('perm:sales.return|approval:sales.return')->group(function () {
+        Route::get('/sales/{number}/return', [SaleReturnController::class, 'create'])->name('sales.returns.create');
+        Route::post('/sales/{number}/returns', [SaleReturnController::class, 'store'])->name('sales.returns.store');
+    });
 
     // Stock (VS4): balances, stock card, receiving and documents.
     Route::middleware('perm:stock.view')->group(function () {

@@ -109,6 +109,12 @@ class ShiftController
                     ->map(fn ($c) => ['seq' => (int) $c->seq, 'counted' => (int) $c->counted_cash, 'expected' => (int) $c->expected_cash, 'at' => $c->created_at, 'user' => $c->user])->all()
                 : [],
             'can' => ['close' => $shift->status !== 'CLOSED' && ShiftCash::mayAct($user, $shift), 'print' => $shift->status === 'CLOSED'],
+            // SHIFT-OPEN-SALE: the shift's latest sales, linked to the sale page for holders of pos.sell or sales.view_all.
+            'sales' => Permissions::allows($user, 'pos.sell|sales.view_all')
+                ? DB::table('sales')->where('shift_id', $shift->id)->orderByDesc('id')->limit(30)
+                    ->get(['id', 'number', 'status', 'grand_total', 'created_at'])
+                    ->map(fn ($s) => ['id' => (int) $s->id, 'number' => $s->number, 'status' => $s->status, 'total' => (int) $s->grand_total, 'at' => $s->created_at])->all()
+                : [],
         ]);
     }
 

@@ -118,8 +118,9 @@ class StockController
                 'qtyMilli' => (int) $r->qty_milli,
                 'afterMilli' => (int) $r->qty_after_milli,
                 'number' => $r->document_number,
-                // ITEM-DOC: stock documents open their page; sale rows link once the sale page exists.
+                // ITEM-DOC: stock documents and sales (sale and void rows carry the sale number) open their page.
                 'document' => $r->doc_type !== null,
+                'sale' => $r->source_type === 'sale_line',
                 'at' => $r->created_at,
                 'user' => $r->user,
             ])->all(),

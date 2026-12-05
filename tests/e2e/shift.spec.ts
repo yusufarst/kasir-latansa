@@ -248,7 +248,12 @@ test.describe('E2E-SHIFT-01', () => {
         const figure = async (label: string) =>
             int(await page.locator(`dt:text-is("${label}") + dd`).first().textContent());
         const sales = await figure('Penjualan tunai');
-        expect(await figure('Seharusnya di laci')).toBe((await figure('Modal awal')) + sales + 50_000 - 20_000);
+        // Cash returns (sales.spec.ts leaves one in the open shift) are shown negative and leave the drawer (BR-09).
+        const refunds =
+            (await page.locator('dt:text-is("Retur tunai") + dd').count()) > 0 ? await figure('Retur tunai') : 0;
+        expect(await figure('Seharusnya di laci')).toBe(
+            (await figure('Modal awal')) + sales + refunds + 50_000 - 20_000,
+        );
         expect(await figure('Hasil hitung')).toBe(205_000);
         await expect(page.getByText('Hitungan pertama').first()).toBeVisible();
         await expect(page.getByText('Hitung ulang ke-1')).toBeVisible();

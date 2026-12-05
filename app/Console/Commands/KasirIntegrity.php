@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 /**
  * kasir:integrity (docs/03 §11, FT-OPS-01): read-only checks in one REPEATABLE READ snapshot, a
  * pass or fail line each, exit code 1 on any failure. The checks follow the data that exists:
- * INV-03 (returns) joins with VS7, next to the writes it guards; until then cash refunds are 0.
+ * Every invariant of docs/03 §10 that kasir:integrity lists is checked.
  */
 class KasirIntegrity extends Command
 {
@@ -93,6 +93,16 @@ class KasirIntegrity extends Command
                    OR (s.cash_tendered IS NULL AND (s.change_amount <> 0 OR p.c IS NOT NULL))
                    OR (s.cash_tendered IS NOT NULL AND s.change_amount <> s.cash_tendered - coalesce(p.c, 0))
                 SQL],
+            ['INV-03', 'Returned quantities and amounts equal their return lines and never exceed the sale line', <<<'SQL'
+                SELECT s.number, l.line_no FROM sale_lines l JOIN sales s ON s.id = l.sale_id
+                LEFT JOIN (SELECT sale_line_id, sum(qty_milli) AS q, sum(amount) AS a, sum(cost_amount) AS c FROM sale_return_lines GROUP BY sale_line_id) r ON r.sale_line_id = l.id
+                WHERE coalesce(r.q, 0) <> l.returned_qty_milli OR l.returned_qty_milli > l.qty_milli
+                   OR coalesce(r.a, 0) > l.net_amount OR coalesce(r.c, 0) > l.cost_amount
+                   OR (l.returned_qty_milli = l.qty_milli AND (coalesce(r.a, 0) <> l.net_amount OR coalesce(r.c, 0) <> l.cost_amount))
+                UNION ALL
+                SELECT t.number, NULL FROM sale_returns t
+                WHERE t.refund_amount <> (SELECT coalesce(sum(amount), 0) FROM sale_return_lines WHERE sale_return_id = t.id)
+                SQL],
             ['INV-04', 'Each tracked sale line has one SALE movement (and one SALE_VOID when voided)', <<<'SQL'
                 SELECT s.number, l.line_no FROM sale_lines l JOIN sales s ON s.id = l.sale_id
                 LEFT JOIN (SELECT source_id, count(*) FILTER (WHERE type = 'SALE') AS sold, count(*) FILTER (WHERE type = 'SALE_VOID') AS voided,
@@ -108,7 +118,7 @@ class KasirIntegrity extends Command
                     h.counted_cash IS NULL OR h.expected_cash IS NULL
                     OR h.cash_sales <> (SELECT coalesce(sum(p.amount), 0) FROM sale_payments p JOIN sales x ON x.id = p.sale_id
                                         WHERE x.shift_id = h.id AND x.status = 'COMPLETED' AND p.kind = 'cash')
-                    OR h.cash_refunds <> 0
+                    OR h.cash_refunds <> (SELECT coalesce(sum(refund_amount), 0) FROM sale_returns WHERE shift_id = h.id AND refund_kind = 'cash')
                     OR h.cash_in <> (SELECT coalesce(sum(amount), 0) FROM cash_movements WHERE shift_id = h.id AND direction = 'in')
                     OR h.cash_out <> (SELECT coalesce(sum(amount), 0) FROM cash_movements WHERE shift_id = h.id AND direction = 'out')
                     OR h.expected_cash <> h.opening_float + h.cash_sales - h.cash_refunds + h.cash_in - h.cash_out
@@ -124,6 +134,8 @@ class KasirIntegrity extends Command
                     SELECT outlet_id, 'SALE' AS doc_type, business_date, max((regexp_match(number, '-(\d+)$'))[1]::int) AS used FROM sales GROUP BY 1, 2, 3
                     UNION ALL
                     SELECT outlet_id, type, business_date, max((regexp_match(number, '-(\d+)$'))[1]::int) FROM stock_documents GROUP BY 1, 2, 3
+                    UNION ALL
+                    SELECT outlet_id, 'RT', business_date, max((regexp_match(number, '-(\d+)$'))[1]::int) FROM sale_returns GROUP BY 1, 2, 3
                 ) u
                 LEFT JOIN document_sequences q ON q.outlet_id = u.outlet_id AND q.doc_type = u.doc_type AND q.business_date = u.business_date
                 WHERE q.last_no IS NULL OR q.last_no < u.used
@@ -133,6 +145,8 @@ class KasirIntegrity extends Command
                 UNION ALL
                 SELECT d.number FROM stock_documents d JOIN outlets o ON o.id = d.outlet_id
                 WHERE left(d.number, length(d.type) + length(o.code) + 2) <> d.type || '-' || o.code || '-'
+                UNION ALL
+                SELECT r.number FROM sale_returns r JOIN outlets o ON o.id = r.outlet_id WHERE left(r.number, length(o.code) + 4) <> 'RT-' || o.code || '-'
                 SQL],
         ];
     }
@@ -166,6 +180,9 @@ class KasirIntegrity extends Command
             'sales' => 'count(*) AS rows, coalesce(sum(grand_total), 0) AS grand_total',
             'sale_lines' => 'count(*) AS rows, coalesce(sum(qty_milli), 0) AS qty_milli, coalesce(sum(net_amount), 0) AS net_amount, coalesce(sum(cost_amount), 0) AS cost_amount',
             'sale_payments' => 'count(*) AS rows, coalesce(sum(amount), 0) AS amount',
+            'sale_returns' => 'count(*) AS rows, coalesce(sum(refund_amount), 0) AS refund_amount',
+            'sale_return_lines' => 'count(*) AS rows, coalesce(sum(qty_milli), 0) AS qty_milli, coalesce(sum(amount), 0) AS amount, coalesce(sum(cost_amount), 0) AS cost_amount',
+            'cash_movements' => 'count(*) AS rows, coalesce(sum(amount), 0) AS amount',
             'stock_movements' => 'count(*) AS rows, coalesce(sum(qty_milli), 0) AS qty_milli, coalesce(sum(value), 0) AS value',
             'stock_balances' => 'count(*) AS rows, coalesce(sum(qty_milli), 0) AS qty_milli, coalesce(sum(value), 0) AS value',
             'stock_documents' => 'count(*) AS rows',

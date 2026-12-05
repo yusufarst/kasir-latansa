@@ -31,7 +31,7 @@ import { useIsPhone, useIsWide } from '@/hooks/use-media-query';
 import {
     accountLinks,
     BOTTOM_NAV,
-    isActive,
+    isEntryActive,
     isSubActive,
     navigation,
     type NavEntry,
@@ -86,7 +86,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
         .filter((e): e is NavEntry => e !== undefined);
     const hasBottomNav = bottom.length >= 3;
     const showBottomNav = isPhone && hasBottomNav && !task && !keyboardOpen;
-    const onBottomDestination = hasBottomNav && bottom.some((e) => isActive(path, e.match));
+    const onBottomDestination = hasBottomNav && bottom.some((e) => isEntryActive(path, e));
 
     const expanded = isWide && expandedPref && !rail;
 
@@ -218,7 +218,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                     >
                         <ul className="grid h-14 grid-cols-5">
                             {bottom.map((e) => {
-                                const active = isActive(path, e.match);
+                                const active = isEntryActive(path, e);
                                 return (
                                     <li key={e.action}>
                                         <Link
@@ -369,7 +369,7 @@ function useVisibleSubs(entry: NavEntry) {
 
 function SidebarItem({ entry, path }: { entry: NavEntry; path: string }) {
     const subs = useVisibleSubs(entry);
-    const active = isActive(path, entry.match) || subs.some((s) => isSubActive(path, s));
+    const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s));
     const [open, setOpen] = useState(active);
     const rowBase =
         'flex h-[34px] w-full items-center gap-2 rounded-md px-2 text-sm transition-[background-color,color] duration-[var(--dur-fast)]';
@@ -453,7 +453,7 @@ function SidebarItem({ entry, path }: { entry: NavEntry; path: string }) {
 
 function RailItem({ entry, path }: { entry: NavEntry; path: string }) {
     const subs = useVisibleSubs(entry);
-    const active = isActive(path, entry.match) || subs.some((s) => isSubActive(path, s));
+    const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s));
     const cls = cn(
         'inline-flex size-10 items-center justify-center rounded-md transition-[background-color,color] duration-[var(--dur-fast)]',
         active ? 'bg-sidebar-primary text-sidebar-primary-foreground' : '[@media(hover:hover)]:hover:bg-sidebar-accent',

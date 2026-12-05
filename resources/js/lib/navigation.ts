@@ -18,6 +18,7 @@ import { edit as pinEdit } from '@/routes/pin';
 import { index as posIndex } from '@/routes/pos';
 import { create as productsCreate, index as productsIndex } from '@/routes/products';
 import { edit as profileEdit } from '@/routes/profile';
+import { index as salesIndex } from '@/routes/sales';
 import { index as shiftsIndex } from '@/routes/shifts';
 import { index as stockIndex } from '@/routes/stock';
 import { index as documentsIndex } from '@/routes/stock/documents';
@@ -48,6 +49,8 @@ export type NavEntry = {
     href: string;
     perm: string;
     match: string;
+    /** Further path prefixes that mark the entry active (Transaksi also covers /shifts). */
+    also?: string[];
     section: NavSection;
     subs?: NavSub[];
 };
@@ -79,15 +82,18 @@ export function navigation(): NavEntry[] {
             section: 'jual',
         },
         {
-            // Transaksi opens Shift until Penjualan (sales.index, VS7) is built; its permission widens then.
             action: 'SHELL-NAV-SALES',
             label: 'Transaksi',
             icon: ReceiptText,
-            href: shiftsIndex.url(),
-            perm: 'shift.own|shift.manage',
-            match: '/shifts',
+            href: salesIndex.url(),
+            perm: 'pos.sell|sales.view_all',
+            match: '/sales',
+            also: ['/shifts'],
             section: 'jual',
-            subs: [{ label: 'Shift', href: shiftsIndex.url(), perm: 'shift.own|shift.manage', match: '/shifts' }],
+            subs: [
+                { label: 'Penjualan', href: salesIndex.url(), perm: 'pos.sell|sales.view_all', match: '/sales' },
+                { label: 'Shift', href: shiftsIndex.url(), perm: 'shift.own|shift.manage', match: '/shifts' },
+            ],
         },
         {
             action: 'SHELL-NAV-STOCK',
@@ -158,6 +164,11 @@ export function quickActions(): QuickAction[] {
 
 export function isActive(currentPath: string, match: string): boolean {
     return currentPath === match || currentPath.startsWith(`${match}/`);
+}
+
+/** An entry is active under its prefix or one of its further prefixes. */
+export function isEntryActive(currentPath: string, entry: Pick<NavEntry, 'match' | 'also'>): boolean {
+    return isActive(currentPath, entry.match) || (entry.also ?? []).some((p) => isActive(currentPath, p));
 }
 
 /** A sub-item is active under its prefix unless the path belongs to a sibling's prefix. */
