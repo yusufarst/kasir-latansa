@@ -58,7 +58,7 @@ class ReportController
                 'summary' => ['days' => collect($metrics->trend(false))->map(fn ($net, $date) => ['date' => $date, 'net' => $net])->values()->all()],
                 'products' => ['products' => array_slice($metrics->products(), 0, self::ROWS), 'categories' => $metrics->categories()],
                 'payments' => ['methods' => $metrics->payments()],
-                'shifts' => ['shifts' => $this->shifts($outlets, $from, $to)],
+                'shifts' => ['shifts' => $this->shifts($outlets, $from, $to, $user->id)],
                 'returns' => $this->returnsAndVoids($outlets, $from, $to),
                 'stock' => $this->stock($outlet->id(), $costing),
                 'profit' => $this->profit($metrics),
@@ -71,23 +71,25 @@ class ReportController
     }
 
     /** Kasir dan shift (BR-09): shifts still open or counted, then the period's shifts; closed ones show their frozen figures. */
-    private function shifts(array $outlets, string $from, string $to): array
+    private function shifts(array $outlets, string $from, string $to, int $viewerId): array
     {
         return DB::table('shifts as h')->join('users as u', 'u.id', '=', 'h.user_id')
             ->whereIn('h.outlet_id', $outlets)
             ->where(fn ($w) => $w->whereBetween('h.business_date', [$from, $to])->orWhereIn('h.status', ['OPEN', 'COUNTED']))
             ->orderByRaw("h.status = 'CLOSED'")->orderByDesc('h.opened_at')->limit(self::ROWS)
-            ->get(['h.id', 'h.status', 'h.opened_at', 'h.closed_at', 'h.opening_float', 'h.cash_sales', 'h.cash_refunds', 'h.cash_in', 'h.cash_out', 'h.expected_cash', 'h.counted_cash', 'h.difference', 'u.name as cashier',
+            ->get(['h.id', 'h.user_id', 'h.status', 'h.opened_at', 'h.closed_at', 'h.opening_float', 'h.cash_sales', 'h.cash_refunds', 'h.cash_in', 'h.cash_out', 'h.expected_cash', 'h.counted_cash', 'h.difference', 'u.name as cashier',
                 DB::raw("(SELECT count(*) FROM sales s WHERE s.shift_id = h.id AND s.status = 'COMPLETED') AS sales"),
                 DB::raw("(SELECT coalesce(sum(s.grand_total), 0) FROM sales s WHERE s.shift_id = h.id AND s.status = 'COMPLETED') AS total")])
-            ->map(function ($h) {
+            ->map(function ($h) use ($viewerId) {
                 $closed = $h->status === 'CLOSED';
                 $t = $closed ? null : ShiftCash::totals((int) $h->id);
+                // BR-09: the viewer's own open shift stays blind until it is counted.
+                $blind = $h->status === 'OPEN' && (int) $h->user_id === $viewerId;
 
                 return [
                     'id' => (int) $h->id, 'status' => $h->status, 'cashier' => $h->cashier, 'openedAt' => $h->opened_at, 'closedAt' => $h->closed_at,
                     'sales' => (int) $h->sales, 'total' => (int) $h->total,
-                    'expectedCash' => $closed ? (int) $h->expected_cash : $t['expected_cash'],
+                    'expectedCash' => $blind ? null : ($closed ? (int) $h->expected_cash : $t['expected_cash']),
                     'countedCash' => $h->counted_cash === null ? null : (int) $h->counted_cash,
                     'difference' => $closed ? (int) $h->difference : null,
                 ];

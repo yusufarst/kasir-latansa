@@ -149,6 +149,16 @@ describe('FT-RPT-01', function () {
         $this->actingAs($this->kasir)->get('/reports')->assertForbidden();
         $this->actingAs($this->kasir)->get('/dashboard')->assertForbidden();
     });
+    it('keeps the expected cash of the viewer\'s own open shift blind (BR-09)', function () {
+        reportDataset();
+        $expected = 18_000 + 5_000 + 10_000 + 7_000 - 5_000;
+        $open = fn (array $rows) => collect($rows)->firstWhere('status', 'OPEN');
+
+        expect($open($this->actingAs($this->owner)->get('/reports?tab=shifts')->viewData('page')['props']['report']['shifts'])['expectedCash'])->toBe($expected)
+            ->and($open($this->actingAs($this->admin)->get('/reports?tab=shifts')->viewData('page')['props']['report']['shifts'])['expectedCash'])->toBeNull()
+            ->and($this->actingAs($this->owner)->get('/dashboard')->viewData('page')['props']['openShifts'][0]['expectedCash'])->toBe($expected)
+            ->and($this->actingAs($this->admin)->get('/dashboard')->viewData('page')['props']['openShifts'][0]['expectedCash'])->toBeNull();
+    });
 });
 
 describe('FT-RPT-02', function () {

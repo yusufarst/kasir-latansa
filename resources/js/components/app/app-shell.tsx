@@ -79,6 +79,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
     useFlashToast();
 
     const path = currentPath(page.url);
+    const search = page.url.includes('?') ? page.url.slice(page.url.indexOf('?')) : '';
     const entries = navigation().filter((e) => can(e.perm));
     const role = auth.user?.role ?? 'cashier';
     const bottom = BOTTOM_NAV[role]
@@ -133,7 +134,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                 </div>
 
                 <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Menu">
-                    <NavGroups entries={entries} path={path} compact={!expanded} />
+                    <NavGroups entries={entries} path={path} search={search} compact={!expanded} />
                 </nav>
 
                 {isWide && !rail && !expanded && (
@@ -261,7 +262,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                         <BrandLockup />
                     </div>
                     <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Menu">
-                        <NavGroups entries={entries} path={path} compact={false} />
+                        <NavGroups entries={entries} path={path} search={search} compact={false} />
                     </nav>
                     <div className="pb-safe border-t border-sidebar-border p-2">
                         <AccountMenu compact={false} />
@@ -331,8 +332,18 @@ function SearchTrigger({ compact }: { compact: boolean }) {
     );
 }
 
-function NavGroups({ entries, path, compact }: { entries: NavEntry[]; path: string; compact: boolean }) {
-    const sections = (['jual', 'stok', 'kelola'] as NavSection[])
+function NavGroups({
+    entries,
+    path,
+    search,
+    compact,
+}: {
+    entries: NavEntry[];
+    path: string;
+    search: string;
+    compact: boolean;
+}) {
+    const sections = (['utama', 'jual', 'stok', 'kelola'] as NavSection[])
         .map((s) => ({ key: s, items: entries.filter((e) => e.section === s) }))
         .filter((s) => s.items.length > 0);
 
@@ -340,7 +351,7 @@ function NavGroups({ entries, path, compact }: { entries: NavEntry[]; path: stri
         <div className="flex flex-col gap-4">
             {sections.map((section) => (
                 <div key={section.key}>
-                    {!compact && (
+                    {!compact && SECTION_LABELS[section.key] && (
                         <div className="text-caption px-2 pb-1 tracking-[0.04em] text-muted-foreground uppercase">
                             {SECTION_LABELS[section.key]}
                         </div>
@@ -349,9 +360,9 @@ function NavGroups({ entries, path, compact }: { entries: NavEntry[]; path: stri
                         {section.items.map((entry) => (
                             <li key={entry.action} className={cn(compact && 'w-10')}>
                                 {compact ? (
-                                    <RailItem entry={entry} path={path} />
+                                    <RailItem entry={entry} path={path} search={search} />
                                 ) : (
-                                    <SidebarItem entry={entry} path={path} />
+                                    <SidebarItem entry={entry} path={path} search={search} />
                                 )}
                             </li>
                         ))}
@@ -367,9 +378,9 @@ function useVisibleSubs(entry: NavEntry) {
     return (entry.subs ?? []).filter((s) => can(s.perm));
 }
 
-function SidebarItem({ entry, path }: { entry: NavEntry; path: string }) {
+function SidebarItem({ entry, path, search }: { entry: NavEntry; path: string; search: string }) {
     const subs = useVisibleSubs(entry);
-    const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s));
+    const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s, search));
     const [open, setOpen] = useState(active);
     const rowBase =
         'flex h-[34px] w-full items-center gap-2 rounded-md px-2 text-sm transition-[background-color,color] duration-[var(--dur-fast)]';
@@ -426,7 +437,7 @@ function SidebarItem({ entry, path }: { entry: NavEntry; path: string }) {
             >
                 <ul className="overflow-hidden" inert={!open}>
                     {subs.map((sub) => {
-                        const subActive = isSubActive(path, sub);
+                        const subActive = isSubActive(path, sub, search);
                         return (
                             <li key={sub.href}>
                                 <Link
@@ -451,9 +462,9 @@ function SidebarItem({ entry, path }: { entry: NavEntry; path: string }) {
     );
 }
 
-function RailItem({ entry, path }: { entry: NavEntry; path: string }) {
+function RailItem({ entry, path, search }: { entry: NavEntry; path: string; search: string }) {
     const subs = useVisibleSubs(entry);
-    const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s));
+    const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s, search));
     const cls = cn(
         'inline-flex size-10 items-center justify-center rounded-md transition-[background-color,color] duration-[var(--dur-fast)]',
         active ? 'bg-sidebar-primary text-sidebar-primary-foreground' : '[@media(hover:hover)]:hover:bg-sidebar-accent',
@@ -492,7 +503,7 @@ function RailItem({ entry, path }: { entry: NavEntry; path: string }) {
                         <Link
                             href={sub.href}
                             data-action="SHELL-NAV-SUB"
-                            aria-current={isSubActive(path, sub) ? 'page' : undefined}
+                            aria-current={isSubActive(path, sub, search) ? 'page' : undefined}
                         >
                             {sub.label}
                         </Link>
