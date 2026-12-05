@@ -71,7 +71,7 @@ const NOT_YET_BUILT = [
     'PF-PACK',
     'IMP-RESET',
     'RPT-PRINT',
-    'USR-COPY',
+
     'DEV-SCAN-TEST',
     'DEV-SETTINGS',
     'DEV-SOUND',

@@ -99,6 +99,7 @@ jobs:
       APP_ENV: local
       APP_URL: http://127.0.0.1:8000
       DEMO_PASSWORD: demo-kasir # synthetic users only (DemoSeeder)
+      DEMO_PIN: "246810"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0

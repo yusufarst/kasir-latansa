@@ -21,6 +21,8 @@ export async function login(page: Page, username: string, password = DEMO_PASSWO
 
 /** axe: no serious or critical violation (docs/06 E2E-UI-01). */
 export async function expectAccessible(page: Page): Promise<void> {
+    // Measure settled colours, not a frame in the middle of a hover or active-state transition.
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(blocking.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
@@ -28,21 +30,27 @@ export async function expectAccessible(page: Page): Promise<void> {
 
 /** Every visible control maps to a contract action (no dead controls). */
 export async function expectNoDeadControls(page: Page): Promise<void> {
-    const unmapped = await page.evaluate((ids) => {
-        const known = new Set(ids);
-        const controls = document.querySelectorAll<HTMLElement>(
-            'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=menuitem], [role=option], [role=tab]',
-        );
-        const out: string[] = [];
-        for (const el of controls) {
-            const r = el.getBoundingClientRect();
-            const visible = r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
-            if (!visible || el.closest('[data-sonner-toaster]')) continue;
-            const action = el.closest<HTMLElement>('[data-action]')?.dataset.action;
-            if (!action || !known.has(action)) out.push(`${el.tagName.toLowerCase()} "${(el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 40)}" → ${action ?? 'none'}`);
-        }
-        return out;
-    }, [...ACTION_IDS]);
+    const unmapped = await page.evaluate(
+        (ids) => {
+            const known = new Set(ids);
+            const controls = document.querySelectorAll<HTMLElement>(
+                'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=menuitem], [role=option], [role=tab]',
+            );
+            const out: string[] = [];
+            for (const el of controls) {
+                const r = el.getBoundingClientRect();
+                const visible = r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+                if (!visible || el.closest('[data-sonner-toaster]')) continue;
+                const action = el.closest<HTMLElement>('[data-action]')?.dataset.action;
+                if (!action || !known.has(action))
+                    out.push(
+                        `${el.tagName.toLowerCase()} "${(el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 40)}" → ${action ?? 'none'}`,
+                    );
+            }
+            return out;
+        },
+        [...ACTION_IDS],
+    );
     expect(unmapped).toEqual([]);
 }
 
@@ -53,10 +61,13 @@ export async function expectPhoneLayout(page: Page): Promise<void> {
         if (document.documentElement.scrollWidth > window.innerWidth) {
             out.push(`horizontal scroll ${document.documentElement.scrollWidth} > ${window.innerWidth}`);
         }
-        for (const el of document.querySelectorAll<HTMLElement>('button, [role=button], input:not([type=hidden]):not([type=checkbox]), select, textarea')) {
+        for (const el of document.querySelectorAll<HTMLElement>(
+            'button, [role=button], input:not([type=hidden]):not([type=checkbox]), select, textarea',
+        )) {
             const r = el.getBoundingClientRect();
             if (r.width === 0 || r.height === 0 || el.closest('[data-sonner-toaster]')) continue;
-            if (r.height < 44 && !el.closest('[data-compact-ok]')) out.push(`target ${Math.round(r.height)} px: ${el.outerHTML.slice(0, 80)}`);
+            if (r.height < 44 && !el.closest('[data-compact-ok]'))
+                out.push(`target ${Math.round(r.height)} px: ${el.outerHTML.slice(0, 80)}`);
             if (el.matches('input, select, textarea') && parseFloat(getComputedStyle(el).fontSize) < 16) {
                 out.push(`input font ${getComputedStyle(el).fontSize}: ${el.outerHTML.slice(0, 80)}`);
             }

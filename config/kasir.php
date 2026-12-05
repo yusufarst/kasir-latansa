@@ -16,6 +16,7 @@ return [
     // Preview Codespace and CI only: DemoSeeder's synthetic sign-in password. Unset → generated per
     // run and printed (COMMON-STANDARD §12.6). DemoSeeder refuses production.
     'demo_password' => env('DEMO_PASSWORD'),
+    'demo_pin' => env('DEMO_PIN'),
 
     // Off-server bucket for app:backup-files (D-09).
     'files_bucket' => env('KASIR_FILES_BUCKET'),

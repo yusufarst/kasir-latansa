@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\Brand;
+use App\Support\OutletContext;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -38,6 +39,7 @@ class HandleInertiaRequests extends Middleware
                 'discount' => Permissions::flagOn('KASIR_DISCOUNT'),
                 'costing' => Permissions::flagOn('KASIR_COSTING'),
             ],
+            'outlet' => fn () => ($o = app(OutletContext::class)->current()) ? ['id' => $o->id, 'code' => $o->code, 'name' => $o->name] : null,
             'brand' => Brand::available(),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

@@ -1,0 +1,157 @@
+<?php
+
+use App\Models\Outlet;
+use App\Models\User;
+use App\Support\Permissions;
+use Illuminate\Support\Facades\Route;
+
+/*
+ * FT-ACL-01 (grows each slice): every built contract route answers each role by permissions.json;
+ * start pages, owner-only permissions and feature flags. FT-ACL-02: R2 and R3.
+ */
+
+const OWNER_ONLY = ['users.manage', 'settings.manage', 'audit.view', 'reports.costing'];
+
+beforeEach(function () {
+    $this->outlet = Outlet::factory()->create(['code' => 'LTS1']);
+    $this->users = [
+        'owner' => userWithRole('owner'),
+        'admin' => userWithRole('admin', [$this->outlet]),
+        'cashier' => userWithRole('cashier', [$this->outlet]),
+    ];
+    $this->target = userWithRole('cashier', [$this->outlet], ['username' => 'target']);
+});
+
+/** Values for route parameters; a slice that adds a parameter adds its value here. */
+function aclParams(User $target): array
+{
+    return ['user' => $target->id, 'variant' => 'mark'];
+}
+
+/** @return list<array{name: string, method: string, path: string, perm: string}> */
+function builtPermissionRoutes(): array
+{
+    $contract = json_decode(file_get_contents(base_path('contracts/actions.json')), true);
+    $out = [];
+    foreach ($contract['routes'] as $name => $route) {
+        if (in_array($route['perm'], ['guest', 'auth', 'public'], true) || ! Route::has($name)) {
+            continue;
+        }
+        $out[] = ['name' => $name, 'method' => $route['m'], 'path' => $route['path'], 'perm' => $route['perm']];
+    }
+
+    return $out;
+}
+
+describe('FT-ACL-01', function () {
+    it('answers every built permission route per role exactly as permissions.json grants', function () {
+        $routes = builtPermissionRoutes();
+        expect(count($routes))->toBeGreaterThan(5);
+
+        foreach ($routes as $route) {
+            $params = array_intersect_key(aclParams($this->target), array_flip(Route::getRoutes()->getByName($route['name'])->parameterNames()));
+            $missing = array_diff(Route::getRoutes()->getByName($route['name'])->parameterNames(), array_keys($params));
+            expect($missing)->toBe([], "add a value for {$route['name']} parameters to aclParams()");
+            $url = route($route['name'], $params);
+
+            foreach ($this->users as $role => $user) {
+                $this->flushSession();
+                $allowed = Permissions::allows($user, $route['perm']);
+                $response = $this->actingAs($user)
+                    ->withSession(['auth.password_confirmed_at' => time()])
+                    ->json($route['method'], $url, []);
+                $status = $response->getStatusCode();
+
+                if ($allowed) {
+                    expect($status !== 403 && $status < 500)->toBeTrue("{$role} should reach {$route['name']} ({$route['perm']}), got {$status}");
+                } else {
+                    expect($status)->toBe(403, "{$role} must be refused {$route['name']} ({$route['perm']})");
+                    expect($response->json('error.code'))->toBe('FORBIDDEN');
+                }
+            }
+        }
+    });
+
+    it('opens each role start page after sign-in, or Akun saya until that page is built', function () {
+        foreach ($this->users as $role => $user) {
+            $start = Permissions::startRoute($role);
+            $expected = Route::has($start) ? route($start) : route('profile.edit');
+            $this->actingAs($user)->get('/')->assertRedirect($expected);
+        }
+    });
+
+    it('keeps owner-only permissions with the owner role alone (R2)', function () {
+        foreach (OWNER_ONLY as $permission) {
+            expect(Permissions::forRole('owner'))->toContain($permission);
+            expect(in_array($permission, Permissions::forRole('admin'), true))->toBeFalse("admin holds {$permission}");
+            expect(in_array($permission, Permissions::forRole('cashier'), true))->toBeFalse("cashier holds {$permission}");
+        }
+        expect(Permissions::contract()['roles'])->toHaveKeys(['owner', 'admin', 'cashier'])->toHaveCount(3);
+    });
+
+    it('grants pos.discount and reports.costing to nobody when their flags are off', function () {
+        config(['kasir.flags.KASIR_DISCOUNT' => 'off', 'kasir.flags.KASIR_COSTING' => 'off']);
+        foreach (['owner', 'admin', 'cashier'] as $role) {
+            expect(Permissions::forRole($role))->not->toContain('pos.discount')->not->toContain('reports.costing');
+        }
+
+        config(['kasir.flags.KASIR_DISCOUNT' => 'on', 'kasir.flags.KASIR_COSTING' => 'on']);
+        expect(Permissions::forRole('owner'))->toContain('pos.discount', 'reports.costing');
+    });
+
+    it('shares only the signed-in user permissions with the page', function () {
+        $this->actingAs($this->users['cashier'])->get('/settings/profile')
+            ->assertInertia(fn ($p) => $p->where('auth.permissions', Permissions::forRole('cashier')));
+    });
+
+    it('treats an inactive user as holding no permission', function () {
+        $user = $this->users['admin'];
+        $user->is_active = false;
+        expect(Permissions::forUser($user))->toBe([]);
+    });
+});
+
+describe('FT-ACL-02', function () {
+    it('refuses account management to admin and cashier (R2)', function () {
+        foreach (['admin', 'cashier'] as $role) {
+            $this->actingAs($this->users[$role]);
+            $this->get('/admin/users')->assertForbidden();
+            $this->post('/admin/users', ['name' => 'X', 'username' => 'xyz', 'role' => 'owner', 'client_uuid' => fake()->uuid()])->assertForbidden();
+            $this->post("/admin/users/{$this->target->id}/reset-password")->assertForbidden();
+            $this->post("/admin/users/{$this->target->id}/toggle")->assertForbidden();
+        }
+        expect(User::query()->where('username', 'xyz')->exists())->toBeFalse();
+        expect($this->target->fresh()->is_active)->toBeTrue();
+    });
+
+    it('stops an owner demoting, resetting or deactivating their own account (R3)', function () {
+        $owner = $this->users['owner'];
+        $this->actingAs($owner);
+
+        $this->from("/admin/users/{$owner->id}/edit")->put("/admin/users/{$owner->id}", [
+            'name' => $owner->name, 'role' => 'admin', 'outlet_ids' => [$this->outlet->id], 'version' => $owner->version,
+        ])->assertSessionHasErrors(['role' => 'Anda tidak bisa mengubah peran akun sendiri.']);
+        $this->post("/admin/users/{$owner->id}/reset-password")->assertForbidden();
+        $this->post("/admin/users/{$owner->id}/toggle")->assertForbidden();
+
+        expect($owner->fresh())->role->toBe('owner')->is_active->toBeTrue()->must_change_password->toBeFalse();
+    });
+
+    it('lets an owner rename their own account', function () {
+        $owner = $this->users['owner'];
+        $this->actingAs($owner)->put("/admin/users/{$owner->id}", ['name' => 'Pemilik Baru', 'role' => 'owner', 'version' => $owner->version])
+            ->assertSessionHasNoErrors();
+        expect($owner->fresh()->name)->toBe('Pemilik Baru');
+    });
+
+    it('always keeps one active owner', function () {
+        $second = userWithRole('owner', [], ['username' => 'owner2']);
+        $this->actingAs($this->users['owner'])->post("/admin/users/{$second->id}/toggle")->assertRedirect()->assertSessionHasNoErrors();
+        expect($second->fresh()->is_active)->toBeFalse();
+
+        // The remaining owner can neither deactivate nor demote themselves.
+        $owner = $this->users['owner']->fresh();
+        $this->post("/admin/users/{$owner->id}/toggle")->assertForbidden();
+        expect(User::query()->where('role', 'owner')->where('is_active', true)->count())->toBe(1);
+    });
+});

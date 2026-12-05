@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Concerns\PasswordValidationRules;
 use App\Http\Controllers\Controller;
+use App\Support\Audit;
 use App\Support\Sessions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,6 +30,7 @@ class PasswordController extends Controller
 
         $user = $request->user();
         $user->forceFill(['password' => $data['password'], 'updated_by' => $user->id])->save();
+        Audit::record('auth.password_changed', $user, [], $user->username);
         Sessions::renewAfterCredentialChange($request);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Kata sandi diganti.']);

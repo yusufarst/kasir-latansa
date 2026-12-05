@@ -174,4 +174,5 @@ Updated by the execution agent after each merged slice. Planning state (2026-12-
 
 | Slice | PR | Merged (WIB) | Tests | Notes and cuts |
 |---|---|---|---|---|
-| VS0 | — | — | — | — |
+| VS0 | [#1](https://github.com/yusufarst/kasir-latansa/pull/1) | 2026-12-05 19:10 | CI `gate` green (checks, e2e, secrets): Pint, ESLint/Prettier, tsc, Vitest, Pest, build, Playwright E2E-UI-01 phone+desktop, Gitleaks full history | Foundation. First CI run failed on two workflow faults, fixed in the PR: Pest ran before the Vite build (Inertia pages need the manifest) and the e2e job wrote its server log into the Git-ignored `storage/logs`. No cuts. |
+| VS1 | pending | — | local: Pest 142 (FT-AUTH-01…03, FT-ACL-01/02, FT-ADMIN-01, FT-IDEM-01, FT-EDIT-01, FT-AUDIT-01), Vitest 76, Playwright 20 (E2E-AUTH-01, E2E-ADMIN-01) phone+desktop | Access, rebased onto main after VS0. Tests surfaced and fixed: `FOR UPDATE` with `count()` in the last-owner guard (PostgreSQL rejects it) and a create retry refused as a taken username instead of replaying. No cuts. |

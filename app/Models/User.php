@@ -6,8 +6,10 @@ use App\Enums\Role;
 use App\Support\Permissions;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 
 /**
@@ -64,5 +66,28 @@ class User extends Authenticatable
     public function permissions(): array
     {
         return Permissions::forUser($this);
+    }
+
+    public function outlets(): BelongsToMany
+    {
+        return $this->belongsToMany(Outlet::class, 'user_outlets');
+    }
+
+    /**
+     * Outlets this user may act in (R1): every active outlet for an owner, otherwise the assigned
+     * active ones.
+     *
+     * @return Collection<int, Outlet>
+     */
+    public function accessibleOutlets(): Collection
+    {
+        $query = $this->isOwner() ? Outlet::query() : $this->outlets()->getQuery();
+
+        return $query->where('outlets.is_active', true)->orderBy('outlets.code')->get(['outlets.*']);
+    }
+
+    public function hasPin(): bool
+    {
+        return $this->pin_hash !== null;
     }
 }

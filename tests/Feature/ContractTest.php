@@ -10,8 +10,7 @@ use Illuminate\Support\Str;
  * removed from its list, and the release gate (G-05) requires every list to be empty except P2 cuts.
  */
 
-const NOT_YET_BUILT_ROUTES = [
-    'two-factor.show', 'dashboard', 'outlet.switch', 'catalog.index', 'catalog.lookup', 'pos.index',
+const NOT_YET_BUILT_ROUTES = ['dashboard', 'outlet.switch', 'catalog.index', 'catalog.lookup', 'pos.index',
     'pos.checkout', 'pos.checkout.status', 'approvals.store', 'shifts.index', 'shifts.store', 'shifts.show',
     'shifts.print', 'shifts.cash-movements.store', 'shifts.close.edit', 'shifts.count', 'shifts.resume',
     'shifts.close', 'sales.index', 'sales.show', 'sales.receipt', 'sales.void', 'sales.returns.create',
@@ -23,26 +22,23 @@ const NOT_YET_BUILT_ROUTES = [
     'products.update', 'products.toggle', 'products.photo', 'products.labels', 'products.quick-store',
     'products.import.create', 'products.import.template', 'products.import.preview', 'products.import.store',
     'categories.index', 'categories.store', 'categories.update', 'categories.toggle', 'reports.index',
-    'reports.export', 'admin.index', 'admin.outlet.edit', 'admin.outlet.update', 'admin.payment-methods.index',
+    'reports.export', 'admin.outlet.edit', 'admin.outlet.update', 'admin.payment-methods.index',
     'admin.payment-methods.store', 'admin.payment-methods.update', 'admin.payment-methods.toggle',
-    'admin.units.index', 'admin.units.store', 'admin.units.update', 'admin.users.index', 'admin.users.create',
-    'admin.users.store', 'admin.users.edit', 'admin.users.update', 'admin.users.reset-password',
-    'admin.users.toggle', 'admin.audit.index', 'pin.edit', 'pin.update', 'device.test', 'device.test-receipt',
+    'admin.units.index', 'admin.units.store', 'admin.units.update', 'admin.audit.index', 'device.test', 'device.test-receipt',
 ];
 
 const NOT_YET_BUILT_SCREENS = [
     'SCR-HOME', 'SCR-POS', 'SCR-POS-PAY', 'SCR-POS-DISCOUNT', 'SCR-CASHMOVE', 'SCR-QREG', 'SCR-APPROVAL',
     'SCR-SHIFT-CLOSE', 'SCR-SHIFTS', 'SCR-SHIFT', 'SCR-SALES', 'SCR-SALE', 'SCR-RETURN', 'SCR-STOCK',
     'SCR-STOCK-ITEM', 'SCR-RECEIVE', 'SCR-ISSUE', 'SCR-COUNTS', 'SCR-COUNT', 'SCR-DOCS', 'SCR-DOC', 'SCR-PRODUCTS',
-    'SCR-PRODUCT-FORM', 'SCR-CATEGORIES', 'SCR-IMPORT', 'SCR-REPORTS', 'SCR-ADMIN', 'SCR-ADMIN-OUTLET',
-    'SCR-ADMIN-PAY', 'SCR-ADMIN-UNITS', 'SCR-USERS', 'SCR-USER-FORM', 'SCR-AUDIT', 'SCR-DEVICE', 'SCR-PRINT',
+    'SCR-PRODUCT-FORM', 'SCR-CATEGORIES', 'SCR-IMPORT', 'SCR-REPORTS', 'SCR-ADMIN-OUTLET',
+    'SCR-ADMIN-PAY', 'SCR-ADMIN-UNITS', 'SCR-AUDIT', 'SCR-DEVICE', 'SCR-PRINT',
 ];
 
-const NOT_YET_BUILT_TESTS = [
-    'E2E-ADMIN-01', 'E2E-AUTH-01', 'E2E-CMDK-01', 'E2E-DEVICE-01', 'E2E-INV-01', 'E2E-INV-02', 'E2E-OPS-01',
+const NOT_YET_BUILT_TESTS = ['E2E-CMDK-01', 'E2E-DEVICE-01', 'E2E-INV-01', 'E2E-INV-02', 'E2E-OPS-01',
     'E2E-POS-01', 'E2E-POS-02', 'E2E-POS-03', 'E2E-POS-04', 'E2E-POS-05', 'E2E-POS-06', 'E2E-PROD-01',
-    'E2E-ROLE-01', 'E2E-RPT-01', 'E2E-SALES-01', 'E2E-SHIFT-01', 'FT-ACL-01', 'FT-ACL-02', 'FT-ADMIN-01',
-    'FT-APPR-01', 'FT-AUDIT-01', 'FT-AUTH-01', 'FT-AUTH-02', 'FT-AUTH-03', 'FT-EDIT-01', 'FT-IDEM-01',
+    'E2E-ROLE-01', 'E2E-RPT-01', 'E2E-SALES-01', 'E2E-SHIFT-01',
+    'FT-APPR-01',
     'FT-IMPORT-01', 'FT-INV-01', 'FT-INV-02', 'FT-LIST-01', 'FT-PHOTO-01', 'FT-PROD-01', 'FT-PROD-02', 'FT-RET-01',
     'FT-RET-02', 'FT-RPT-01', 'FT-RPT-02', 'FT-SALE-01', 'FT-SALE-02', 'FT-SALE-03', 'FT-SEARCH-01', 'FT-SHIFT-01',
     'FT-SHIFT-02',

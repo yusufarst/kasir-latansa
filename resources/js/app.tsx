@@ -22,7 +22,7 @@ void createInertiaApp({
         return <TooltipProvider delayDuration={300}>{app}</TooltipProvider>;
     },
     progress: {
-        delay: 300,
+        delay: 250,
         color: 'var(--primary)',
         showSpinner: false,
     },
