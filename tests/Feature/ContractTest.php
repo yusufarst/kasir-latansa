@@ -126,7 +126,7 @@ it('throws only error codes from the contract catalog', function () {
     $codes = array_keys(contract('actions.json')['errors']);
     $used = [];
     foreach (sourceFiles('app', '/\.php$/') as $file) {
-        preg_match_all('/(?:new ApiError\(|envelope\(|\$code = |(?:\d|default) => )\'([A-Z][A-Z_]{2,})\'/', (string) file_get_contents($file), $m);
+        preg_match_all('/(?:new ApiError\(|envelope\(|\$code = |(?:\d{3}|default|\'code\') => )\'([A-Z][A-Z_]{2,})\'/', (string) file_get_contents($file), $m);
         $used = array_merge($used, $m[1]);
     }
 

@@ -52,10 +52,10 @@ final class ShiftCash
         return $totals + ['expected_cash' => $totals['opening_float'] + $totals['cash_sales'] - $totals['cash_refunds'] + $totals['cash_in'] - $totals['cash_out']];
     }
 
-    /** Cash refunded through the shift; returns write it from VS7 on (BR-11). */
+    /** Cash refunded through the shift: returns executed in it with a cash refund (BR-11). */
     public static function cashRefunds(int $shiftId): int
     {
-        return 0;
+        return (int) DB::table('sale_returns')->where('shift_id', $shiftId)->where('refund_kind', 'cash')->sum('refund_amount');
     }
 
     /** R4 and R1: the user may act on this shift. */

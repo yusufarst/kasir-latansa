@@ -89,6 +89,22 @@ final class Approvals
     }
 
     /**
+     * Before a commit: a user without the permission needs a token, else APPROVAL_REQUIRED with the
+     * approvers the dialog offers (SCR-APPROVAL). Returns whether the commit must consume a token.
+     */
+    public static function required(User $user, string $action, ?string $token, Outlet $outlet): bool
+    {
+        if (Permissions::has($user, $action)) {
+            return false;
+        }
+        if ($token === null || $token === '') {
+            throw new ApiError('APPROVAL_REQUIRED', [], ['action' => $action, 'approvers' => self::approversFor($action, $outlet, $user)]);
+        }
+
+        return true;
+    }
+
+    /**
      * Step (d) of the lock order, inside the caller's transaction: consumes a token bound to exactly
      * this action, these binds, this requester and this outlet, or throws APPROVAL_INVALID. Returns
      * the approver's id for the audit entry.
