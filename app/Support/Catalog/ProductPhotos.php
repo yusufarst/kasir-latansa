@@ -3,21 +3,21 @@
 namespace App\Support\Catalog;
 
 use App\Support\ApiError;
-use GdImage;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Intervention\Image\Drivers\Gd\Driver as GdDriver;
+use Intervention\Image\Exceptions\ImageException;
+use Intervention\Image\Format;
+use Intervention\Image\ImageManager;
 
 /**
  * Product photos (COMMON-STANDARD §3.7, docs/02 §4): typed by content, at most 10 MB and 24 megapixels
  * (read from the header before decoding), EXIF orientation applied, re-encoded without metadata into
- * products/{sha256}.webp (≤ 1600 px), -thumb.webp (320 px square) and -card.webp (640 px square).
- *
- * Interim implementation on PHP's gd functions: COMMON-STANDARD §2 names intervention/image on gd,
- * which could not be installed while GitHub downloads were blocked in this session (docs/08 §8).
- * The behaviour and the files are the same; swapping the encoder is local to this class.
+ * products/{sha256}.webp (≤ 1600 px), -thumb.webp (320 px square) and -card.webp (640 px square),
+ * with intervention/image on gd (COMMON-STANDARD §2).
  */
 final class ProductPhotos
 {
@@ -94,81 +94,23 @@ final class ProductPhotos
 
     private static function process(string $path, string $field): string
     {
-        $source = @imagecreatefromstring((string) file_get_contents($path));
-        if (! $source instanceof GdImage) {
+        // Orientation applied on decode, animation reduced to its first frame, metadata stripped on
+        // encode, transparency drawn on white as the browser shrink does.
+        $manager = ImageManager::usingDriver(GdDriver::class, autoOrientation: true, decodeAnimation: false, strip: true, backgroundColor: 'ffffff');
+        try {
+            $source = $manager->decodePath($path)->fillTransparentAreas();
+        } catch (ImageException) {
             throw ValidationException::withMessages([$field => 'Format foto harus JPG, PNG, atau WebP.']);
         }
-        $source = self::flatten(self::orient($source, $path));
 
-        $main = self::encode(self::fit($source, self::MAIN_EDGE));
+        $main = (clone $source)->scaleDown(self::MAIN_EDGE, self::MAIN_EDGE)->encodeUsingFormat(Format::WEBP, quality: self::QUALITY)->toString();
         $sha256 = hash('sha256', $main);
         $disk = Storage::disk('local');
         $disk->put(self::path($sha256), $main);
         foreach (self::VARIANTS as $variant => $size) {
-            $disk->put(self::path($sha256, $variant), self::encode(self::cover($source, $size)));
+            $disk->put(self::path($sha256, $variant), (clone $source)->cover($size, $size)->encodeUsingFormat(Format::WEBP, quality: self::QUALITY)->toString());
         }
 
         return $sha256;
-    }
-
-    /** Applies the EXIF orientation of a JPEG (other formats are stored as drawn). */
-    private static function orient(GdImage $image, string $path): GdImage
-    {
-        $exif = @exif_read_data($path);
-        $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
-        if (in_array($orientation, [2, 4, 5, 7], true)) {
-            imageflip($image, IMG_FLIP_HORIZONTAL);
-        }
-
-        return match ($orientation) {
-            3, 4 => imagerotate($image, 180, 0),
-            5, 6 => imagerotate($image, -90, 0),
-            7, 8 => imagerotate($image, 90, 0),
-            default => $image,
-        };
-    }
-
-    /** Draws the photo on white, as the browser shrink does, so transparency never shows as black. */
-    private static function flatten(GdImage $image): GdImage
-    {
-        $canvas = imagecreatetruecolor(imagesx($image), imagesy($image));
-        imagefill($canvas, 0, 0, (int) imagecolorallocate($canvas, 255, 255, 255));
-        imagecopy($canvas, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
-
-        return $canvas;
-    }
-
-    private static function fit(GdImage $image, int $edge): GdImage
-    {
-        [$w, $h] = [imagesx($image), imagesy($image)];
-        $scale = min(1, $edge / max($w, $h));
-        if ($scale === 1) {
-            return $image;
-        }
-        $nw = max(1, (int) round($w * $scale));
-        $nh = max(1, (int) round($h * $scale));
-        $out = imagecreatetruecolor($nw, $nh);
-        imagecopyresampled($out, $image, 0, 0, 0, 0, $nw, $nh, $w, $h);
-
-        return $out;
-    }
-
-    /** A centred square crop scaled to the size. */
-    private static function cover(GdImage $image, int $size): GdImage
-    {
-        [$w, $h] = [imagesx($image), imagesy($image)];
-        $side = min($w, $h);
-        $out = imagecreatetruecolor($size, $size);
-        imagecopyresampled($out, $image, 0, 0, intdiv($w - $side, 2), intdiv($h - $side, 2), $size, $size, $side, $side);
-
-        return $out;
-    }
-
-    private static function encode(GdImage $image): string
-    {
-        ob_start();
-        imagewebp($image, null, self::QUALITY);
-
-        return (string) ob_get_clean();
     }
 }

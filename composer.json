@@ -8,6 +8,7 @@
         "php": "^8.4",
         "brick/math": "^1.0",
         "inertiajs/inertia-laravel": "^3.0",
+        "intervention/image": "^4.4",
         "laravel/fortify": "^1.44",
         "laravel/framework": "^13.45",
         "laravel/tinker": "^3.0",
