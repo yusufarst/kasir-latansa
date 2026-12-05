@@ -129,6 +129,11 @@ jobs:
           curl -sf http://127.0.0.1:8000/up > /dev/null
       - name: Playwright (phone and desktop, axe)
         run: npx playwright test --trace off
+      - name: Failure context (page snapshots and server log)
+        if: failure()
+        run: |
+          find test-results -name error-context.md -print -exec cat {} \; || true
+          tail -n 80 storage/logs/serve.log storage/logs/laravel.log 2>/dev/null || true
       - name: Screenshot pack
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
