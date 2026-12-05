@@ -126,13 +126,19 @@ export async function clearToasts(page: Page): Promise<void> {
  * Scanner emulation (docs/06 §2, IS-20): real key events with scanner timing. A HID scanner sends its keys
  * without waiting for the page, so the whole burst is queued at once through the DevTools protocol; Playwright's
  * own typing waits for each key to be handled, and on a busy page that stretches the gaps past the burst gap.
- * The suffix is Enter, the only supported one; `suffix: null` leaves the 100 ms silence to end the scan.
+ * The suffix is Enter (the supported one) or Tab (to check the diagnostics name it); `suffix: null` leaves the
+ * 100 ms silence to end the scan. `gapMs` emulates a slow scanner with Playwright's typing at that delay.
  */
 export async function hidScan(
     page: Page,
     code: string,
-    { suffix = 'Enter' }: { suffix?: 'Enter' | null } = {},
+    { suffix = 'Enter', gapMs }: { suffix?: 'Enter' | 'Tab' | null; gapMs?: number } = {},
 ): Promise<void> {
+    if (gapMs !== undefined) {
+        await page.keyboard.type(code, { delay: gapMs });
+        if (suffix) await page.keyboard.press(suffix);
+        return;
+    }
     const cdp = await page.context().newCDPSession(page);
     try {
         const sends: Promise<unknown>[] = [];
@@ -146,6 +152,10 @@ export async function hidScan(
                 cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' }),
             );
             sends.push(cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter }));
+        } else if (suffix === 'Tab') {
+            const tab = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 };
+            sends.push(cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...tab }));
+            sends.push(cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...tab }));
         }
         await Promise.all(sends);
     } finally {

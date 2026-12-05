@@ -7,6 +7,10 @@
  */
 
 use App\Http\Controllers\Admin\AdminController;
+use App\Http\Controllers\Admin\AuditController;
+use App\Http\Controllers\Admin\OutletController;
+use App\Http\Controllers\Admin\PaymentMethodController;
+use App\Http\Controllers\Admin\UnitController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Approvals\ApprovalController;
 use App\Http\Controllers\Auth\RequiredPasswordController;
@@ -24,6 +28,7 @@ use App\Http\Controllers\Sales\SaleController;
 use App\Http\Controllers\Sales\SaleReturnController;
 use App\Http\Controllers\Sales\SaleVoidController;
 use App\Http\Controllers\SearchController;
+use App\Http\Controllers\Settings\DeviceController;
 use App\Http\Controllers\Shifts\CashMovementController;
 use App\Http\Controllers\Shifts\ShiftCloseController;
 use App\Http\Controllers\Shifts\ShiftController;
@@ -132,6 +137,22 @@ Route::middleware('auth')->group(function () {
         Route::get('/dashboard', DashboardController::class)->name('dashboard');
         Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
     });
+
+    // Administration and device (VS10): outlet and receipt, payment methods, units, the audit log (R2) and this device.
+    Route::middleware('perm:settings.manage')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/outlet', [OutletController::class, 'edit'])->name('outlet.edit');
+        Route::put('/outlet', [OutletController::class, 'update'])->name('outlet.update');
+        Route::get('/payment-methods', [PaymentMethodController::class, 'index'])->name('payment-methods.index');
+        Route::post('/payment-methods', [PaymentMethodController::class, 'store'])->name('payment-methods.store');
+        Route::put('/payment-methods/{method}', [PaymentMethodController::class, 'update'])->whereNumber('method')->name('payment-methods.update');
+        Route::post('/payment-methods/{method}/toggle', [PaymentMethodController::class, 'toggle'])->whereNumber('method')->name('payment-methods.toggle');
+        Route::get('/units', [UnitController::class, 'index'])->name('units.index');
+        Route::post('/units', [UnitController::class, 'store'])->name('units.store');
+        Route::put('/units/{unit}', [UnitController::class, 'update'])->whereNumber('unit')->name('units.update');
+    });
+    Route::get('/admin/audit', AuditController::class)->middleware('perm:audit.view')->name('admin.audit.index');
+    Route::get('/settings/device', [DeviceController::class, 'edit'])->name('device.test');
+    Route::get('/settings/device/test-receipt', [DeviceController::class, 'testReceipt'])->name('device.test-receipt');
 
     // R2: users are managed by the Owner alone (users.manage is owner-only in permissions.json).
     Route::middleware('perm:users.manage')->prefix('admin/users')->name('admin.users.')->group(function () {

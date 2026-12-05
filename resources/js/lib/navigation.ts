@@ -7,17 +7,24 @@ import {
     type LucideIcon,
     Package,
     PackagePlus,
+    Printer,
     ReceiptText,
     ScanBarcode,
+    ScanLine,
     Settings,
     UserPlus,
     Warehouse,
 } from 'lucide-react';
 
 import { index as adminIndex } from '@/routes/admin';
+import { index as auditIndex } from '@/routes/admin/audit';
+import { edit as outletEdit } from '@/routes/admin/outlet';
+import { index as paymentMethodsIndex } from '@/routes/admin/payment-methods';
+import { index as unitsIndex } from '@/routes/admin/units';
 import { create as usersCreate, index as usersIndex } from '@/routes/admin/users';
 import { dashboard } from '@/routes';
 import { index as categoriesIndex } from '@/routes/categories';
+import { test as deviceTest } from '@/routes/device';
 import { edit as pinEdit } from '@/routes/pin';
 import { index as posIndex } from '@/routes/pos';
 import { create as productsCreate, index as productsIndex } from '@/routes/products';
@@ -186,7 +193,18 @@ export function navigation(): NavEntry[] {
             perm: 'settings.manage|users.manage|audit.view',
             match: '/admin',
             section: 'kelola',
-            subs: [{ label: 'Pengguna', href: usersIndex.url(), perm: 'users.manage', match: '/admin/users' }],
+            subs: [
+                { label: 'Outlet & struk', href: outletEdit.url(), perm: 'settings.manage', match: '/admin/outlet' },
+                {
+                    label: 'Metode pembayaran',
+                    href: paymentMethodsIndex.url(),
+                    perm: 'settings.manage',
+                    match: '/admin/payment-methods',
+                },
+                { label: 'Satuan', href: unitsIndex.url(), perm: 'settings.manage', match: '/admin/units' },
+                { label: 'Pengguna', href: usersIndex.url(), perm: 'users.manage', match: '/admin/users' },
+                { label: 'Log aktivitas', href: auditIndex.url(), perm: 'audit.view', match: '/admin/audit' },
+            ],
         },
     ];
 }
@@ -198,6 +216,7 @@ export function accountLinks(): AccountLink[] {
     return [
         { action: 'SHELL-PROFILE', label: 'Akun saya', href: profileEdit.url(), perm: 'auth', icon: CircleUserRound },
         { action: 'SHELL-PIN', label: 'PIN persetujuan', href: pinEdit.url(), perm: 'approvals.give', icon: KeyRound },
+        { action: 'SHELL-DEVICE', label: 'Perangkat ini', href: deviceTest.url(), perm: 'auth', icon: ScanLine },
     ];
 }
 
@@ -210,6 +229,7 @@ export function quickActions(): QuickAction[] {
         { label: 'Terima barang baru', href: receiveCreate.url(), perm: 'stock.receive', icon: Warehouse },
         { label: 'Mulai hitung stok', href: countsIndex.url(), perm: 'stock.count', icon: ClipboardCheck },
         { label: 'Tambah pengguna', href: usersCreate.url(), perm: 'users.manage', icon: UserPlus },
+        { label: 'Cetak ulang struk', href: salesIndex.url(), perm: 'sales.reprint', icon: Printer },
     ];
 }
 

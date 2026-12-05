@@ -2,22 +2,22 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-06 00:16 WIB
+**Terakhir diperbarui:** 2026-12-06 01:00 WIB
 
 ## 1. Ringkasan
 
 | Butir | Status |
 |---|---|
 | Status eksekusi | **SEDANG DIKERJAKAN** |
-| Slice | 14 total (VS0–VS13) |
-| Merged ke `main` dan CI hijau | 9: VS0–VS8 |
-| Selesai di lokal, belum merged | VS9 (dalam PR ini), VS10, VS11 |
-| Belum dikerjakan | VS12 (P2 menurut nilai), VS13 (hardening dan go-live) |
-| Progres aktual | **64%** (9/14 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
-| Tugas sekarang | VS9: Beranda dan Laporan, ditambah perbaikan scanner KSR-01 |
-| Tugas berikutnya | VS10 (pengaturan, perangkat), lalu VS11 (pipeline rilis) |
+| Slice | 15 total (VS0–VS14). VS12 baru: perlindungan data production, backup dan pemulihan, wajib sebelum rilis pertama |
+| Merged ke `main` dan CI hijau | 10: VS0–VS9 |
+| Dikerjakan, belum merged | VS10 (dalam PR ini), VS11 (lokal), VS12 (lokal, sebagian) |
+| Belum dikerjakan | VS13 (P2 menurut nilai), VS14 (hardening, review visual akhir, setup server, go-live) |
+| Progres aktual | **67%** (10/15 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
+| Tugas sekarang | VS10: pengaturan dan perangkat; paralel VS12: perlindungan data, backup, pemulihan |
+| Tugas berikutnya | VS11 (pipeline rilis, tanpa migrasi saat container start), lalu VS12 |
 | Biaya tambahan | Rp0 |
-| Kesiapan production | Belum. Menunggu VS11, otorisasi rilis pemilik (D-08), dan VS13 |
+| Kesiapan production | Belum. Syarat: uji penerimaan VS12, review visual akhir (VS14), otorisasi rilis pemilik (D-08) |
 
 Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di branch GitHub; *merged* = masuk `main` lewat PR dengan gate `gate` hijau; *production* = terverifikasi di server.
 
@@ -29,93 +29,101 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | VS6 | Merged, CI hijau | [#7](https://github.com/yusufarst/kasir-latansa/pull/7) | Kas shift, hitung buta, tutup shift |
 | VS7 | Merged, CI hijau | [#8](https://github.com/yusufarst/kasir-latansa/pull/8) | Batal transaksi, retur, daftar penjualan, dialog persetujuan |
 | VS8 | Merged, CI hijau | [#9](https://github.com/yusufarst/kasir-latansa/pull/9) | Keluarkan barang, hitung stok |
-| VS9 | Pushed, PR dibuka | [#10](https://github.com/yusufarst/kasir-latansa/pull/10) | Beranda Owner dan Admin, Laporan; perbaikan KSR-01 dan KSR-03 |
-| VS10 | Lokal | – | Outlet dan struk, metode bayar, satuan, log aktivitas, perangkat ini |
-| VS11 | Lokal | – | Image rilis, smoke image, workflow rilis dan smoke, `kasir:numbering-floor`, backup file |
-| VS12 | Belum | – | P2 menurut nilai (dipotong dari belakang bila waktu habis) |
-| VS13 | Belum | – | Regresi penuh, gate G-01…G-12, go-live |
-
-**Bukti uji lokal terakhir** (ujung tumpukan VS7…VS11, sebelum VS8 di-merge): Pest 334 lulus, Vitest lulus, lint, tipe, dan build bersih, Playwright 100/100 (phone + desktop) di Chromium 1255, versi yang sama dengan CI. Untuk VS8 setelah perbaikan KSR-01: Playwright 70/70. Branch VS9 (dengan perbaikan KSR-01 dan KSR-03): Pest 288, Vitest 171, Playwright 84/84.
+| VS9 | Merged, CI hijau | [#10](https://github.com/yusufarst/kasir-latansa/pull/10) | Beranda Owner dan Admin, Laporan; perbaikan KSR-01, KSR-03, KSR-04 |
+| VS10 | PR ini | – | Outlet dan struk, metode bayar, satuan, log aktivitas, perangkat ini, pencarian Penjualan dan Dokumen stok |
+| VS11 | Lokal | – | Image rilis (start-up tanpa migrasi), smoke image, workflow rilis dan smoke, `kasir:numbering-floor` |
+| VS12 | Lokal, sebagian | – | Lihat §4 |
+| VS13 | Belum | – | P2 menurut nilai (dipotong dari belakang bila waktu habis) |
+| VS14 | Belum | – | Regresi penuh, review visual akhir, gate G-01…G-12, setup server, rilis pertama atas otorisasi, go-live |
 
 ## 3. Isu
 
 | ID | Tingkat | Status | Fungsi | Ringkasan |
 |---|---|---|---|---|
-| KSR-01 | Tinggi | VERIFYING | Scan HID (Kasir, Stok, Penjualan) | Karakter pertama scan kadang hilang |
 | KSR-02 | Sedang | OPEN (dipantau) | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri di CI |
-| KSR-03 | Tinggi | VERIFYING | Beranda dan Laporan | Kas seharusnya shift sendiri terlihat sebelum hitung buta (BR-09) |
-| KSR-04 | Sedang | VERIFYING | E2E-OPS-01, E2E-RPT-01 | CI PR #10 merah: uji Beranda membaca halaman sebelum kembali dari `goBack` |
-
-### KSR-01 — Karakter awal scan hilang
-
-- **Gejala dan bukti:**
-  - E2E-INV-01 sesekali mencari `q=991234500031`, padahal yang di-scan `8991234500031`.
-  - Sekali muncul flake E2E-POS-02 di phone.
-  - Reproduksi dengan probe Playwright di halaman Stok, CPU diperlambat 4×: 7 dari 15 scan kehilangan 1 sampai 6 karakter awal.
-- **Akar masalah (terkonfirmasi dengan pengukuran):**
-  1. **Aplikasi.** Listener scanner mengukur jeda antar-tombol dengan waktu saat handler berjalan (`performance.now()`). Saat main thread sibuk, tombol yang mengantre diproses berdempet, jeda tampak lebih dari 35 ms, dan run dimulai ulang di tengah burst.
-  2. **Alat uji.** `page.keyboard.type` di Playwright baru mengirim tombol berikutnya setelah halaman selesai memproses tombol sebelumnya. Saat halaman sibuk, jeda nyata antar-tombol jadi 35–43 ms (terukur lewat `event.timeStamp`), sedangkan scanner sungguhan tidak menunggu.
-- **Yang sudah dicoba:**
-  - `useLayoutEffect` untuk memasang listener: tidak cukup, 9/15 masih hilang.
-  - `event.timeStamp`: kehilangan multi-karakter hilang, tetapi karakter pertama masih hilang (10/15). Sisa ini berasal dari alat uji.
-- **Solusi (di PR VS9):**
-  - Aplikasi memakai `event.timeStamp` dan memasang listener di layout effect.
-  - Helper E2E `hidScan` mengirim seluruh burst lewat DevTools protocol tanpa menunggu tiap tombol, seperti scanner HID.
-- **Verifikasi:**
-  - Probe dengan helper baru di CPU 4× dan 8×: 0/15 hilang, baik di kode lama maupun baru.
-  - E2E VS8 lengkap: 70/70.
-  - **Belum SOLVED** sampai CI PR VS9 hijau dan di-merge.
-- **Pemilik / review kedua:** perlu review kedua (lihat §6). Tidak ada tindakan pemilik.
-- **Catatan untuk Latansa Jogja:** detektor scan yang sama berlaku di sana (COMMON-STANDARD §8). Temuan ini dibagikan ke sesi Latansa Jogja.
 
 ### KSR-02 — Menu chip shift tertutup sendiri (phone, CI)
 
-- **Gejala dan bukti:** dua run CI PR #7 gagal di E2E-SHIFT-01 phone. Menu chip sempat terbuka, lalu elemennya terlepas dari DOM. Snapshot akhir: tombol chip fokus, menu tidak terbuka.
-- **Akar masalah:** **belum diketahui.** Dugaan: interaksi waktu antara penutupan menu sebelumnya, atau pemulihan fokus Radix, dengan navigasi Inertia. Masalah ini tidak tereproduksi di lokal: Chromium 1243 dan 1255, CPU diperlambat sampai 30×, uji penuh.
-- **Yang sudah dicoba:**
-  - Menunggu heading halaman tujuan sebelum klik chip: tidak cukup.
-  - Langkah diagnostik di CI.
-- **Mitigasi saat ini:** uji membuka ulang menu bila tertutup, dan setiap pembukaan ulang dicatat (annotation dan log `chip menu closed by itself`). Run yang di-merge tidak perlu membuka ulang sama sekali.
-- **Langkah berikutnya:** pantau log CI. Bila muncul lagi, rekam urutan event fokus di CI untuk mencari akar masalah. Dampak ke pengguna belum terbukti.
-- **Pemilik / review kedua:** perlu review kedua. Mitigasi di uji tidak boleh dianggap solusi.
+- **Gejala dan bukti:** dua run CI PR #7 gagal di E2E-SHIFT-01 phone. Menu chip sempat terbuka, lalu elemennya terlepas dari DOM.
+- **Akar masalah:** **belum diketahui.** Dugaan: waktu penutupan menu sebelumnya atau pemulihan fokus Radix bersinggungan dengan navigasi Inertia. Tidak tereproduksi di lokal (Chromium 1243 dan 1255, CPU diperlambat sampai 30×).
+- **Mitigasi:** uji membuka ulang menu dan mencatat setiap pembukaan ulang. Run CI PR #8, #9 dan #10 hijau.
+- **Langkah berikutnya:** pantau log CI; bila muncul lagi, rekam urutan event fokus di CI. Dicek ulang di review visual akhir (VS14) pada ukuran phone.
+- **Pemilik / review kedua:** perlu review kedua. Mitigasi di uji bukan solusi.
 
-### KSR-03 — Hitung kas buta bocor di Beranda dan Laporan
+## 4. Perlindungan data production, backup dan pemulihan (VS12)
 
-- **Gejala:** Beranda (shift berjalan) dan tab Kasir & shift menampilkan "kas seharusnya" untuk shift OPEN milik orang yang melihatnya, padahal hitung kas bersifat buta (BR-09).
-- **Akar masalah (terkonfirmasi):** `Dashboard::openShifts` dan `ReportController::shifts` selalu mengirim `expectedCash`.
-- **Solusi:** nilai itu `null` untuk shift OPEN milik pemirsa sendiri. Uji Pest baru: Owner tetap melihat angka shift orang lain, Admin tidak melihat angka shift miliknya sendiri.
-- **Verifikasi:** Pest lokal lulus. Menunggu CI PR VS9.
+Rancangan: `docs/09-DATA-PROTECTION.md` (di branch VS12). Aturan permanen: AGENTS.md dan COMMON-STANDARD 1.5.0 §12.10.
 
-### KSR-04 — Uji Beranda membaca halaman terlalu cepat (CI PR #10)
+| Butir | Status |
+|---|---|
+| Akses agent ke database production | Tidak ada. Tidak ada kredensial production di sesi, repo, CI atau prompt |
+| Identitas database terpisah (owner, migrator, app, ops, recovery) | Sedang dikerjakan (lokal) |
+| Penjagaan perintah destruktif berbasis identitas database, bukan hanya `APP_ENV` | Sedang dikerjakan (lokal) |
+| Migrasi saat container start | Dimatikan di VS11; migrasi hanya lewat `kasir:migrate` dengan otorisasi pemilik dan backup terverifikasi |
+| Format paket backup terenkripsi | Selesai di lokal, 25 uji lulus (paket dirusak, terpotong, kode salah, aplikasi lain, path traversal) |
+| Register penerbitan nomor | Selesai di lokal, 3 uji lulus |
+| Mesin backup, jadwal 02:00 WIB, retensi 7/4/12, lock bersama | Sedang dikerjakan (lokal) |
+| Menu Backup & Pemulihan (Owner saja), simpan ke drive eksternal | Kontrak selesai; layar belum |
+| Pemulihan dan uji pemulihan dari aplikasi | Belum |
+| Keterbatasan backup eksternal | Browser tidak bisa memastikan lokasi simpan adalah drive USB; aplikasi memeriksa SHA-256 berkas yang tertulis dan pemilik mengonfirmasi lokasinya |
+| Uji pemulihan terakhir | Belum ada |
+| Hostinger / Coolify | Pemeriksaan hanya-baca: ruang VPS longgar (CPU ±5%, RAM ±1,9/16 GB, disk ±10/200 GB), backup VPS mingguan dari penyedia, tanpa snapshot. Versi Coolify belum terbaca |
+| CI/CD | PR rilis memaku digest, deploy lewat webhook GitHub App Coolify; tidak ada token deploy di GitHub atau sesi agent; perubahan dokumen tidak memicu deploy |
+| Kesehatan deploy | Belum ada deploy |
 
-- **Gejala dan bukti:** run pertama CI PR #10 merah. E2E-OPS-01 desktop mengharapkan "Tidak ada shift berjalan.", padahal Beranda menampilkan satu shift berjalan (Shift 5, kasir demo).
-- **Akar masalah (terkonfirmasi dari alur uji):** setelah `page.goBack()`, uji langsung memanggil `locator.count()`, yang tidak menunggu. Halaman yang ditinggalkan belum diganti Beranda, hitungannya 0, dan uji mengambil cabang yang salah. Aplikasi menampilkan data yang benar.
-- **Temuan terkait:** E2E-RPT-01 mengandalkan "kemarin pasti kosong". Bila satu run melewati tengah malam WIB, penjualan dari awal run menjadi milik "kemarin". Ini terjadi di lokal pukul 00:00.
-- **Solusi:**
-  - Uji menunggu Beranda tampil sebelum menghitung baris, di empat tempat.
-  - Keadaan kosong diuji pada periode sebelum data demo ada (Januari 2025).
-- **Verifikasi:** Playwright lokal 84/84. Menunggu CI PR #10.
-- **Pemilik / review kedua:** tidak perlu.
+## 5. Kepatuhan desain
 
-## 4. Tindakan pemilik
+Arti kolom: **Dok** = tertulis di repo; **Impl** = dibangun; **Runtime** = diuji otomatis (Pest, Vitest, Playwright); **Visual** = dilihat di aplikasi berjalan lewat screenshot; **Pemilik** = perlu review pemilik.
 
-1. **Tidak ada untuk saat ini.**
-2. Setelah VS11 di-merge dan image pertama terkirim: set package GHCR `kasir-latansa` menjadi **Public** (docs/07 G3).
-3. D-09 (tujuan backup off-server) masih "none". Sebelum go-live, `app:backup-files` hanya memberi peringatan, dan backup harian lokal ditambah unduhan mingguan pemilik menjadi satu-satunya cadangan.
-4. Rilis production hanya dengan otorisasi pemilik (D-08). PR rilis dari `release/next` tidak akan di-merge oleh agent.
+| Persyaratan | Dok | Impl | Runtime | Visual | Pemilik |
+|---|---|---|---|---|---|
+| Mobile first 360×800, lalu tablet dan desktop | Ya (COMMON §5) | Ya | Ya (Playwright phone + desktop) | Sebagian, per slice | Ya, di review akhir |
+| Identitas Warm Bronze, Inter, ikon Lucide, shadcn/ui | Ya (COMMON §6) | Ya | Ya (UT-TOKENS-01) | Sebagian | Ya |
+| Sidebar, rail ikon, navigasi bawah phone, Pencarian Cepat | Ya (04 §5) | Ya | Ya (E2E-UI-01; E2E-CMDK-01 di PR ini) | Sebagian | Ya |
+| Kolom No., thumbnail produk | Ya (COMMON §5.4) | Ya | Ya (FT-LIST-01) | Sebagian | – |
+| Beranda Owner dan Admin | Ya (W-12, W-12A) | Ya (VS9) | Ya (E2E-RPT-01, E2E-OPS-01) | Sebagian | Ya |
+| Dialog, drawer, action bar sticky, toast tidak menutup aksi utama | Ya (COMMON §5.4) | Ya | Ya | Sebagian | – |
+| Status loading, kosong, error, sukses | Ya | Ya | Ya | Sebagian | – |
+| Motion dan `prefers-reduced-motion` | Ya (COMMON §7) | Ya (`app.css`) | Sebagian | Belum (review akhir) | Ya |
+| Scanner tidak terganggu animasi dan overlay | Ya (COMMON §8) | Ya | Ya (KSR-01 selesai) | – | Perangkat nyata (HW-01) |
+| Review visual akhir per peran di phone, tablet, desktop | Ya (directive pemilik) | – | – | Belum, dijadwalkan sebelum CODING SELESAI (VS14) | Ya |
 
-## 5. Rilis
+**Alat dan referensi:**
+- **Tersedia di sesi cloud ini:** Playwright dan Chromium (CI dan lokal lewat Docker), skill `ui-design-review` (review, polish, compare; data UXKIN tidak terjangkau dari jaringan sesi), `frontend-design`, aturan desain di repo (COMMON-STANDARD §5–§8, docs/04).
+- **Tidak terpasang di sesi ini:** UI UX Pro Max, UX/UI Principles, Design Taste Frontend, Review UX/UI, UX Copy, Modern Web Guidance, Ponytail, Addy Osmani Agent Skills, DesainPakeAI, Vercel Agent Browser. Prinsipnya diterapkan lewat spesifikasi repo; tidak ada klaim bahwa skill itu aktif. COMMON-STANDARD §13.1 menyetujui (B) shadcn skill, Ponytail, dua skill Addy Osmani dan Vercel Agent Browser untuk sesi build; pemasangannya dievaluasi sebelum review visual akhir, hanya bila menambah nilai di atas Playwright yang sudah ada.
+- **Referensi privat yang tidak ada di sesi ini:** pratinjau interaktif `KASIR-LATANSA-INTERACTIVE-PREVIEW.html` dan logo (D-10). Wireframe dan aturan di docs/04 cukup untuk implementasi. Aset privat tidak pernah dimasukkan ke repo publik.
+- **Cacat desain yang ditemukan dan diperbaiki:** dicatat per slice di PR; review terpadu di VS14.
 
-Belum ada. Pipeline rilis (VS11) sudah diuji di lokal: build image, smoke dengan PostgreSQL 18, dan E2E-POS-01 terhadap image. Digest image, rollback, dan bukti backup akan dicantumkan di sini saat PR rilis pertama dibuat.
+## 6. Alat pendukung agent
 
-## 6. Pertanyaan untuk review kedua
+| Butir | Hasil verifikasi |
+|---|---|
+| Router Picks Adaptive | Plugin 6.0.0 terpasang (12 profil worker). Lead `claude-opus-5-5` effort `high`. Worker yang tercatat di transkrip runtime: `sonnet-55-high` → `claude-sonnet-5-5` effort `high`; `sonnet-55-xhigh` → `claude-sonnet-5-5` effort `xhigh`; agent bawaan pengambil web → `claude-haiku-5-5`. Haiku tidak memegang logika kritis |
+| codebase-memory-mcp | v0.12.1, biner Linux portabel, SHA-256 cocok dengan `checksums.txt` rilis (atestasi tidak bisa diverifikasi dari sesi ini). Hanya di container cloud; watcher, auto-index dan UI dimatikan; index di luar repo (`~/.cache`), pengecualian di `.cbmignore`. Uji: graph ±4.200 node; pemanggil `Numbering::next` dari graph cocok dengan grep. Server MCP aktif mulai sesi berikutnya; persistensi lewat setup script environment ditunda ke checkpoint |
+| Kuota | Limit 7 hari akun dalam level peringatan. Overage tidak aktif (Rp0) |
 
-1. **KSR-01:** apakah pendekatan `event.timeStamp` cukup aman untuk scanner HID di Chrome Android? Apakah ada risiko `timeStamp` tidak monoton? Dan apakah uji E2E sebaiknya tetap punya satu kasus scan lewat `keyboard.type` biasa?
-2. **KSR-02:** dengan Radix DropdownMenu (modal) dan layout Inertia yang persisten, apa penyebab yang masuk akal untuk menu yang tertutup segera setelah dibuka, khusus di runner CI?
-3. **KSR-03:** apakah menyembunyikan kas seharusnya hanya untuk shift OPEN milik pemirsa sendiri sudah sesuai BR-09, atau shift kasir lain juga perlu disembunyikan bagi peran tertentu?
+## 7. Tindakan pemilik
 
-## 7. Riwayat isu yang selesai
+1. **Tidak ada yang mendesak.**
+2. Saran keamanan: batasi Hostinger Connector di sesi coding (connector membuka operasi destruktif VPS); sesi ini hanya memakai operasi baca.
+3. Setelah VS11 di-merge dan image pertama terkirim: set package GHCR `kasir-latansa` menjadi **Public** (docs/07 G3).
+4. Di VS14: atur kunci backup (kode pemulihan ditulis di kertas), konfirmasi salinan eksternal pertama, dan otorisasi rilis (D-08). PR rilis tidak di-merge oleh agent.
+
+## 8. Rilis
+
+Belum ada. Rilis pertama menunggu VS12 dan VS14. Digest image, rollback dan bukti backup dicantumkan di sini saat PR rilis pertama dibuat.
+
+## 9. Pertanyaan untuk review kedua
+
+1. **KSR-02:** dengan Radix DropdownMenu (modal) dan layout Inertia yang persisten, apa penyebab yang masuk akal untuk menu yang tertutup segera setelah dibuka, khusus di runner CI?
+2. **Backup:** apakah enkripsi libsodium (Argon2id dari kode 120-bit → X25519, `crypto_box_seal` untuk kunci berkas, secretstream XChaCha20-Poly1305 per 1 MiB dengan hash header sebagai additional data) cukup, dibanding memakai `age`?
+3. **Pemulihan:** apakah cutover dengan `ALTER DATABASE … RENAME` (database lama disimpan) aman bagi koneksi PHP-FPM yang masih terbuka?
+
+## 10. Riwayat isu yang selesai
 
 | ID | Selesai | Ringkasan | Bukti |
 |---|---|---|---|
+| KSR-04 | VS9 ([#10](https://github.com/yusufarst/kasir-latansa/pull/10)) | Uji Beranda membaca halaman sebelum `goBack` selesai; uji "kemarin kosong" gagal lewat tengah malam | CI PR #10 hijau (e2e phone + desktop) |
+| KSR-03 | VS9 ([#10](https://github.com/yusufarst/kasir-latansa/pull/10)) | Kas seharusnya shift OPEN milik pemirsa sendiri terlihat di Beranda dan Laporan (BR-09) | Uji Pest baru, CI PR #10 hijau |
+| KSR-01 | VS9 ([#10](https://github.com/yusufarst/kasir-latansa/pull/10)) | Karakter awal scan hilang: jeda diukur dengan waktu handler (aplikasi) dan `keyboard.type` menunggu halaman (alat uji). Diperbaiki dengan `event.timeStamp`, listener di layout effect, dan burst lewat DevTools protocol | Probe 7/15 → 0/15 di CPU 4× dan 8×; CI PR #10 hijau |
 | KSR-00 | VS8 ([#9](https://github.com/yusufarst/kasir-latansa/pull/9)) | Uji balapan `IssueCountRaceTest` bergantung pada urutan hasil `countBy` | CI PR #9 hijau |
