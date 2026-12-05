@@ -439,6 +439,7 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
 
         // Produk terlaris: five at most, in the order of the products report; a row opens the product.
         const top = figure(page, 'top').getByTestId('top-row');
+        await expect(top.first()).toBeVisible(); // count() does not wait for the page left by goBack
         expect(await top.count()).toBeLessThanOrEqual(5);
         const firstName = (await top.first().locator('.font-medium').first().textContent())!.trim();
         await figure(page, 'top').getByRole('link', { name: 'Laporan' }).click();
@@ -461,6 +462,7 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         // Transaksi terakhir: at most five numbered rows; each number opens its sale (the page is VS7).
         const recent = figure(page, 'recent');
         const links = recent.locator('a[data-action="HOME-RECENT-OPEN"]');
+        await expect(links.first()).toBeAttached();
         expect(await links.count()).toBeGreaterThan(0);
         expect(await links.count()).toBeLessThanOrEqual(10); // table and list variants
         await expect(links.first()).toHaveAttribute('href', /\/sales\/LTS1-\d{6}-\d{4}$/);
@@ -558,7 +560,6 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         await openTab(page, tabs, 'Ringkasan', 'summary');
         await preset.selectOption('yesterday');
         await expectUrl(page, '/reports', { from: yesterday(), to: yesterday() });
-        await expect(page.getByText('Belum ada data pada periode ini.')).toBeVisible();
         await preset.selectOption('month');
         await expectUrl(page, '/reports', { from: `${today().slice(0, 8)}01` });
         await expect(preset).toHaveValue('month');
@@ -573,6 +574,10 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         await from.fill('2025-01-01');
         await to.fill('2026-12-31');
         await expect(page.getByRole('alert')).toContainText('Rentang tanggal paling lama 366 hari.');
+        // A period before any demo data is empty, whatever the time of day the suite runs at.
+        await to.fill('2025-01-31');
+        await expectUrl(page, '/reports', { from: '2025-01-01', to: '2025-01-31' });
+        await expect(page.getByText('Belum ada data pada periode ini.')).toBeVisible();
         await from.fill('2026-12-01');
         await to.fill('2026-12-05');
         await expectUrl(page, '/reports', { from: '2026-12-01', to: '2026-12-05' });
@@ -677,6 +682,7 @@ test.describe('E2E-OPS-01 Beranda operasional', () => {
 
         // Dokumen stok terakhir: the posted receiving of the demo data opens its document.
         const docs = figure(page, 'documents').getByTestId('document-row');
+        await expect(docs.first()).toBeVisible();
         expect(await docs.count()).toBeGreaterThan(0);
         expect(await docs.count()).toBeLessThanOrEqual(5);
         const number = (await docs.first().locator('.font-medium').textContent())!.trim();
@@ -686,6 +692,9 @@ test.describe('E2E-OPS-01 Beranda operasional', () => {
         await page.goBack();
 
         // Shift berjalan: a shift of another user shows its expected cash and opens with the same figure.
+        // Back on Beranda first: count() does not wait, and the previous page has no shift section at all.
+        await expect(page).toHaveURL(/\/dashboard$/);
+        await expect(figure(page, 'shifts')).toBeVisible();
         const shifts = figure(page, 'open-shifts');
         if (await shifts.count()) {
             const first = shifts.getByRole('listitem').first();

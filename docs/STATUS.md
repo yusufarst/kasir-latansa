@@ -2,7 +2,7 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-05 23:34 WIB
+**Terakhir diperbarui:** 2026-12-06 00:16 WIB
 
 ## 1. Ringkasan
 
@@ -44,6 +44,7 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | KSR-01 | Tinggi | VERIFYING | Scan HID (Kasir, Stok, Penjualan) | Karakter pertama scan kadang hilang |
 | KSR-02 | Sedang | OPEN (dipantau) | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri di CI |
 | KSR-03 | Tinggi | VERIFYING | Beranda dan Laporan | Kas seharusnya shift sendiri terlihat sebelum hitung buta (BR-09) |
+| KSR-04 | Sedang | VERIFYING | E2E-OPS-01, E2E-RPT-01 | CI PR #10 merah: uji Beranda membaca halaman sebelum kembali dari `goBack` |
 
 ### KSR-01 — Karakter awal scan hilang
 
@@ -84,6 +85,17 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 - **Akar masalah (terkonfirmasi):** `Dashboard::openShifts` dan `ReportController::shifts` selalu mengirim `expectedCash`.
 - **Solusi:** nilai itu `null` untuk shift OPEN milik pemirsa sendiri. Uji Pest baru: Owner tetap melihat angka shift orang lain, Admin tidak melihat angka shift miliknya sendiri.
 - **Verifikasi:** Pest lokal lulus. Menunggu CI PR VS9.
+
+### KSR-04 — Uji Beranda membaca halaman terlalu cepat (CI PR #10)
+
+- **Gejala dan bukti:** run pertama CI PR #10 merah. E2E-OPS-01 desktop mengharapkan "Tidak ada shift berjalan.", padahal Beranda menampilkan satu shift berjalan (Shift 5, kasir demo).
+- **Akar masalah (terkonfirmasi dari alur uji):** setelah `page.goBack()`, uji langsung memanggil `locator.count()`, yang tidak menunggu. Halaman yang ditinggalkan belum diganti Beranda, hitungannya 0, dan uji mengambil cabang yang salah. Aplikasi menampilkan data yang benar.
+- **Temuan terkait:** E2E-RPT-01 mengandalkan "kemarin pasti kosong". Bila satu run melewati tengah malam WIB, penjualan dari awal run menjadi milik "kemarin". Ini terjadi di lokal pukul 00:00.
+- **Solusi:**
+  - Uji menunggu Beranda tampil sebelum menghitung baris, di empat tempat.
+  - Keadaan kosong diuji pada periode sebelum data demo ada (Januari 2025).
+- **Verifikasi:** Playwright lokal 84/84. Menunggu CI PR #10.
+- **Pemilik / review kedua:** tidak perlu.
 
 ## 4. Tindakan pemilik
 
