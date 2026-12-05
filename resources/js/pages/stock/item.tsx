@@ -1,20 +1,24 @@
-import { Head, Link } from '@inertiajs/react';
-import { ChevronRight, PackagePlus, Pencil } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { ChevronRight, ClipboardCheck, PackageMinus, PackagePlus, Pencil } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { ListEmpty } from '@/components/app/list-state';
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { ProductThumb } from '@/components/app/product-thumb';
+import { useStockCommit } from '@/components/stock/use-stock-commit';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { useOnline } from '@/hooks/use-online';
 import { formatDateTimeCompact, formatQty, formatQtyUnit } from '@/lib/format';
-import { getJson } from '@/lib/http';
+import { getJson, type HttpError } from '@/lib/http';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { edit as productEdit } from '@/routes/products';
 import { show as saleShow } from '@/routes/sales';
+import { show as countShow, store as countStore } from '@/routes/stock/counts';
 import { show as documentShow } from '@/routes/stock/documents';
+import { create as issueCreate } from '@/routes/stock/issue';
 import { show } from '@/routes/stock/items';
 import { create as receiveCreate } from '@/routes/stock/receive';
 
@@ -99,6 +103,50 @@ function DocCell({ row }: { row: Movement }): ReactNode {
 }
 
 /** SCR-STOCK-ITEM, Kartu stok: the balance of one product in the active outlet and its ledger, newest first. */
+/** ITEM-COUNT: starts a count draft (C-06) and opens its sheet with this product waiting for its quantity. */
+function CountButton({ productId }: { productId: number }) {
+    const online = useOnline();
+    const [error, setError] = useState<string | null>(null);
+    const start = useStockCommit<{ scope_category_id: number | null }, { document_id: number; number: string }>(() =>
+        countStore.url(),
+    );
+
+    const begin = async () => {
+        if (start.busy || !online) return;
+        setError(null);
+        const out = await start.submit({ scope_category_id: null });
+        if (out.kind === 'success') {
+            router.visit(countShow.url({ count: out.result.document_id }, { query: { product: String(productId) } }));
+        } else if (out.kind === 'rejected') {
+            setError((out.error as HttpError).message);
+        } else if (out.kind === 'not-recorded') {
+            setError('Belum tercatat. Coba lagi.');
+        } else if (out.kind === 'unknown') {
+            setError('Koneksi terputus. Belum diketahui apakah hitungan sudah dibuat. Coba lagi.');
+        }
+    };
+
+    return (
+        <>
+            <Button
+                type="button"
+                variant="outline"
+                data-action="ITEM-COUNT"
+                disabled={start.busy || !online}
+                onClick={() => void begin()}
+            >
+                {start.busy ? <Spinner /> : <ClipboardCheck aria-hidden />}
+                Hitung produk ini
+            </Button>
+            {error && (
+                <p role="alert" className="basis-full text-sm text-destructive">
+                    {error}
+                </p>
+            )}
+        </>
+    );
+}
+
 export default function StockItem({ product, ledger, can: allowed, outletName }: Props) {
     const can = useCan();
 
@@ -150,6 +198,20 @@ export default function StockItem({ product, ledger, can: allowed, outletName }:
                                 <Link href={productEdit.url({ product: product.id })} data-action="ITEM-EDIT">
                                     <Pencil aria-hidden />
                                     Ubah produk
+                                </Link>
+                            </Button>
+                        )}
+                        {can('stock.count') && product.trackStock && product.active && (
+                            <CountButton productId={product.id} />
+                        )}
+                        {can('stock.issue') && product.trackStock && product.active && (
+                            <Button asChild variant="outline">
+                                <Link
+                                    href={issueCreate.url({ query: { product: String(product.id) } })}
+                                    data-action="ITEM-ISSUE"
+                                >
+                                    <PackageMinus aria-hidden />
+                                    Keluarkan
                                 </Link>
                             </Button>
                         )}

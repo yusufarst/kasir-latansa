@@ -100,8 +100,9 @@ test.describe('VS4 stock in and views', () => {
         await expect(page.getByRole('heading', { name: 'Stok', level: 1 })).toBeVisible();
         await expect(page.getByRole('link', { name: 'Terima barang' }).first()).toBeVisible();
         await expect(page.locator('#main').getByRole('link', { name: 'Riwayat dokumen' })).toBeVisible();
-        // Issue, count and quick registration belong to later slices: absent, not disabled.
-        await expect(page.getByRole('link', { name: /Keluarkan|Hitung/ })).toHaveCount(0);
+        // Issue and count are built (VS8); quick registration belongs to a later slice: absent, not disabled.
+        await expect(page.getByRole('link', { name: 'Keluarkan', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Hitung', exact: true })).toBeVisible();
         await expect(page.locator('[data-action="STOCK-OPEN"]:visible').first()).toBeVisible();
         await checkScreen(page, 'stock-hub', project);
 
@@ -352,7 +353,8 @@ test.describe('VS4 stock in and views', () => {
             await expect(drawer.getByRole('link', { name: 'Ringkasan stok' })).toHaveAttribute('aria-current', 'page');
             await expect(drawer.getByRole('link', { name: 'Terima barang' })).toBeVisible();
             await expect(drawer.getByRole('link', { name: 'Riwayat dokumen' })).toBeVisible();
-            await expect(drawer.getByRole('link', { name: /Keluarkan|Hitung/ })).toHaveCount(0);
+            await expect(drawer.getByRole('link', { name: 'Keluarkan barang' })).toBeVisible();
+            await expect(drawer.getByRole('link', { name: 'Hitung stok' })).toBeVisible();
         } else {
             await expect(
                 page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Stok' }),

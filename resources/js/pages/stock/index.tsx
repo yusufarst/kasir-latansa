@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { FileText, PackagePlus, Plus, Search, TriangleAlert } from 'lucide-react';
+import { ClipboardCheck, FileText, PackageMinus, PackagePlus, Plus, Search, TriangleAlert } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { DataList } from '@/components/app/data-list';
@@ -20,7 +20,9 @@ import { isDialogOpen } from '@/lib/shell';
 import { cn } from '@/lib/utils';
 import { create as productsCreate } from '@/routes/products';
 import { index } from '@/routes/stock';
+import { index as countsIndex } from '@/routes/stock/counts';
 import { index as documentsIndex } from '@/routes/stock/documents';
+import { create as issueCreate } from '@/routes/stock/issue';
 import { show } from '@/routes/stock/items';
 import { create as receiveCreate } from '@/routes/stock/receive';
 
@@ -190,6 +192,22 @@ export default function StockIndex({ stock, filters, counts, scanMiss, outletNam
                                 Riwayat dokumen
                             </Link>
                         </Button>
+                        {can('stock.issue') && (
+                            <Button asChild variant="outline">
+                                <Link href={issueCreate.url()} data-action="STOCK-ISSUE">
+                                    <PackageMinus aria-hidden />
+                                    Keluarkan
+                                </Link>
+                            </Button>
+                        )}
+                        {can('stock.count') && (
+                            <Button asChild variant="outline">
+                                <Link href={countsIndex.url()} data-action="STOCK-COUNT">
+                                    <ClipboardCheck aria-hidden />
+                                    Hitung
+                                </Link>
+                            </Button>
+                        )}
                         {can('stock.receive') && (
                             <Button asChild>
                                 <Link href={receiveCreate.url()} data-action="STOCK-RECEIVE">

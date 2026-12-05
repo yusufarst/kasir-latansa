@@ -40,27 +40,33 @@ export function serializeDraft(draft: ReceiveDraft): string {
     return JSON.stringify({ v: 1, ...draft });
 }
 
+/** Reads stored lines defensively (also used by the issue draft): a malformed line is dropped. */
+export function parseLines(value: unknown): ReceiveLine[] {
+    if (!Array.isArray(value)) return [];
+    const lines: ReceiveLine[] = [];
+    for (const l of value as Partial<ReceiveLine>[]) {
+        if (!Number.isSafeInteger(l.productId) || typeof l.id !== 'string') continue;
+        lines.push({
+            id: l.id,
+            productId: l.productId as number,
+            packId: Number.isSafeInteger(l.packId) ? (l.packId as number) : null,
+            qty: typeof l.qty === 'string' ? l.qty : '',
+            cost: Number.isSafeInteger(l.cost) && (l.cost as number) >= 0 ? (l.cost as number) : null,
+        });
+    }
+    return lines.slice(0, MAX_LINES);
+}
+
 /** Reads a stored draft defensively: anything malformed yields the empty draft or drops the bad line. */
 export function parseDraft(raw: string | null): ReceiveDraft {
     if (!raw) return EMPTY_DRAFT;
     try {
         const v = JSON.parse(raw) as Partial<ReceiveDraft> & { v?: number };
         if (v.v !== 1 || !Array.isArray(v.lines)) return EMPTY_DRAFT;
-        const lines: ReceiveLine[] = [];
-        for (const l of v.lines as Partial<ReceiveLine>[]) {
-            if (!Number.isSafeInteger(l.productId) || typeof l.id !== 'string') continue;
-            lines.push({
-                id: l.id,
-                productId: l.productId as number,
-                packId: Number.isSafeInteger(l.packId) ? (l.packId as number) : null,
-                qty: typeof l.qty === 'string' ? l.qty : '',
-                cost: Number.isSafeInteger(l.cost) && (l.cost as number) >= 0 ? (l.cost as number) : null,
-            });
-        }
         return {
             supplier: typeof v.supplier === 'string' ? v.supplier : '',
             reference: typeof v.reference === 'string' ? v.reference : '',
-            lines: lines.slice(0, MAX_LINES),
+            lines: parseLines(v.lines),
             uuid: typeof v.uuid === 'string' ? v.uuid : null,
         };
     } catch {

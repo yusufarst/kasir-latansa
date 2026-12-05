@@ -1,5 +1,6 @@
 import {
     CircleUserRound,
+    ClipboardCheck,
     KeyRound,
     type LucideIcon,
     Package,
@@ -21,7 +22,9 @@ import { edit as profileEdit } from '@/routes/profile';
 import { index as salesIndex } from '@/routes/sales';
 import { index as shiftsIndex } from '@/routes/shifts';
 import { index as stockIndex } from '@/routes/stock';
+import { index as countsIndex } from '@/routes/stock/counts';
 import { index as documentsIndex } from '@/routes/stock/documents';
+import { create as issueCreate } from '@/routes/stock/issue';
 import { create as receiveCreate } from '@/routes/stock/receive';
 
 import type { Role } from '@/types';
@@ -109,9 +112,11 @@ export function navigation(): NavEntry[] {
                     href: stockIndex.url(),
                     perm: 'stock.view',
                     match: '/stock',
-                    except: ['/stock/receive', '/stock/documents'],
+                    except: ['/stock/receive', '/stock/issue', '/stock/counts', '/stock/documents'],
                 },
                 { label: 'Terima barang', href: receiveCreate.url(), perm: 'stock.receive', match: '/stock/receive' },
+                { label: 'Keluarkan barang', href: issueCreate.url(), perm: 'stock.issue', match: '/stock/issue' },
+                { label: 'Hitung stok', href: countsIndex.url(), perm: 'stock.count', match: '/stock/counts' },
                 { label: 'Riwayat dokumen', href: documentsIndex.url(), perm: 'stock.view', match: '/stock/documents' },
             ],
         },
@@ -158,6 +163,7 @@ export function quickActions(): QuickAction[] {
     return [
         { label: 'Tambah produk', href: productsCreate.url(), perm: 'products.manage', icon: PackagePlus },
         { label: 'Terima barang baru', href: receiveCreate.url(), perm: 'stock.receive', icon: Warehouse },
+        { label: 'Mulai hitung stok', href: countsIndex.url(), perm: 'stock.count', icon: ClipboardCheck },
         { label: 'Tambah pengguna', href: usersCreate.url(), perm: 'users.manage', icon: UserPlus },
     ];
 }
