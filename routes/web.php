@@ -20,6 +20,9 @@ use App\Http\Controllers\Pos\PosController;
 use App\Http\Controllers\Sales\SaleController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\Shifts\ShiftController;
+use App\Http\Controllers\Stock\StockController;
+use App\Http\Controllers\Stock\StockDocumentController;
+use App\Http\Controllers\Stock\StockReceiveController;
 use App\Http\Controllers\VersionController;
 use Illuminate\Support\Facades\Route;
 
@@ -65,6 +68,18 @@ Route::middleware('auth')->group(function () {
     });
     Route::post('/shifts', [ShiftController::class, 'store'])->middleware('perm:shift.own')->name('shifts.store');
     Route::get('/sales/{number}/receipt', [SaleController::class, 'receipt'])->middleware('perm:pos.sell|sales.view_all')->name('sales.receipt');
+
+    // Stock (VS4): balances, stock card, receiving and documents.
+    Route::middleware('perm:stock.view')->group(function () {
+        Route::get('/stock', [StockController::class, 'index'])->name('stock.index');
+        Route::get('/stock/items/{product}', [StockController::class, 'item'])->name('stock.items.show');
+        Route::get('/stock/documents', [StockDocumentController::class, 'index'])->name('stock.documents.index');
+        Route::get('/stock/documents/{number}', [StockDocumentController::class, 'show'])->name('stock.documents.show');
+    });
+    Route::middleware('perm:stock.receive')->group(function () {
+        Route::get('/stock/receive', [StockReceiveController::class, 'create'])->name('stock.receive.create');
+        Route::post('/stock/receive', [StockReceiveController::class, 'store'])->name('stock.receive.store');
+    });
 
     // R2: users are managed by the Owner alone (users.manage is owner-only in permissions.json).
     Route::middleware('perm:users.manage')->prefix('admin/users')->name('admin.users.')->group(function () {

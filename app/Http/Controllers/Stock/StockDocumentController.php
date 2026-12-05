@@ -1,0 +1,146 @@
+<?php
+
+namespace App\Http\Controllers\Stock;
+
+use App\Support\OutletContext;
+use App\Support\Permissions;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * stock.documents.index (SCR-DOCS) and stock.documents.show (SCR-DOC): posted and cancelled
+ * TB/BK/SO documents of the active outlet, newest first. Costs and values show only to holders of
+ * stock.receive with costing on (R8); a document of another outlet is not found (R1).
+ */
+class StockDocumentController
+{
+    public const PER_PAGE = 25;
+
+    private const TYPES = ['TB', 'BK', 'SO'];
+
+    public function index(Request $request, OutletContext $outlet): Response|JsonResponse
+    {
+        $page = max(1, (int) $request->query('page', 1));
+        $type = in_array($request->query('type'), self::TYPES, true) ? (string) $request->query('type') : null;
+        [$from, $to] = $this->period($request);
+
+        $query = DB::table('stock_documents as d')
+            ->join('users as u', 'u.id', '=', 'd.created_by')
+            ->where('d.outlet_id', $outlet->id())
+            ->where('d.status', '<>', 'DRAFT')
+            ->when($type, fn ($b, $t) => $b->where('d.type', $t))
+            ->when($from, fn ($b, $f) => $b->where('d.business_date', '>=', $f))
+            ->when($to, fn ($b, $t) => $b->where('d.business_date', '<=', $t));
+        $total = (clone $query)->count();
+        $rows = $query->orderByDesc('d.id')->forPage($page, self::PER_PAGE)
+            ->get(['d.id', 'd.type', 'd.number', 'd.status', 'd.business_date', 'd.supplier_name', 'd.reason', 'd.posted_at', 'u.name as user',
+                DB::raw('(SELECT count(*) FROM stock_document_lines l WHERE l.stock_document_id = d.id) AS lines')]);
+
+        $start = ($page - 1) * self::PER_PAGE + 1;
+        $list = [
+            'from' => $start,
+            'total' => $total,
+            'data' => $rows->map(fn ($r) => [
+                'id' => (int) $r->id,
+                'type' => $r->type,
+                'number' => $r->number,
+                'status' => $r->status,
+                'date' => $r->business_date,
+                'supplier' => $r->supplier_name,
+                'reason' => $r->reason,
+                'lines' => (int) $r->lines,
+                'user' => $r->user,
+            ])->all(),
+            'nextPage' => $start + $rows->count() - 1 < $total ? $page + 1 : null,
+        ];
+
+        if ($request->wantsJson()) {
+            return response()->json($list);
+        }
+
+        return Inertia::render('stock/documents', [
+            'documents' => $list,
+            'filters' => ['type' => $type, 'from' => $from, 'to' => $to],
+        ]);
+    }
+
+    public function show(Request $request, string $number, OutletContext $outlet): Response
+    {
+        $document = DB::table('stock_documents as d')
+            ->join('users as u', 'u.id', '=', 'd.created_by')
+            ->where('d.number', $number)->where('d.outlet_id', $outlet->id())->where('d.status', '<>', 'DRAFT')
+            ->first(['d.*', 'u.name as user']);
+        abort_if($document === null, 404);
+
+        $showCost = Permissions::flagOn('KASIR_COSTING') && Permissions::has($request->user(), 'stock.receive');
+        $lines = DB::table('stock_document_lines as l')
+            ->join('products as p', 'p.id', '=', 'l.product_id')
+            ->join('units as u', 'u.id', '=', 'p.unit_id')
+            ->where('l.stock_document_id', $document->id)->orderBy('l.line_no')
+            ->get(['l.line_no', 'l.product_id', 'p.name', 'p.code', 'p.photo_sha256', 'u.code as unit', 'l.pack_name', 'l.factor_milli', 'l.entered_qty_milli', 'l.qty_milli', 'l.unit_cost', 'l.value', 'l.cost_missing']);
+
+        return Inertia::render('stock/document', [
+            'document' => [
+                'type' => $document->type,
+                'number' => $document->number,
+                'status' => $document->status,
+                'date' => $document->business_date,
+                'postedAt' => $document->posted_at,
+                'supplier' => $document->supplier_name,
+                'reference' => $document->reference_no,
+                'reason' => $document->reason,
+                'note' => $document->note,
+                'user' => $document->user,
+                'total' => $showCost ? (int) $lines->sum('value') : null,
+            ],
+            'lines' => $lines->map(fn ($l) => [
+                'no' => (int) $l->line_no,
+                'productId' => (int) $l->product_id,
+                'name' => $l->name,
+                'code' => $l->code,
+                'photo' => $l->photo_sha256,
+                'unit' => $l->unit,
+                'pack' => $l->pack_name,
+                'factorMilli' => (int) $l->factor_milli,
+                'enteredMilli' => (int) $l->entered_qty_milli,
+                'qtyMilli' => (int) $l->qty_milli,
+                'unitCost' => $showCost && $l->unit_cost !== null ? (int) $l->unit_cost : null,
+                'value' => $showCost ? (int) $l->value : null,
+                'costMissing' => $showCost && $l->cost_missing,
+            ])->all(),
+            'showCost' => $showCost,
+        ]);
+    }
+
+    /** DOCS-FILTER: an optional date range of at most 366 days (RC-02 beyond it). */
+    private function period(Request $request): array
+    {
+        $parse = function (string $field) use ($request): ?string {
+            $v = $request->query($field);
+            if ($v === null || $v === '') {
+                return null;
+            }
+            if (! is_string($v) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) || ! checkdate((int) substr($v, 5, 2), (int) substr($v, 8, 2), (int) substr($v, 0, 4))) {
+                throw ValidationException::withMessages([$field => 'Tanggal tidak valid.']);
+            }
+
+            return $v;
+        };
+        [$from, $to] = [$parse('from'), $parse('to')];
+        if ($from && $to) {
+            if ($from > $to) {
+                throw ValidationException::withMessages(['to' => 'Tanggal akhir sebelum tanggal awal.']);
+            }
+            if (CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > 365) {
+                throw ValidationException::withMessages(['to' => 'Rentang tanggal paling lama 366 hari.']);
+            }
+        }
+
+        return [$from, $to];
+    }
+}
