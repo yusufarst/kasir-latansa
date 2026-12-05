@@ -20,6 +20,8 @@ use App\Http\Controllers\Pos\CheckoutController;
 use App\Http\Controllers\Pos\PosController;
 use App\Http\Controllers\Sales\SaleController;
 use App\Http\Controllers\SearchController;
+use App\Http\Controllers\Shifts\CashMovementController;
+use App\Http\Controllers\Shifts\ShiftCloseController;
 use App\Http\Controllers\Shifts\ShiftController;
 use App\Http\Controllers\Stock\StockController;
 use App\Http\Controllers\Stock\StockDocumentController;
@@ -69,6 +71,16 @@ Route::middleware('auth')->group(function () {
     });
     Route::post('/approvals', [ApprovalController::class, 'store'])->middleware('throttle:approvals')->name('approvals.store');
     Route::post('/shifts', [ShiftController::class, 'store'])->middleware('perm:shift.own')->name('shifts.store');
+    Route::middleware('perm:shift.own|shift.manage')->group(function () {
+        Route::get('/shifts', [ShiftController::class, 'index'])->name('shifts.index');
+        Route::get('/shifts/{shift}', [ShiftController::class, 'show'])->whereNumber('shift')->name('shifts.show');
+        Route::get('/shifts/{shift}/print', [ShiftController::class, 'print'])->whereNumber('shift')->name('shifts.print');
+        Route::get('/shifts/{shift}/close', [ShiftCloseController::class, 'edit'])->whereNumber('shift')->name('shifts.close.edit');
+        Route::post('/shifts/{shift}/count', [ShiftCloseController::class, 'count'])->whereNumber('shift')->name('shifts.count');
+        Route::post('/shifts/{shift}/resume', [ShiftCloseController::class, 'resume'])->whereNumber('shift')->name('shifts.resume');
+        Route::post('/shifts/{shift}/close', [ShiftCloseController::class, 'close'])->whereNumber('shift')->name('shifts.close');
+    });
+    Route::post('/shifts/{shift}/cash-movements', [CashMovementController::class, 'store'])->whereNumber('shift')->middleware('perm:shift.own')->name('shifts.cash-movements.store');
     Route::get('/sales/{number}/receipt', [SaleController::class, 'receipt'])->middleware('perm:pos.sell|sales.view_all')->name('sales.receipt');
 
     // Stock (VS4): balances, stock card, receiving and documents.
