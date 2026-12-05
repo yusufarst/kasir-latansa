@@ -66,6 +66,11 @@ flowchart LR
    - its body lists the commits, a migration flag and the gate results;
    - it posts the `gate` commit status on the release pull request. A pull request opened with the workflow token does not start other workflows.
 
+Implementation notes (VS11):
+- The image smoke is `.github/release/image-smoke.sh` with `.github/release/compose.smoke.yaml`; it runs the same in CI and in a Cloud session. The smoke stack uses `APP_ENV=staging` only so that `DemoSeeder` can seed the fictional users of E2E-POS-01; every other setting is production's.
+- The release workflow waits for the `ci` `gate` of the same commit before it pushes, and the release pull request always comes from the branch `release/next`.
+- The image bakes `NGINX_LISTEN_IP_PROTOCOL=ipv4` (Coolify networks are IPv4; NGINX refuses to start on a host without IPv6 otherwise) and the pinned `rclone` 1.76.0, checked by SHA-256 at build time.
+
 **`smoke.yml`** runs on pushes touching `deploy/`, or manually. It waits until `/version` returns the released SHA (15-minute limit), then checks G-07 and G-08 with read-only requests.
 
 ### Permissions and protection

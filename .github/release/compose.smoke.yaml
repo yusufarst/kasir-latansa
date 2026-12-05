@@ -1,0 +1,59 @@
+# Image smoke (docs/07 §2 step 2, COMMON-STANDARD §12.1): the exact release image with PostgreSQL 18.
+# CI only: synthetic data, throwaway key and password, plain HTTP on localhost. APP_ENV is staging so
+# DemoSeeder may seed the fictional users E2E-POS-01 signs in with; every other setting is production's.
+name: kasir-smoke
+
+services:
+  db:
+    image: ${SMOKE_DB_IMAGE:-postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328} # 18; the override is for registry mirrors only
+    environment:
+      POSTGRES_USER: kasir_app
+      POSTGRES_PASSWORD: smoke-only
+      POSTGRES_DB: kasir
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kasir_app -d kasir']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  app:
+    image: ${KASIR_IMAGE:?set KASIR_IMAGE}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ['127.0.0.1:8080:8080']
+    environment:
+      APP_NAME: Kasir Latansa
+      APP_ENV: staging
+      APP_KEY: ${SMOKE_APP_KEY:?set SMOKE_APP_KEY}
+      APP_DEBUG: 'false'
+      APP_URL: http://127.0.0.1:8080
+      APP_LOCALE: id
+      APP_FALLBACK_LOCALE: id
+      LOG_LEVEL: warning
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: '5432'
+      DB_DATABASE: kasir
+      DB_USERNAME: kasir_app
+      DB_PASSWORD: smoke-only
+      SESSION_DRIVER: database
+      SESSION_LIFETIME: '240'
+      SESSION_COOKIE: kasir_latansa_session
+      SESSION_SECURE_COOKIE: 'false'
+      CACHE_STORE: database
+      CACHE_PREFIX: kasir_latansa_
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: log
+      KASIR_BUSINESS_TZ: Asia/Jakarta
+      KASIR_DISCOUNT: 'on'
+      KASIR_COSTING: 'on'
+      SSL_MODE: 'off'
+      PHP_FPM_PM_MAX_CHILDREN: '8'
+      PHP_MEMORY_LIMIT: 256M
+      PHP_MAX_EXECUTION_TIME: '30'
+      PHP_UPLOAD_MAX_FILE_SIZE: 10M
+      PHP_POST_MAX_SIZE: 12M
+      NGINX_CLIENT_MAX_BODY_SIZE: 12M
+      DEMO_PASSWORD: demo-kasir # synthetic users only (DemoSeeder)
+      DEMO_PIN: '246810'
