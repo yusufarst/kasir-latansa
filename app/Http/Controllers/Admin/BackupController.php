@@ -12,6 +12,7 @@ use App\Support\Backup\BackupEngine;
 use App\Support\Backup\BackupFiles;
 use App\Support\Backup\BackupQueue;
 use App\Support\Backup\BackupStatus;
+use App\Support\Backup\Recovery\RecoveryView;
 use App\Support\Commit;
 use App\Support\CommitResult;
 use Illuminate\Http\JsonResponse;
@@ -42,6 +43,8 @@ class BackupController
             'status' => fn () => $status->summary(),
             'history' => fn () => $this->history($status, $page),
             'active' => fn () => $this->active(),
+            // The start form of a recovery (RCV-OPEN, docs/09 §9): packages on the server, finished uploads, the worker's state.
+            'recovery' => fn () => RecoveryView::startForm(),
         ]);
     }
 
@@ -75,8 +78,9 @@ class BackupController
     }
 
     /** BKP-SAVE / BKP-DOWNLOAD step 1: a link valid for ten minutes, and what the browser must check afterwards. */
-    public function link(Request $request, BackupRun $run): JsonResponse
+    public function link(Request $request, string $run): JsonResponse
     {
+        $run = $this->run($run);
         $path = BackupFiles::availablePath($run);
         abort_if($path === null, 404);
 
@@ -93,10 +97,11 @@ class BackupController
     }
 
     /** The encrypted package, streamed from disk. The route needs the signature and the Owner session. */
-    public function download(Request $request, BackupRun $run): BinaryFileResponse
+    public function download(Request $request, string $run): BinaryFileResponse
     {
         // The link was made for this session's user; a link passed to someone else is refused.
         abort_unless((int) $request->query('u') === $request->user()->id, 403);
+        $run = $this->run($run);
         $path = BackupFiles::availablePath($run);
         abort_if($path === null, 404);
 
@@ -125,6 +130,12 @@ class BackupController
             'from' => ($history['page'] - 1) * $history['per_page'] + 1,
             'people' => User::query()->whereIn('id', $ids)->pluck('name', 'id')->all(),
         ];
+    }
+
+    /** A backup by its public UUID; the permission check has already run, so nothing leaks to other roles. */
+    private function run(string $uuid): BackupRun
+    {
+        return BackupRun::query()->where('uuid', $uuid)->firstOrFail();
     }
 
     /** @return array{uuid: string, status: string, kind: string}|null */

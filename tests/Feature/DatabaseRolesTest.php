@@ -322,7 +322,7 @@ describe('database roles (FT-DB-01)', function () {
         $ops = $this->roles->ops;
         $pdo = $this->sandbox->pdo($ops);
         $tables = config('kasir.db.ops_write_tables');
-        expect($tables)->toContain('backup_runs', 'ops_events', 'ops_status');
+        expect($tables)->toContain('backup_runs', 'recovery_requests', 'ops_events', 'ops_status');
 
         foreach ($this->admin->query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")->fetchAll(PDO::FETCH_COLUMN) as $table) {
             $can = fn (string $privilege) => (bool) $this->admin->query("SELECT has_table_privilege('{$ops}', 'public.{$table}', '{$privilege}')")->fetchColumn();
@@ -330,7 +330,7 @@ describe('database roles (FT-DB-01)', function () {
                 ->and([$can('DELETE'), $can('TRUNCATE')])->toBe([false, false], "kasir_ops DELETE/TRUNCATE on {$table}");
         }
         // pg_read_all_data only selects; the sequences of the written tables need USAGE, and no other one gets it.
-        foreach (['backup_runs_id_seq', 'ops_events_id_seq'] as $sequence) {
+        foreach (['backup_runs_id_seq', 'recovery_requests_id_seq', 'ops_events_id_seq'] as $sequence) {
             expect((bool) $this->admin->query("SELECT has_sequence_privilege('{$ops}', 'public.{$sequence}', 'USAGE')")->fetchColumn())->toBeTrue($sequence);
         }
         expect((bool) $this->admin->query("SELECT has_sequence_privilege('{$ops}', 'public.product_code_seq', 'USAGE')")->fetchColumn())->toBeFalse()

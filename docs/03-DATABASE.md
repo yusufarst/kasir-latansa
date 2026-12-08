@@ -382,6 +382,8 @@ Expected cash for C-13 and C-15 (BR-09): `opening_float` + Σ cash payments of C
   - The owner reads the last number of each outlet and type for the affected business days from the last printed receipts, shift recaps and documents.
   - `php artisan kasir:numbering-floor {outlet} {type} {date} {last_no}` raises that counter to at least the given number and never lowers it; each change is audited as `numbering.raised`.
   - `php artisan kasir:numbering-floor product-code` moves `product_code_seq` forward by 1,000 (sequence gaps are allowed), so a code that reached a label after the backup is never given to another product; it is audited the same way.
+  - A raised counter is also appended to the issuance register, so a later recovery cannot lower it.
+  - `php artisan kasir:numbering-floor --unblock` clears `system_identity.numbering_blocked` after a recovery that could not reconcile the numbering (docs/09 §8): it first appends every counter the register does not cover, then clears the block; audited as `numbering.unblocked`.
   - `kasir:integrity` must then pass before maintenance mode ends.
 
 ## 8. Valuation arithmetic
@@ -465,4 +467,5 @@ Computed totals stay far below the `bigint` range within these limits; intermedi
 | Stock | `stock.received`, `stock.issued`, `stock_count.started`, `stock_count.posted`, `stock_count.cancelled` |
 | Settings | `outlet.updated`, `payment_method.created`, `payment_method.updated`, `payment_method.toggled`, `unit.created`, `unit.updated`, `numbering.raised` (after a restore: outlet, type, date, old and new number), `schema.migrated` (`kasir:migrate`: migration names and their hash) |
 | Backup | `backup.key_set` (key id, previous key id; never the code), `backup.requested` (kind), `backup.downloaded` (package name), `backup.transfer` (stage, method, drive label) |
+| Recovery | `backup.uploaded` (name, size, key id), `recovery.requested` (mode, source, key id; never the code), `recovery.confirmed`, `recovery.cancelled`, `recovery.completed` (previous database and files folder, numbering result), `recovery.drill_passed`, `recovery.failed` (reason), `numbering.unblocked` (`kasir:numbering-floor --unblock`: who ran it and the register state) |
 | Approvals | `approval.granted`, `approval.failed` (attempts left or locked) |

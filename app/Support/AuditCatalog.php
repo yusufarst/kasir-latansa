@@ -79,6 +79,16 @@ final class AuditCatalog
             'backup.downloaded' => 'Berkas backup diunduh',
             'backup.transfer' => 'Salinan backup dicatat',
         ],
+        'Pemulihan' => [
+            'backup.uploaded' => 'Berkas backup diunggah dari drive',
+            'recovery.requested' => 'Pemulihan diminta',
+            'recovery.confirmed' => 'Pemulihan dikonfirmasi',
+            'recovery.cancelled' => 'Pemulihan dibatalkan',
+            'recovery.completed' => 'Pemulihan selesai',
+            'recovery.drill_passed' => 'Uji pemulihan lulus',
+            'recovery.failed' => 'Pemulihan gagal',
+            'numbering.unblocked' => 'Penomoran dibuka setelah rekonsiliasi',
+        ],
         'Persetujuan' => [
             'approval.granted' => 'Persetujuan diberikan',
             'approval.failed' => 'Persetujuan gagal',

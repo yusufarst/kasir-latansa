@@ -59,8 +59,9 @@ return [
 
         // Tables kasir_ops may INSERT and UPDATE (docs/09 §2): the ops worker's own bookkeeping. The grants
         // also give it USAGE on the sequences those tables own (computed from this list, never hard-coded).
-        // The recovery slice adds recovery_requests; a name whose table does not exist yet is skipped.
-        'ops_write_tables' => ['backup_runs', 'ops_events', 'ops_status'],
+        // recovery_requests is the recovery worker's request log (docs/09 §9); a name whose table does not
+        // exist yet is skipped.
+        'ops_write_tables' => ['backup_runs', 'recovery_requests', 'ops_events', 'ops_status'],
 
         // kasir:migrate refuses unless a verified backup is at most this many minutes old (docs/09 §5).
         'migration_backup_max_minutes' => 60,

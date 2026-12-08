@@ -4,6 +4,7 @@ namespace App\Support\Backup;
 
 use App\Models\BackupRun;
 use App\Models\OpsStatus;
+use App\Support\Backup\Recovery\RecoveryWorker;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -16,6 +17,8 @@ final class OpsWorker
 {
     private ?float $lastBeat = null;
 
+    private ?RecoveryWorker $recovery = null;
+
     public function __construct(private readonly BackupEngine $engine = new BackupEngine) {}
 
     /** @return list<string> what happened, for the command's output */
@@ -26,7 +29,7 @@ final class OpsWorker
         if (($orphans = $this->recoverOrphans()) > 0) {
             $notes[] = "{$orphans} interrupted backup run(s) marked FAILED";
         }
-        $this->processRecoveryRequests();
+        array_push($notes, ...$this->processRecoveryRequests());
         if (($daily = $this->scheduleDaily()) !== null) {
             $notes[] = "daily backup queued: {$daily->uuid}";
         }
@@ -85,10 +88,21 @@ final class OpsWorker
     }
 
     /**
-     * Hook point of the recovery worker: picks up `recovery_requests` (validation, restore drill and
-     * recovery of docs/09 §9, §9.1) and runs their fixed steps. Nothing to do until that slice lands.
+     * Picks up `recovery_requests` (validation, restore drill and recovery of docs/09 §9, §9.1) and runs
+     * their fixed steps. The recovery worker is one object for the life of the process: it holds the
+     * sealing key that the Owner's recovery code is sealed to.
+     *
+     * @return list<string> what happened, for the command's output
      */
-    public function processRecoveryRequests(): void {}
+    public function processRecoveryRequests(): array
+    {
+        return $this->recovery()->process();
+    }
+
+    public function recovery(): RecoveryWorker
+    {
+        return $this->recovery ??= new RecoveryWorker($this, $this->engine);
+    }
 
     /**
      * Creates today's daily backup (business date) once the daily time has passed and none is queued,

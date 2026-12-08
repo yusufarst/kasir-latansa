@@ -36,8 +36,10 @@ final class BackupEngine
      * Runs the backup to its end. $tick is called regularly during long steps (the worker's heartbeat).
      *
      * @param  BackupRun  $run  QUEUED or RUNNING; ends VERIFIED or FAILED
+     * @param  OpsLock|null  $held  a lock the caller already holds (the recovery's pre-recovery backup); it is
+     *                              neither taken again nor released here
      */
-    public function run(BackupRun $run, ?\Closure $tick = null): BackupRun
+    public function run(BackupRun $run, ?\Closure $tick = null, ?OpsLock $held = null): BackupRun
     {
         $connection = (string) config('backup.ops_connection');
         $run->setConnection($connection);
@@ -52,7 +54,7 @@ final class BackupEngine
         $stage = 'lock';
         $config = Pg::connectionConfig($connection);
         try {
-            $lock = OpsLock::acquire(
+            $lock = $held ?? OpsLock::acquire(
                 $connection,
                 (int) config('backup.lock_wait_seconds'),
                 (int) config('backup.lock_poll_seconds'),
@@ -144,7 +146,9 @@ final class BackupEngine
             if (! $recorded && $final !== null && $part === null && is_file($final)) {
                 @unlink($final); // renamed but never recorded: it would be a package nobody knows about
             }
-            $lock?->release();
+            if ($held === null) {
+                $lock?->release();
+            }
         }
 
         return $run;

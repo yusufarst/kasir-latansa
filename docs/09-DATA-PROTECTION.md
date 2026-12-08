@@ -55,7 +55,7 @@ Host paths, outside Docker volumes so that no deploy or volume cleanup removes t
 | backups | `/srv/latansa/kasir/backups` | Encrypted packages and the retention index |
 | incoming | `/srv/latansa/kasir/incoming` | Uploaded packages awaiting validation; emptied after 24 hours |
 | ledger | `/srv/latansa/kasir/ledger` | The issuance register (§8) |
-| control | `/srv/latansa/kasir/control` | `recovery.json`: maintenance switch and progress during a recovery |
+| control | `/srv/latansa/kasir/control` | `recovery.json`: maintenance switch and progress during a recovery (§9.2). `recovery-seal.json`: the worker's public sealing key and heartbeat |
 | shared lock | `/srv/latansa/shared/locks` | `ops.lock`, shared with Latansa Jogja's ops worker |
 
 The files volume stays the named Docker volume of [COMMON-STANDARD §12.3](../COMMON-STANDARD.md#123-production-layout-per-app-on-the-existing-coolify).
@@ -195,7 +195,7 @@ Each stage is shown separately in the history. The page never says "tersimpan di
   - the register's highest number.
 
   Counters are only ever raised.
-- **When reconciliation is unreliable:** if the register is missing, unreadable or older than the restored database, and the live database is unreadable, the restored database is marked `numbering_blocked`. Checkout, returns and stock documents then refuse with `NUMBERING_BLOCKED` until the operator raises the floors from the last paper numbers with `kasir:numbering-floor` and runs `kasir:numbering-floor --unblock`. Ranges are never guessed.
+- **When reconciliation is unreliable:** if the register is missing, unreadable or does not cover the restored database, the restored database is marked `numbering_blocked`, even when the live database could be read (VS12 chose the stricter rule: the register is the only source that also covers numbers issued after the live counters were read). Checkout, returns and stock documents then refuse with `NUMBERING_BLOCKED` until the operator raises the floors from the last paper numbers with `kasir:numbering-floor` and runs `kasir:numbering-floor --unblock`. Ranges are never guessed. `--unblock` first appends every counter the register does not cover, then clears the block and audits `numbering.unblocked`; a floor raised by hand is appended to the register in the same way.
 
 ## 9. Recovery
 
@@ -211,7 +211,7 @@ Only the Owner, through Pengaturan → Backup & Pemulihan; never automatic, neve
    - every member checksum;
    - the archive allowlist: no absolute paths, no `..`, no links, sizes as in the manifest;
    - the schema version: equal to or older than this release. A newer one is refused.
-3. **Show** the package time, size, counts (products, sales, documents) and the last number per outlet. Also show what will be lost: sales, documents and changes recorded after that time, counted on the live database.
+3. **Show** the package time, size, counts (products, sales, documents) and the last number per outlet. Also show what will be lost: sales, documents and changes recorded after that time, counted on the live database. The package time has one-second resolution, so a record made in the same second counts as lost (`>=`): the count may be one too high, never too low.
 4. **Confirm:** the Owner's password is required again (`password.confirm`, within 5 minutes), then the word `PULIHKAN` typed exactly.
 5. **Capacity:** free disk must be at least 2.5 × the decrypted size, else `DISK_LOW` and nothing changes.
 6. **Maintenance:** the worker writes `control/recovery.json`. The web app then answers every request except the recovery progress page with the maintenance page "Sedang memulihkan data".
@@ -236,9 +236,19 @@ Only the Owner, through Pengaturan → Backup & Pemulihan; never automatic, neve
     - `/up` answers.
 
     Then the maintenance switch is removed and `recovery.completed` is audited.
-13. **On failure before step 11:** the temporary database and folder are removed and the live data was never touched. **During step 11:** the previous names are restored. In both cases the run ends `FAILED` with the reason, and the maintenance switch is removed only when the live database is verified.
+13. **On failure before step 11:** the temporary database and folder are removed and the live data was never touched. **During or after step 11** (a failed switch, a failed files swap or a failed verification): every move is undone, files first and then the two renames. In both cases the run ends `FAILED` with the reason, and the maintenance switch is removed only when the live database is verified: it answers and still carries its own `system_identity`. When that cannot be shown (a rename that cannot be undone, a live database that does not answer) maintenance stays on with the state `attention` and a message for the operator; nothing is guessed (§9.2).
 
 The previous database and files are kept: `kasir_prev_<timestamp>` and `files/.prev-<timestamp>/`. They are listed on the page; removing them is an operator task after the owner's approval, not an app action. One recovery or backup runs at a time (`ops.lock` and a database advisory lock). Every step has a timeout and is recorded in `recovery_requests` and `ops_events`.
+
+### 9.2 How the worker does it (VS12)
+
+- **Recovery code.** The web process turns the typed code into the 64-byte package key pair with the KDF parameters of the package header (bounded: ops 1..8, memory 8192 KiB up to the moderate limit), checks that the `key_id` matches, seals the pair with `crypto_box_seal` to the worker's public key and stores only the sealed bytes in `recovery_requests.sealed_key`. The worker holds its key pair in memory only and publishes the public half in `control/recovery-seal.json`; a seal file older than `backup.warn.worker_stale_seconds` makes the request fail with `OPS_UNAVAILABLE`. The code is never stored, logged, audited, flashed to the session or put in Inertia props (`dontFlash(['code'])`). The sealed key is cleared when the run starts, on cancel and on expiry.
+- **States.** `QUEUED`, `VALIDATING`, `VALIDATED` (waits up to 30 minutes for the Owner), `CONFIRMED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`, `EXPIRED` (the worker expires an unconfirmed request; requests still active inside a restored database are expired there, since their keys are dead). One active request at a time (unique index) and never beside a backup: `BACKUP_RUNNING`.
+- **Maintenance switch.** `control/recovery.json` is written atomically and carries the state and step. The `RecoveryMaintenance` middleware runs first on every request, needs neither database nor session, and fails closed: an unreadable file means maintenance. `/up` still answers 200 (text) so the platform does not restart the container. The public page `/pemulihan` shows the generic progress only and, after a finished state, sends the browser back to `/` (3 seconds; 20 seconds for a warning or a failure).
+- **Database steps** run as `kasir_recovery` through the `recovery` connection to the maintenance database `postgres` (`RECOVERY_DB_USERNAME`, `RECOVERY_DB_PASSWORD`; without them the default login is used, for development and CI): `CREATE DATABASE`, `ALTER DATABASE ... RENAME`, `ALLOW_CONNECTIONS`, `pg_terminate_backend` and `DROP DATABASE ... WITH (FORCE)` for the temporary names only. `pg_restore` runs with `--no-owner --role=kasir_owner`. Before the renames the switch closes connections to both databases and ends their sessions (up to `switch_attempts`).
+- **Bookkeeping.** The restored database does not know the backups made since its package, nor the pre-recovery backup. Their rows (`backup_runs`, `backup_keys`, `backup_transfers`) are carried over from the previous database after the switch, so no package file is orphaned and the page keeps its history. A failure there is recorded in `ops_events` and does not fail the recovery. The audit entries of a recovery are written through the recovery role, as the database owner, into the database that is live at that moment (`kasir_ops` has no right on `audit_logs`); the previous database keeps its own audit trail.
+- **Upload.** `BKP-UPLOAD` stores a package from a drive in `incoming/` in sequential chunks (4 MiB; `backup_uploads` tracks the progress). The server hashes with an incremental SHA-256 context and compares it with the browser's SHA-256 at completion, then reads the plain header. An upload expires after 24 hours; the worker removes expired files that no active request uses. An interrupted upload resumes from the chunk the server already holds.
+- **Drill.** A drill runs steps 1–3 and 8–10 only; the live database, the live files and the maintenance switch are untouched, and its temporary database and folder are removed whatever the outcome.
 
 ### 9.1 Restore drill (Uji pemulihan)
 The same steps 1–3 and 8–10 with the owner's code, into a temporary database and folder that are then removed. The live data and the maintenance switch are never touched. It replaces the operator drill of [07 §6](07-DEPLOYMENT.md#6-backups-and-restore) and is due monthly; the page shows the date of the last passed drill.
@@ -301,7 +311,7 @@ Real PostgreSQL 18 in CI with `pg_dump` and `pg_restore` 18.
 | FT-BACKUP-02 | Backup creation:<ul><li>a package is created, encrypted (no plaintext member is found in it) and verified;</li><li>its manifest and checksums are correct;</li><li>retention keeps 7/4/12 and never deletes the last verified package;</li><li>`DISK_LOW` stops before any write.</li></ul> |
 | FT-BACKUP-03 | Rejected packages: tampered, truncated, wrong key, another app, newer schema, path traversal, oversized member, links. Each is refused with no change. |
 | FT-RECOVERY-01 | A full database and files recovery into a new database, with the switch and the previous database kept:<ul><li>inventory, cost and financial totals are identical after recovery;</li><li>the restore guard and numbering are preserved;</li><li>numbers issued after the backup are never reissued;</li><li>no register means `numbering_blocked`.</li></ul> |
-| FT-RECOVERY-02 | Failure at each step leaves the live database and files unchanged, and the maintenance switch is cleared. |
+| FT-RECOVERY-02 | Failure at each step leaves the live database and files unchanged, and the maintenance switch is cleared once the live database is verified. When it cannot be verified, maintenance stays on with the state `attention`. |
 | FT-RECOVERY-03 | A backup and a recovery requested together run one at a time. The shared lock blocks a second worker. |
 | FT-DEPLOY-01 | The image does not migrate on start. Repeated container starts keep data. The image smoke runs two deploys over the same database and volume and compares counts. |
 | E2E-BACKUP-01 | The Owner sees the screen and makes a backup. Saving through the File System Access API reaches `FILE_VERIFIED`, with Chromium's save picker stubbed to a test file. The download fallback is shown when the API is missing. A cancelled save is not marked valid. |

@@ -30,7 +30,8 @@ class BackupKeyController
         $active = BackupEncryptionKey::query()->where('active', true)->first(['id', 'key_id', 'created_at']);
 
         return Inertia::render('admin/backup-key', [
-            'key' => [
+            // Not named "key": React drops a prop of that name.
+            'current' => [
                 'set' => $active !== null,
                 'keyId' => $active?->key_id,
                 'since' => $active?->created_at?->utc()->format('Y-m-d\TH:i:s\Z'),

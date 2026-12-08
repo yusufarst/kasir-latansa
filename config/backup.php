@@ -68,4 +68,28 @@ return [
 
     // Connection of the ops worker (config/database.php `ops`).
     'ops_connection' => 'ops',
+
+    // Chunked package upload from a drive (docs/09 §9 step 1, BKP-UPLOAD). Chunks stay well under the
+    // 12 MB request limit of docs/07; they arrive in order so the server hashes as they come.
+    'upload' => [
+        'max_bytes' => 20 * 1024 * 1024 * 1024,
+        'chunk_bytes' => 4 * 1024 * 1024,
+        'ttl_hours' => 24,
+    ],
+
+    // Recovery (docs/09 §9, §9.1).
+    'recovery' => [
+        // Connection of kasir_recovery to the maintenance database: it creates and renames databases.
+        'connection' => 'recovery',
+        // A request waits this long for the Owner's confirmation before it expires.
+        'request_ttl_minutes' => 30,
+        // Free disk needed on the files volume: this many times the decrypted size (docs/09 §9 step 5).
+        'disk_factor' => 2.5,
+        // A decrypted package may not be larger than this (guards the extraction).
+        'max_plain_bytes' => 64 * 1024 * 1024 * 1024,
+        // How long the finished state stays on the public progress page.
+        'status_keep_minutes' => 60,
+        // The switch retries ending the live sessions this many times before it gives up (and undoes itself).
+        'switch_attempts' => 5,
+    ],
 ];

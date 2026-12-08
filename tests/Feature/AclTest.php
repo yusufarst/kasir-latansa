@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Permissions;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
 
 /*
  * FT-ACL-01 (grows each slice): every built contract route answers each role by permissions.json;
@@ -48,6 +49,10 @@ function aclParams(object $test): array
         'shift' => 1,
         'count' => 1,
         'line' => 1,
+        'run' => '00000000-0000-4000-8000-000000000001', // a backup that does not exist: the Owner passes the gate and meets 404
+        'upload' => '00000000-0000-4000-8000-000000000002', // an upload and a recovery request that do not exist: 404 for the Owner
+        'index' => 0,
+        'request' => '00000000-0000-4000-8000-000000000003',
     ];
 }
 
@@ -75,11 +80,16 @@ describe('FT-ACL-01', function () {
             $params = array_intersect_key(aclParams($this), array_flip(Route::getRoutes()->getByName($route['name'])->parameterNames()));
             $missing = array_diff(Route::getRoutes()->getByName($route['name'])->parameterNames(), array_keys($params));
             expect($missing)->toBe([], "add a value for {$route['name']} parameters to aclParams()");
-            $url = route($route['name'], $params);
+            // A signed route (the backup download) is called with a valid signature made for the caller, so only the
+            // permission decides between 403 and anything else.
+            $signed = in_array('signed:relative', Route::getRoutes()->getByName($route['name'])->gatherMiddleware(), true);
 
             foreach ($this->users as $role => $user) {
                 $this->flushSession();
                 $allowed = Permissions::allows($user, $route['perm']);
+                $url = $signed
+                    ? URL::signedRoute($route['name'], $params + ['u' => $user->id], absolute: false)
+                    : route($route['name'], $params);
                 $response = $this->actingAs($user)
                     ->withSession(['auth.password_confirmed_at' => time()])
                     ->json($route['method'], $url, []);

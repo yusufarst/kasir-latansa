@@ -20,8 +20,10 @@ use Illuminate\Validation\ValidationException;
  */
 class BackupTransferController
 {
-    public function store(Request $request, BackupRun $run): JsonResponse
+    public function store(Request $request, string $run): JsonResponse
     {
+        // Looked up by its public UUID after the permission check, so a role without backup.manage learns nothing.
+        $run = BackupRun::query()->where('uuid', $run)->firstOrFail();
         $request->merge([
             'sha256' => is_string($request->input('sha256')) ? strtolower(trim($request->input('sha256'))) : $request->input('sha256'),
             'reason' => $this->clean($request->input('reason')),
