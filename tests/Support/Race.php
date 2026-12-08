@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use App\Support\Ops\SystemIdentity;
 use Closure;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +45,15 @@ final class Race
         DB::disconnect();
         config(['database.connections.pgsql.database' => $database]);
         DB::purge('pgsql');
+
+        // docs/09 §4: migrate:fresh refuses a database that holds sales and has no identity row, and the
+        // previous scenario's committed sales are exactly that. This database is disposable by construction
+        // (its name comes from RACE_DATABASE), so it is wiped by hand in that case; a scenario that needs an
+        // identity row inserts it after this call.
+        $identity = app(SystemIdentity::class);
+        if ($identity->state(fresh: true) === SystemIdentity::UNKNOWN && $identity->hasSales()) {
+            DB::unprepared('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+        }
         Artisan::call('migrate:fresh', ['--force' => true]);
     }
 

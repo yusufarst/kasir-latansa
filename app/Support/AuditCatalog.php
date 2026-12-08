@@ -71,6 +71,13 @@ final class AuditCatalog
             'unit.created' => 'Satuan ditambahkan',
             'unit.updated' => 'Satuan diubah',
             'numbering.raised' => 'Nomor dokumen dinaikkan',
+            'schema.migrated' => 'Skema database dimigrasi',
+        ],
+        'Backup' => [
+            'backup.key_set' => 'Kunci backup diatur',
+            'backup.requested' => 'Backup manual diminta',
+            'backup.downloaded' => 'Berkas backup diunduh',
+            'backup.transfer' => 'Salinan backup dicatat',
         ],
         'Persetujuan' => [
             'approval.granted' => 'Persetujuan diberikan',

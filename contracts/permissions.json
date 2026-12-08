@@ -30,6 +30,7 @@
     "settings.manage": { "label": "Pengaturan outlet", "desc": "Outlet and receipt settings, negative-stock policy, payment methods and units." },
     "users.manage": { "label": "Kelola pengguna", "desc": "Create users, assign roles and outlets, reset passwords, deactivate (R2, R3)." },
     "audit.view": { "label": "Lihat log aktivitas", "desc": "Read the audit log." },
+    "backup.manage": { "label": "Backup & pemulihan", "desc": "Owner only (docs/09 §11): backup key, backups, external copies, restore drill and recovery. Never granted to another role." },
     "approvals.give": { "label": "Memberi persetujuan", "desc": "Approve requests with a PIN; the approver also needs the target permission (R5)." }
   },
   "roles": {

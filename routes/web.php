@@ -8,6 +8,9 @@
 
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AuditController;
+use App\Http\Controllers\Admin\BackupController;
+use App\Http\Controllers\Admin\BackupKeyController;
+use App\Http\Controllers\Admin\BackupTransferController;
 use App\Http\Controllers\Admin\OutletController;
 use App\Http\Controllers\Admin\PaymentMethodController;
 use App\Http\Controllers\Admin\UnitController;
@@ -151,6 +154,20 @@ Route::middleware('auth')->group(function () {
         Route::put('/units/{unit}', [UnitController::class, 'update'])->whereNumber('unit')->name('units.update');
     });
     Route::get('/admin/audit', AuditController::class)->middleware('perm:audit.view')->name('admin.audit.index');
+
+    // Backup & pemulihan (VS12, docs/09 §7, §11): Owner only. The key page needs a recent password confirmation;
+    // the download needs a signed URL and the Owner session.
+    Route::middleware('perm:backup.manage')->prefix('admin/backup')->name('admin.backup.')->group(function () {
+        Route::get('/', [BackupController::class, 'index'])->name('index');
+        Route::post('/', [BackupController::class, 'store'])->name('store');
+        Route::middleware('password.confirm')->group(function () {
+            Route::get('/key', [BackupKeyController::class, 'edit'])->name('key.edit');
+            Route::post('/key', [BackupKeyController::class, 'store'])->name('key.store');
+        });
+        Route::post('/{run:uuid}/link', [BackupController::class, 'link'])->whereUuid('run')->middleware('throttle:30,1')->name('link');
+        Route::get('/{run:uuid}/download', [BackupController::class, 'download'])->whereUuid('run')->middleware('signed:relative')->name('download');
+        Route::post('/{run:uuid}/transfers', [BackupTransferController::class, 'store'])->whereUuid('run')->name('transfers.store');
+    });
     Route::get('/settings/device', [DeviceController::class, 'edit'])->name('device.test');
     Route::get('/settings/device/test-receipt', [DeviceController::class, 'testReceipt'])->name('device.test-receipt');
 

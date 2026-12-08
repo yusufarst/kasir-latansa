@@ -31,5 +31,6 @@ enum Permission: string
     case SettingsManage = 'settings.manage';
     case UsersManage = 'users.manage';
     case AuditView = 'audit.view';
+    case BackupManage = 'backup.manage';
     case ApprovalsGive = 'approvals.give';
 }

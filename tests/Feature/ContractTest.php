@@ -13,15 +13,23 @@ use Illuminate\Support\Str;
 const NOT_YET_BUILT_ROUTES = ['outlet.switch', 'stock.corrections.store',
     'products.labels', 'products.quick-store', 'products.import.create', 'products.import.template',
     'products.import.preview', 'products.import.store', 'reports.export',
+    // VS12 (docs/09): built with the backup screen and the recovery flow.
+    'admin.backup.index', 'admin.backup.store', 'admin.backup.link', 'admin.backup.download',
+    'admin.backup.transfers.store', 'admin.backup.key.edit', 'admin.backup.key.store',
+    'admin.backup.uploads.store', 'admin.backup.uploads.chunk', 'admin.backup.uploads.complete',
+    'admin.recovery.store', 'admin.recovery.show', 'admin.recovery.confirm', 'admin.recovery.cancel',
+    'recovery.status',
 ];
 
 const NOT_YET_BUILT_SCREENS = [
     'SCR-POS-DISCOUNT', 'SCR-QREG', 'SCR-IMPORT',
+    'SCR-BACKUP', 'SCR-BACKUP-KEY', 'SCR-RECOVERY', 'SCR-MAINTENANCE',
 ];
 
 const NOT_YET_BUILT_TESTS = [
     'E2E-POS-03', 'E2E-POS-05',
     'FT-IMPORT-01', 'FT-PROD-02',
+    'FT-BACKUP-01', 'FT-BACKUP-02', 'FT-BACKUP-03', 'FT-RECOVERY-01', 'FT-RECOVERY-02', 'E2E-BACKUP-01',
 ];
 
 function contract(string $file): array

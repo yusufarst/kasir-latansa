@@ -1,6 +1,6 @@
 # COMMON-STANDARD — shared baseline for Latansa applications
 
-**Version 1.4.1 · 2026-12-05** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: planning baseline, owner review pending.
+**Version 1.5.0 · 2026-12-05** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: planning baseline, owner review pending.
 
 This file owns everything the two applications share:
 - principles;
@@ -13,7 +13,7 @@ Each application's own documents own only app-specific detail and link here as `
 
 ## 0. Using this standard
 
-- **Conformance.** Each app states the version it conforms to in its README, for example "Conforms to COMMON-STANDARD 1.4.1".
+- **Conformance.** Each app states the version it conforms to in its README, for example "Conforms to COMMON-STANDARD 1.5.0".
 - **Changes.**
   1. Change this file first.
   2. Bump the version: patch for wording, minor for an additive rule or extension, major when apps must change. Before the first release of either app a changed rule counts as minor, because no app has built it yet.
@@ -591,7 +591,7 @@ Both apps use the same behaviour and the same `lib/scanner.ts` module.
   - With "Scanner terpasang" on, scan fields use `inputmode="none"` so touch devices do not raise the keyboard.
   - A **Ketik** button switches the field to `inputmode="search"` until it loses focus.
 - **IS-05 Burst detection.**
-  - A document-level capture-phase listener classifies input as a scan when ≥ 4 printable characters arrive with every gap ≤ the burst gap. The default gap is 35 ms, adjustable 20–80 ms on the device page.
+  - A document-level capture-phase listener classifies input as a scan when ≥ 4 printable characters arrive with every gap ≤ the burst gap. The default gap is 35 ms, adjustable 20–80 ms on the device page. Gaps are measured with the key event's `timeStamp` (with `performance.now()` only when it is 0), never with the time the handler runs, because a busy main thread handles queued keys in a clump; the listener is installed in a layout effect so that it is in place before the first paint.
   - A scan ends with Enter or 100 ms of silence; anything else is typing.
   - The classification controls feedback and protection, not whether lookup happens.
 - **IS-06 Normalization.**
@@ -631,7 +631,7 @@ Both apps use the same behaviour and the same `lib/scanner.ts` module.
   - A miss that needs the server says *Tidak bisa memeriksa barcode. Periksa koneksi.*
 - **IS-20 Testability.**
   - `lib/scanner.ts` has Vitest vectors for thresholds, suffixes, double reads, dialog protection and focus routing.
-  - Playwright drives flows with `hidScan(page, code, { gapMs: 8, suffix: 'Enter' })` and `humanType` (gaps ≥ 80 ms).
+  - Playwright drives flows with `hidScan(page, code)` and `humanType` (gaps ≥ 80 ms). `hidScan` sends the whole burst through the DevTools protocol (`Input.dispatchKeyEvent`) without waiting for each key, as a real scanner does; `keyboard.type` waits for the page between keys and stretches the gaps on a busy page. The `gapMs` option keeps `keyboard.type` for tests that need a slow, human-like burst.
 - **IS-21 Internal codes and labels.**
   - Items without a manufacturer barcode are scanned by their internal code.
   - Labels print the internal code as Code 128, and manufacturer codes as EAN-13/UPC-A, with `picqer/php-barcode-generator`:
@@ -776,9 +776,11 @@ Both apps use the same behaviour and the same `lib/scanner.ts` module.
 |---|---|
 | Project | Coolify project `<slug>`, environment `production` |
 | Network | A dedicated Coolify destination (Docker network) `<slug>-net` on the existing server; Coolify connects its proxy to it; nothing else joins it |
-| Database | Coolify standalone PostgreSQL 18 resource on that destination; public access off; an app login role without superuser, create-database or create-role rights; CPU and memory limits; scheduled backups (§12.5) |
+| Database | Coolify standalone PostgreSQL 18 resource on that destination; public access off; separate identities (§12.10): a non-login owner role, a migration role whose password only the owner holds, an app role with data rights only, a read-only backup role and a recovery role; CPU and memory limits; scheduled backups (§12.5) |
 | Application | Source: the repository through a Coolify **GitHub App** source limited to that repository (watch paths and push webhooks need it; a public-URL source has no watch paths). Branch `main`; Dockerfile build pack with base directory `/deploy`, whose `Dockerfile` is the single line `FROM ghcr.io/yusufarst/<slug>@sha256:<digest>`; auto-deploy on push with watch path `deploy/**`; port 8080; the app's domain; health check `/up`; rolling update; CPU and memory limits; the app's post-deployment command |
-| Start-up | The image's Laravel automations run `migrate --force --isolated` and build caches before the container reports healthy; Traefik routes only to a healthy container, so a failed start leaves the old container serving |
+| Start-up | The image's Laravel automations build caches only (`AUTORUN_LARAVEL_MIGRATION=false`); a container never migrates on start. Migrations run only through the app's migration runner, in a one-off container of the new image, after the owner authorizes them (§12.10). `/up` answers 503 while the image has migrations the database lacks, so an image deployed before its migration never becomes healthy. Traefik routes only to a healthy container, so a failed start leaves the old container serving |
+| Ops worker | A second Coolify application from the same image and digest, without a domain or port, running the app's ops command: scheduled encrypted backups, restore drills and recoveries (§12.5, §12.10). Only it holds the backup and recovery credentials |
+| Host paths | `/srv/latansa/<slug>/{backups,incoming,ledger,control}` for the app, and `/srv/latansa/shared/locks` for the lock shared by both apps' ops workers. Outside Docker volumes, so no deploy or volume cleanup removes them |
 | Logs | Coolify log view; Docker log rotation |
 | Files | A named volume `<slug>-files` mounted at `/var/www/html/storage/app/private`, for product photos and any other app files (§3.7); it survives redeploys and is backed up nightly (§12.5) |
 | Scheduler | One Coolify scheduled task runs `php artisan schedule:run` every minute in the app container (file backup and pruning) |
@@ -802,7 +804,7 @@ Docker Compose is used where it helps: the CI image smoke and the Codespaces pre
 4. **Before merging:**
    - the sibling app's `/up` answers;
    - the latest backup is less than 26 hours old;
-   - releases with migrations get a manual **Back up now** and go out outside business hours.
+   - a release with migrations needs the owner's separate authorization of that migration, a verified pre-migration backup and the app's migration runner (§12.10), and goes out outside business hours.
 5. **After deploying:**
    - `/version` equals the release SHA;
    - the smoke checks pass;
@@ -814,7 +816,8 @@ Docker Compose is used where it helps: the CI image smoke and the Codespaces pre
    - For data damage, follow §12.5.
 
 ### 12.5 Backups and restore
-- **Database:**
+- **App packages (primary, §12.10):** the ops worker makes an encrypted package of the database, the files volume and the numbering register daily at the app's backup time, before authorized migrations and recoveries, and on the Owner's request, and keeps 7 daily, 4 weekly and 12 monthly packages on the host path. The owner copies one to an external drive at least weekly from the app's Backup & Pemulihan page.
+- **Database (secondary):**
   - Coolify scheduled backup of the standalone PostgreSQL resource, daily.
   - Schedules are staggered by at least 30 minutes between the apps; Kasir runs at 02:00 WIB.
   - 14 local copies are kept.
@@ -824,16 +827,16 @@ Docker Compose is used where it helps: the CI image smoke and the Codespaces pre
 - **Files:**
   - `app:backup-files` (scheduler) runs `rclone sync` from `<slug>-files` to the app's bucket under `files/current/`. Replaced or deleted files move to `files/deleted/<date>/`, which is purged after 90 days.
   - It runs after both database backups: Latansa Jogja at 03:00 WIB, Kasir at 03:30 WIB. `app:prune` (§3.7) runs at 04:00 WIB.
-- **Restore drill** (before go-live, then monthly):
+- **Restore drill** (before go-live, then monthly): the Owner runs it in the app with the recovery code (§12.10); the operator drill below remains for a server-side copy.
   1. Restore the latest database backup into a temporary database and the latest file backup into a temporary folder, never production.
   2. Verify them with the app's integrity command or row counts, and check that every stored photo reference has its files.
   3. Record the result privately.
   4. Delete the temporary database and folder.
-- **Incident restore** (owner approval required):
+- **Incident restore** (owner approval required; in the app, by the Owner, following §12.10):
   1. Turn on maintenance mode.
   2. Back up the current database.
   3. Restore into a new database and verify it.
-  4. Switch the connection.
+  4. Switch over only after validation, keeping the previous database and files.
   5. Reconcile anything recorded after the backup time. No number covered by the restore guard (§3.4) is issued until the app's numbering reconciliation has run.
 
   A whole-server restore is never a routine rollback.
@@ -892,6 +895,53 @@ Docker Compose is used where it helps: the CI image smoke and the Codespaces pre
 | Session cookie, cache prefix | `kasir_latansa_session`, `kasir_latansa_` | `latansajogja_session`, `latansajogja_` |
 | Database, app role, local-storage prefix, backup time | `kasir`, `kasir_app`, `kasir.`, 02:00 WIB | `latansajogja`, `latansajogja_app`, `latansajogja.`, 02:30 WIB |
 | Files volume, file backup time | `kasir-latansa-files`, 03:30 WIB | `latansajogja-files`, 03:00 WIB |
+| Ops worker application, host paths | `kasir-latansa-ops`, `/srv/latansa/kasir/` | `latansajogja-ops`, `/srv/latansa/latansajogja/` |
+| Database identities | `kasir_owner`, `kasir_migrator`, `kasir_app`, `kasir_ops`, `kasir_recovery` | `latansajogja_owner`, `latansajogja_migrator`, `latansajogja_app`, `latansajogja_ops`, `latansajogja_recovery` |
+
+### 12.10 Production data protection
+
+Owner directive of 2026-12-05, permanent for both apps and for every agent. Kasir Latansa's [docs/09-DATA-PROTECTION.md](docs/09-DATA-PROTECTION.md) is the reference design; each app's own document holds its details.
+
+- **No agent touches live data.**
+  - Coding agents never receive production database credentials. This covers Claude Code, Codex, Antigravity, Jules, subagents and future automated tools.
+  - They never query, browse, clone, migrate, correct or restore a production database, and never handle real records.
+  - Development and tests use disposable synthetic databases (Cloud sessions, Actions, Codespaces). No permanent staging.
+  - Hostinger and Coolify connectors and terminals are used read-only by coding sessions; they are not a way around this rule.
+- **Separate identities, least privilege:**
+  - a non-login owner of the schema;
+  - a migration role whose password only the owner holds;
+  - the app role with data rights only: no DDL, no `TRUNCATE`, no delete on business tables;
+  - a read-only backup role (`pg_read_all_data`);
+  - a recovery role used only by the ops worker's fixed steps.
+
+  Credentials live only in the runtime configuration of the container that needs them.
+- **Never on a populated production database:**
+  - `migrate:fresh`, `migrate:refresh`, `migrate:reset`, `migrate:rollback`, `db:wipe`;
+  - seeders and demo data;
+  - `DROP DATABASE`, `DROP SCHEMA`, `TRUNCATE`, unapproved `DROP TABLE` or `DROP COLUMN`, and mass `DELETE` or `UPDATE`;
+  - a restore over the active database;
+  - removing database, files, backup or ledger storage; `docker compose down -v`; volume or system prune; unrelated cleanup.
+
+  They are refused by permissions, by a database-identity check (not `APP_ENV` alone), by guards in code and by procedure. A destructive command is never a workaround for a failed migration or deployment.
+- **Schema changes:**
+  - additive and backward compatible;
+  - tested on disposable databases from empty and from the previous schema;
+  - documented with a forward-recovery step;
+  - authorized by the owner separately from the release;
+  - preceded by a verified backup;
+  - run by the migration runner. A container never migrates on start.
+- **Backups:**
+  - an encrypted package with standard tools: `pg_dump`, plus the files and the numbering register, a manifest and checksums. Authenticated encryption from libsodium, with a key derived from an owner-held recovery code; no custom cryptography;
+  - verified before it is called valid; retained 7/4/12; on host paths no deploy removes;
+  - copied by the owner to an external drive at least weekly through the browser's save dialog, with the written file's SHA-256 checked and the external copy confirmed by the owner;
+  - both apps' ops workers take the shared lock `/srv/latansa/shared/locks/ops.lock` for every backup and recovery.
+- **Recovery:**
+  - Owner only, with reauthentication and an explicit confirmation;
+  - maintenance mode, then a pre-recovery backup;
+  - restore into a new database and folder, validation, numbering reconciliation, then a switch that keeps the previous database and files;
+  - never automatic, never on a failed deployment.
+- **Numbers are never reused after a restore** (§3.4). An issuance register outside the database supplies the floors. Issuing is blocked when reconciliation is unreliable.
+- **Deployments** never recreate or erase databases, files or backups. Containers are replaceable; data is not.
 
 ## 13. AI agents and cost policy
 
@@ -949,6 +999,7 @@ Rules:
 | Design Taste | `Leonxlnx/taste-skill` | MIT | S | Marketing-site style; its SKILL.md registers a Stop hook that runs Node |
 | UX/UI Principles | `uxuiprinciples/agent-skills` | None published | S | No license; its useful tools need a paid API key |
 | Graphify | `Graphify-Labs/graphify` | Apache-2.0 and MIT | S | Its hooks fetch and run PyPI code on every tool call; little value at this size |
+| codebase-memory-mcp | `DeusData/codebase-memory-mcp`, release v0.12.1 | MIT | B, Cloud only | Pinned release, SHA-256 checked; CLI mode or a user-scope MCP registration, never its `install` command; no hooks, watcher, UI or auto-index; index and cache outside the repository; `.cbmignore`; never on the owner's laptop or a server |
 
 Already in use: Context7 (version-specific documentation), Playwright (CI only, §10) and the DesainPakeAI CLI (§13.2).
 
@@ -1094,6 +1145,18 @@ The volume and scheduler entries Latansa Jogja had registered in §14 are now sh
 - Latansa Jogja completed its final read-only comparison against 1.2.1 on 2026-12-05: it fixed the deviations it found in its own documents and contracts, and its two proposals, with Kasir's refinements, are the first three rows of the 1.3.0 table.
 - Consistency is claimed once Latansa Jogja states 1.4.1 and records the SHA-256 of this file.
 
+**Changes for 1.5.0.** They come from the owner's directive "Permanent production data protection, external backup, safe recovery and autonomous CI/CD" of 2026-12-05. Kasir Latansa coordinates the shared infrastructure.
+
+| Area | Proposed by | Rule |
+|---|---|---|
+| No agent access to live data; separate database identities; destructive operations refused by identity, permission, code and procedure | Owner directive; Kasir design | §12.10, §12.3 |
+| No migration on container start; owner-authorized migration runner with a verified backup | Owner directive | §12.3, §12.4, §12.10 |
+| Ops worker, host paths, encrypted app packages, external copies, shared ops lock, in-app restore drill and recovery | Owner directive; Kasir design | §12.3, §12.5, §12.9, §12.10 |
+| Code graph tool `codebase-memory-mcp`, pinned and cloud-only (owner directive "Codebase Memory MCP") | Latansa Jogja | §13.1 |
+| Scanner gaps from the event time stamp, listener in a layout effect, burst helper over the DevTools protocol (first-character loss, Kasir KSR-01) | Kasir (diagnosis); verified independently by Latansa Jogja | §8 |
+
+**Status:** Kasir Latansa states 1.5.0 from slice VS12. Latansa Jogja adopts it in its next slice and records the SHA-256 of this file.
+
 | Version | Date | Change |
 |---|---|---|
 | 1.0.0 | 2026-12-04 | First canonical baseline, reconciled from both planning sets |
@@ -1104,3 +1167,4 @@ The volume and scheduler entries Latansa Jogja had registered in §14 are now sh
 | 1.3.0 | 2026-12-05 | Latansa Jogja's final comparison and Kasir's rendered check: on phones no menu button in the top app bar beside a bottom bar that shows **Menu**, the logo instead of the title on the bottom bar's destinations, no avatar, and the account menu at the foot of the drawer (§5.3, §6.4); all table columns at the wide breakpoint only where the panel fits them (§5.2); every page finished before the lock is released, and open dialogs drawn as modals in canvas snapshots (§13.2) |
 | 1.4.0 | 2026-12-05 | Owner's final correction: independent product identities on one design system, with shared and brand tokens, Latansa Warm Bronze for Kasir Latansa, brand rules, letter-mark favicons and separate token files (§0, §1, §3.6, §5.4, §6.1–§6.4); role labels and least privilege (§4); role start pages (§5.4); a creation sub-item in a navigation group (§5.3); motion verification (§7); DesainPakeAI as a reference only and interactive HTML previews (§13.2, §13.3) |
 | 1.4.1 | 2026-12-05 | Owner-approved technical UX amendment: a toast never covers a sticky action bar or the primary action (§5.4); preview overlays below the strip, no other strip controls, preview-only controls never in production (§13.3); adaptive model routing (§13) |
+| 1.5.0 | 2026-12-05 | Owner's production data protection directive: database identities and start-up without migrations (§12.3), migration authorization (§12.4), app packages and external copies (§12.5), names (§12.9), production data protection (§12.10); scanner timing and the burst test helper (§8); code graph tool (§13.1) |

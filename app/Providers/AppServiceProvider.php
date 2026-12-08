@@ -2,15 +2,34 @@
 
 namespace App\Providers;
 
+use App\Console\Guarded\GuardedDumpCommand;
+use App\Console\Guarded\GuardedFreshCommand;
+use App\Console\Guarded\GuardedMigrateCommand;
+use App\Console\Guarded\GuardedRefreshCommand;
+use App\Console\Guarded\GuardedResetCommand;
+use App\Console\Guarded\GuardedRollbackCommand;
+use App\Console\Guarded\GuardedSeedCommand;
+use App\Console\Guarded\GuardedWipeCommand;
 use App\Models\User;
 use App\Support\Audit;
 use App\Support\Database\PostgresConcurrencyErrorDetector;
+use App\Support\Ops\BackupFreshness;
+use App\Support\Ops\SystemIdentity;
+use App\Support\Ops\VerifiedBackups;
 use App\Support\OutletContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
+use Illuminate\Database\Console\DumpCommand;
+use Illuminate\Database\Console\Migrations\FreshCommand;
+use Illuminate\Database\Console\Migrations\MigrateCommand;
+use Illuminate\Database\Console\Migrations\RefreshCommand;
+use Illuminate\Database\Console\Migrations\ResetCommand;
+use Illuminate\Database\Console\Migrations\RollbackCommand;
+use Illuminate\Database\Console\Seeds\SeedCommand;
+use Illuminate\Database\Console\WipeCommand;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
@@ -33,11 +52,44 @@ class AppServiceProvider extends ServiceProvider
 
         // Deadlock and serialization retries by SQLSTATE, not by message text (docs/03 §5).
         $this->app->singleton(ConcurrencyErrorDetector::class, PostgresConcurrencyErrorDetector::class);
+
+        // Database identity (docs/09 §4), read once per request.
+        $this->app->scoped(SystemIdentity::class);
+
+        // kasir:migrate asks whether a verified backup is fresh enough (docs/09 §5). Until the backup engine
+        // (docs/09 §6) replaces this binding the answer is always no, so a production schema never changes.
+        $this->app->bind(BackupFreshness::class, VerifiedBackups::class);
+
+        $this->guardDestructiveCommands();
+    }
+
+    /**
+     * The identity half of docs/09 §4. Laravel's own flags (DB::prohibitDestructiveCommands, below) only
+     * follow APP_ENV, so each destructive command is swapped for a subclass that also asks the
+     * connected database (App\Support\Ops\DestructiveGuard) when it runs. extend() replaces the
+     * instance even though the framework registers these commands in deferred providers, and the check
+     * lives inside the command, so it holds for the console, Artisan::call, nested calls and tests alike.
+     */
+    private function guardDestructiveCommands(): void
+    {
+        foreach ([
+            FreshCommand::class => GuardedFreshCommand::class,
+            RefreshCommand::class => GuardedRefreshCommand::class,
+            ResetCommand::class => GuardedResetCommand::class,
+            RollbackCommand::class => GuardedRollbackCommand::class,
+            WipeCommand::class => GuardedWipeCommand::class,
+            SeedCommand::class => GuardedSeedCommand::class,
+            DumpCommand::class => GuardedDumpCommand::class,
+            MigrateCommand::class => GuardedMigrateCommand::class,
+        ] as $framework => $guarded) {
+            $this->app->extend($framework, fn ($command, $app) => $app->make($guarded));
+        }
     }
 
     public function boot(): void
     {
         Date::use(CarbonImmutable::class);
+        // APP_ENV half of docs/09 §4; the database-identity half is guardDestructiveCommands().
         DB::prohibitDestructiveCommands($this->app->isProduction());
         Model::preventLazyLoading(! $this->app->isProduction());
 

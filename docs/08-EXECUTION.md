@@ -50,7 +50,7 @@ This file is authoritative for slice order, checkpoints, blockers, scope cuts, t
 | B-04 | Coolify setup, 07 §3 steps 2–10, by the Hostinger Agent or the owner, each step approved | VS11 | No production deploy |
 | B-05 | DNS record for `kasir.latansajogja.co.id` after a conflict check | VS11 | No TLS on the production hostname |
 | B-06 | D-08 answered: release authorization, and Concurrent builds = 1 approved | First release | The release PR waits; production is unchanged |
-| B-07 | Real scanners, thermal printer and counter device | VS13 | Hardware readiness not claimed (G-11) |
+| B-07 | Real scanners, thermal printer and counter device | VS14 | Hardware readiness not claimed (G-11) |
 | B-08 | Go-live data: user list, product list with prices, opening stock (D-07) | Go-live day | Go-live slips or starts with a partial catalog plus quick registration |
 | B-09 | Owner decisions D-02…D-09 and the 2FA part of D-10 ([01 §7](01-PRODUCT.md#7-owner-decisions)); D-01 (costing on) and the logo part of D-10 were decided 2026-12-05 | Their "needed by" | Build defaults stay; reported as pending |
 | B-10 | Off-server backup destination, one provider shared with Latansa Jogja (D-09) | Go-live | Gap reported; weekly manual download meanwhile |
@@ -58,7 +58,7 @@ This file is authoritative for slice order, checkpoints, blockers, scope cuts, t
 
 ## 3. Vertical slices
 
-Estimates are agent hours including CI waits. P1 slices are never cut; P2 lives only in VS12.
+Estimates are agent hours including CI waits. P1 slices are never cut; P2 lives only in VS13. VS12 (production data protection, backup and recovery) was added by the owner's directive of 2026-12-05 and is mandatory before the first release.
 
 | ID | Slice | Scope | Tests | Est. |
 |---|---|---|---|---|
@@ -73,9 +73,10 @@ Estimates are agent hours including CI waits. P1 slices are never cut; P2 lives 
 | VS8 | Issue and count | SCR-ISSUE; SCR-COUNTS, SCR-COUNT (scan counting, review, post with approval, cancel); C-05…C-09 | FT-INV-01 (issue), FT-INV-02, E2E-INV-01 (issue), E2E-INV-02 | 3.5 |
 | VS9 | Beranda and reports | SCR-HOME: the Owner's executive composition (W-12: today figures, payment methods, hourly bar chart with its table, best sellers with thumbnails, attention list) and the Admin Operasional's operational composition (W-12A: work queues, quick actions, open shifts, latest stock documents); SCR-REPORTS (BR-30 tabs; costing only with flag) | FT-RPT-01, E2E-RPT-01, E2E-OPS-01 | 2.5 |
 | VS10 | Administration and device | SCR-ADMIN, SCR-ADMIN-OUTLET, SCR-ADMIN-PAY, SCR-ADMIN-UNITS, SCR-AUDIT, SCR-DEVICE (scanner diagnostics and threshold, "Scanner terpasang", paper width, test receipt) | FT-ADMIN-01, FT-AUDIT-01, E2E-ADMIN-01, E2E-DEVICE-01, E2E-ROLE-01 | 2.5 |
-| VS11 | Release and first deploy | Root `Dockerfile`, `release.yml` (image smoke, release PR, `gate` status), `smoke.yml`, `deploy/Dockerfile`; GitHub G1–G3; server setup through the Hostinger Agent (07 §3, §12; B-03…B-06), including the files volume and the scheduled task; `app:backup-files`; `kasir:numbering-floor`; first release PR merged on owner authorization; `kasir:install`; backup and restore drill with files | FT-OPS-01 (complete), FT-PHOTO-01 (file copy), G-01…G-10 | 3 + owner |
-| VS12 | P2 by value | Build in this order and stop where the clock says (section 5 cuts from the end): quick registration (CAP-11), packs (CAP-09), discount if D-04 allows (CAP-22), split payment (CAP-21), shortcuts and multiplier (CAP-26), denominations (CAP-36), sounds (CAP-27), receipt code (CAP-25), barcode labels (CAP-16), one-line correction, uncounted list and count from item (CAP-42), setup checklist and attention extras (CAP-49), second-tab takeover, outlet switcher if D-02 (CAP-06), installable app (CAP-58), report print and export (CAP-52), CSV/XLSX import (CAP-12) | FT-PROD-02, FT-IMPORT-01, FT-PROD-01 and E2E-PROD-01 (labels), E2E-POS-03, E2E-POS-05, remaining parts of E2E-POS-02 | 6 |
-| VS13 | Hardening and go-live | Full regression; UXT-01/03 timing; accessibility and layout checks (COMMON §5.6, §10); HW-01…HW-06; UXV in the preview Codespace; gate G-01…G-12; real setup in production; go-live | All | 4 |
+| VS11 | Release pipeline | Root `Dockerfile` (no migration on start), `release.yml` (image smoke, release PR, `gate` status), `smoke.yml`, `deploy/Dockerfile`; GitHub G1–G3; `app:backup-files`; `kasir:numbering-floor`. Server setup and the first deployment move to VS14, after VS12 | FT-OPS-01 (complete), FT-PHOTO-01 (file copy) | 3 |
+| VS12 | Production data protection, backup and recovery | [09](09-DATA-PROTECTION.md): database identities and `deploy/sql` bootstrap, destructive guards with `system_identity`, `kasir:migrate` with the migration guard; encrypted packages, the ops worker (`kasir:ops`), schedule and retention, shared ops lock, issuance register; SCR-BACKUP, SCR-BACKUP-KEY, SCR-RECOVERY, SCR-MAINTENANCE with external save and file check; restore drill and recovery with numbering reconciliation; pg client in the image; disaster recovery runbook; COMMON-STANDARD 1.5.0 | FT-DB-01, FT-DB-02, FT-BACKUP-01…03, FT-RECOVERY-01…03, FT-DEPLOY-01, E2E-BACKUP-01 | 10 |
+| VS13 | P2 by value | Build in this order and stop where the clock says (section 5 cuts from the end): quick registration (CAP-11), packs (CAP-09), discount if D-04 allows (CAP-22), split payment (CAP-21), shortcuts and multiplier (CAP-26), denominations (CAP-36), sounds (CAP-27), receipt code (CAP-25), barcode labels (CAP-16), one-line correction, uncounted list and count from item (CAP-42), setup checklist and attention extras (CAP-49), second-tab takeover, outlet switcher if D-02 (CAP-06), installable app (CAP-58), report print and export (CAP-52), CSV/XLSX import (CAP-12) | FT-PROD-02, FT-IMPORT-01, FT-PROD-01 and E2E-PROD-01 (labels), E2E-POS-03, E2E-POS-05, remaining parts of E2E-POS-02 | 6 |
+| VS14 | Hardening and go-live | Full regression; UXT-01/03 timing; accessibility and layout checks (COMMON §5.6, §10); HW-01…HW-06; UXV in the preview Codespace; gate G-01…G-12; server setup through the Hostinger Agent (07 §3, §12; B-03…B-06) with the database identities, the ops worker and its host paths; first release PR merged on owner authorization; `kasir:install`; backup key set by the owner, first external copy confirmed and an in-app restore drill passed; real setup in production; go-live | All | 4 + owner |
 
 ## 4. Readiness-based execution and checkpoints
 
@@ -86,8 +87,8 @@ Owner directive of 2026-12-05: execution is readiness-based, not calendar-based.
 | **CP-1 (M1)** | VS0–VS3 merged: first end-to-end cash sale with receipt green in CI |
 | **CP-2** | VS4–VS8 merged: selling, shift, after-sale and stock flows green; the owner may run the Hostinger Agent setup (07 §3, §12) in parallel |
 | **CP-3** | VS9–VS11 merged: all P1 ready for release on owner authorization; backup and restore drill planned |
-| **CP-4** | VS12 merged or cut: P2 frozen, cuts listed |
-| **CP-5** | VS13 merged: go/no-go with the owner on gate results |
+| **CP-4** | VS13 merged or cut: P2 frozen, cuts listed |
+| **CP-5** | VS14 merged: go/no-go with the owner on gate results |
 
 **Reports** (Indonesian, after each merged slice): project, slices done/total, remaining, verified percentage (merged and CI-verified slices only), active and next task, branch and PR, CI status, blockers, estimate when evidence allows, additional cost (Rp0), production readiness. Status labels, used verbatim: **SEDANG DIKERJAKAN**, **HAMBATAN — BUTUH TINDAKAN ANDA**, **CODING SELESAI — SIAP DEPLOYMENT**, **MENUNGGU OTORISASI DEPLOYMENT**, **VERIFIKASI PRODUCTION**, **PRODUCTION SELESAI — GO LIVE**. *Coding selesai* requires every mandatory slice merged, required CI green, and release artifacts plus deployment instructions ready; then development stops at *menunggu otorisasi deployment*.
 
@@ -97,7 +98,7 @@ Owner directive of 2026-12-05: execution is readiness-based, not calendar-based.
 
 ## 5. Scope cut order
 
-Cut first → last (the reverse of the VS12 build order). A cut removes the feature completely: no menu, button or route. It is listed in the release notes and in FT-CONTRACT-01's cut list (G-05).
+Cut first → last (the reverse of the VS13 build order). A cut removes the feature completely: no menu, button or route. It is listed in the release notes and in FT-CONTRACT-01's cut list (G-05).
 
 1. CAP-12 CSV/XLSX import (fallback: product form with "Simpan & tambah lagi")
 2. CAP-52 report print and CSV export
@@ -149,7 +150,7 @@ strip (Peran, Kurangi gerak, Atur ulang data), demo data and simulated states ne
 Costing is on (D-01, BR-15); the logo is a private asset served by brand.logo (D-10). Product photos follow COMMON-STANDARD
 section 3.7, and every list shows the No. column of section 5.4. Route models and effort as in
 CLAUDE.md (Model routing).
-Build slices VS0 to VS13 in order, exactly as specified by COMMON-STANDARD.md, docs/01-07 and
+Build slices VS0 to VS14 in order, exactly as specified by COMMON-STANDARD.md, docs/01-07 and
 contracts/*.json (authoritative; do not redesign). Build every screen phone first (360x800), then
 tablet and desktop. Work only in Claude Code Cloud sessions and GitHub Actions: no local Docker
 Desktop, no VPS, Coolify or DNS access, no production changes; server work belongs to the owner and

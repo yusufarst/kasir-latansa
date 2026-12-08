@@ -6,6 +6,7 @@ use App\Models\Outlet;
 use App\Models\User;
 use App\Support\Audit;
 use App\Support\Catalog\ReferenceData;
+use App\Support\Ops\SystemIdentity;
 use App\Support\TemporaryPassword;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,8 @@ use Illuminate\Support\Str;
  * docs/03 §10: idempotent first-run installation. Creates the outlet when none exists and the first
  * owner with a temporary password printed once (must_change_password). It never prints or
  * overwrites an existing owner. Reference data (units, payment methods, catalog counter) is added
- * here by the slices that create those tables.
+ * here by the slices that create those tables. It also writes the database identity row
+ * (system_identity, docs/09 §4): production when APP_ENV is production, otherwise disposable.
  */
 class KasirInstall extends Command
 {
@@ -27,12 +29,12 @@ class KasirInstall extends Command
 
     protected $description = 'Install Kasir Latansa: first outlet, reference data and first owner (idempotent)';
 
-    public function handle(): int
+    public function handle(SystemIdentity $identity): int
     {
         $created = [];
         $password = null;
 
-        DB::transaction(function () use (&$created, &$password): void {
+        DB::transaction(function () use (&$created, &$password, $identity): void {
             DB::statement('LOCK TABLE outlets IN EXCLUSIVE MODE');
 
             if (! Outlet::query()->exists()) {
@@ -46,6 +48,13 @@ class KasirInstall extends Command
             }
 
             $this->installReferenceData($created);
+
+            // docs/09 §4: the database says what it is, once and for good. A database that already holds
+            // sales is never marked disposable, whatever APP_ENV says.
+            $environment = app()->isProduction() || $identity->hasSales() ? SystemIdentity::PRODUCTION : SystemIdentity::DISPOSABLE;
+            if ($identity->ensure($environment)) {
+                $created[] = "identitas sistem ({$environment})";
+            }
 
             if (! User::query()->where('role', 'owner')->exists()) {
                 $username = Str::lower((string) ($this->option('owner-username') ?: $this->ask('Username Owner', 'owner')));
