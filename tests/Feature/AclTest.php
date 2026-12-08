@@ -2,7 +2,9 @@
 
 use App\Models\Category;
 use App\Models\Outlet;
+use App\Models\PaymentMethod;
 use App\Models\Product;
+use App\Models\Unit;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Permissions;
@@ -26,6 +28,8 @@ beforeEach(function () {
     ReferenceData::install();
     $this->product = Product::factory()->create();
     $this->category = Category::factory()->create();
+    $this->payMethod = PaymentMethod::query()->where('kind', 'noncash')->firstOrFail();
+    $this->unitRow = Unit::query()->where('code', 'pcs')->firstOrFail();
 });
 
 /** Values for route parameters; a slice that adds a parameter adds its value here. */
@@ -36,6 +40,8 @@ function aclParams(object $test): array
         'variant' => 'mark',
         'product' => $test->product->id,
         'category' => $test->category->id,
+        'method' => $test->payMethod->id,
+        'unit' => $test->unitRow->id,
         'file' => str_repeat('a', 64).'.webp',
         'clientUuid' => '00000000-0000-4000-8000-000000000000',
         'number' => 'LTS1-261205-0001',

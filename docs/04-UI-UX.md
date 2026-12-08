@@ -226,7 +226,7 @@ Built on shadcn Command as [COMMON-STANDARD §5.4](../COMMON-STANDARD.md#54-comp
 | Penjualan | Sale or return number (Kasir: own sales, or any sale by its exact number) | The sale |
 | Dokumen stok | TB, BK and SO numbers (`stock.view`) | The document |
 
-Navigasi and Tindakan are filtered on the client from the user's permissions. Records come from `search` after 2 characters and a 250 ms debounce, at most 5 per group, followed by *Lihat semua di {halaman}* when there are more. A focused scan field (Kasir, Terima, Keluarkan, Hitung, Stok, Produk) keeps Ctrl+K from opening the palette, so a scanner burst is never lost, and Esc returns focus to it.
+Navigasi and Tindakan are filtered on the client from the user's permissions. Records come from `search` after 2 characters and a 250 ms debounce, at most 5 per group with the group total; the Produk group adds *Lihat semua di Produk* when there are more (sales and stock documents are found by number, and their lists filter by date and type instead). A focused scan field (Kasir, Terima, Keluarkan, Hitung, Stok, Produk) keeps Ctrl+K from opening the palette, so a scanner burst is never lost, and Esc returns focus to it.
 
 ## 6. Screen inventory
 
