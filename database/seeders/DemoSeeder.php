@@ -9,6 +9,8 @@ use App\Models\ProductBarcode;
 use App\Models\ProductPack;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
+use App\Support\Ops\DestructiveGuard;
+use App\Support\Ops\SystemIdentity;
 use App\Support\Stock\Receiving;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +20,8 @@ use RuntimeException;
 
 /**
  * Synthetic demo data for CI and the preview Codespace (docs/06 §2, COMMON-STANDARD §12.6).
- * Fictional people only; refuses production (FT-OPS-01). The password and PIN come from
+ * Fictional people only; refuses production (FT-OPS-01) and any database that says production or holds
+ * a sale (FT-DB-02), and marks its database `disposable`. The password and PIN come from
  * DEMO_PASSWORD / DEMO_PIN, otherwise they are generated for this run and printed. Later slices add
  * their own demo records here.
  */
@@ -29,6 +32,11 @@ class DemoSeeder extends Seeder
         if (app()->isProduction()) {
             throw new RuntimeException('DemoSeeder tidak boleh dijalankan di production.');
         }
+        // docs/09 §4: a database that says production, or holds any sale, is refused whatever APP_ENV says.
+        if (($refusal = app(DestructiveGuard::class)->seedRefusal('DemoSeeder')) !== null) {
+            throw new RuntimeException($refusal);
+        }
+        app(SystemIdentity::class)->ensure(SystemIdentity::DISPOSABLE);
 
         $plain = (string) (config('kasir.demo_password') ?: Str::password(14, symbols: false));
         $pin = (string) (config('kasir.demo_pin') ?: str_pad((string) random_int(100000, 999999), 6, '0'));

@@ -73,6 +73,14 @@ jobs:
         run: npx vitest run
       - name: Vite build (Inertia pages in Pest render through the manifest)
         run: npm run build
+      - name: PostgreSQL 18 client (pg_dump and pg_restore for the backup tests, docs/09 §12)
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          echo "KASIR_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/18/bin/pg_dump --version | grep -q 'PostgreSQL) 18\.'
+          /usr/lib/postgresql/18/bin/pg_restore --version | grep -q 'PostgreSQL) 18\.'
       - name: Pest (PostgreSQL 18, includes FT-CONTRACT-01)
         run: php artisan test
       - name: Audits
