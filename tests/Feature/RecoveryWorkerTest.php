@@ -1,0 +1,566 @@
+<?php
+
+use App\Models\BackupEncryptionKey;
+use App\Models\BackupRun;
+use App\Models\OpsEvent;
+use App\Models\Outlet;
+use App\Models\Product;
+use App\Models\RecoveryRequest;
+use App\Models\Unit;
+use App\Support\Backup\BackupEngine;
+use App\Support\Backup\BackupFailure;
+use App\Support\Backup\BackupKey;
+use App\Support\Backup\BackupQueue;
+use App\Support\Backup\OpsLock;
+use App\Support\Backup\OpsWorker;
+use App\Support\Backup\Package;
+use App\Support\Backup\PackageWriter;
+use App\Support\Backup\Recovery\RecoveryControl;
+use App\Support\Catalog\ReferenceData;
+use App\Support\IssuanceRegister;
+use App\Support\Stock\Receiving;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\Support\RecoveryWorld;
+
+/*
+ * FT-RECOVERY-01, FT-RECOVERY-02 and FT-RECOVERY-03 (docs/09 §12) against real PostgreSQL 18: the web app
+ * and the ops worker of the test share one process, as two containers would share a cluster. The live
+ * database of each test is a clone named kasir_w4_<hex>; a recovery makes `<live>_r_<stamp>` and keeps the
+ * old data as `<live>_prev_<stamp>`. Everything is dropped with the test.
+ */
+
+afterAll(fn () => RecoveryWorld::destroyShared());
+
+beforeEach(function () {
+    $this->world = RecoveryWorld::shared();
+    $this->live = $this->world->liveDatabase();
+    $this->root = $this->world->configure($this->live);
+    config(['backup.recovery.request_ttl_minutes' => 30]);
+
+    ReferenceData::install();
+    $this->outlet = Outlet::factory()->create(['code' => 'LTS1', 'allow_negative_stock' => false]);
+    $this->owner = userWithRole('owner', [], ['name' => 'Rina Pemilik']);
+    $this->kasir = userWithRole('cashier', [$this->outlet], ['name' => 'Sari Kasir']);
+    $pcs = Unit::query()->where('code', 'pcs')->value('id');
+    $this->pulpen = Product::factory()->create(['code' => 'P000003', 'name' => 'Pulpen gel', 'price' => 4500, 'unit_id' => $pcs]);
+    $this->kertas = Product::factory()->create(['code' => 'P000001', 'name' => 'HVS A4', 'price' => 52000, 'unit_id' => $pcs]);
+    DB::transaction(fn () => Receiving::post($this->owner, $this->outlet, [
+        ['product_id' => $this->pulpen->id, 'entered_qty_milli' => 10_000, 'unit_cost' => 2000],
+        ['product_id' => $this->pulpen->id, 'entered_qty_milli' => 5_000, 'unit_cost' => 2600],
+        ['product_id' => $this->kertas->id, 'entered_qty_milli' => 3_000, 'unit_cost' => 3333],
+    ]));
+    $this->cash = DB::table('payment_methods')->where('kind', 'cash')->value('id');
+
+    mkdir($this->root.'/files/products/ab', 0700, true);
+    file_put_contents($this->root.'/files/products/ab/photo-1.webp', 'RIFF-synthetic-photo-bytes');
+
+    $this->code = BackupKey::generateCode();
+    $params = BackupKey::newParameters();
+    $public = BackupKey::publicKey(BackupKey::keyPair($this->code, $params));
+    BackupEncryptionKey::query()->create([
+        'key_id' => BackupKey::keyId($public), 'public_key' => $public, 'salt' => $params['salt'],
+        'opslimit' => $params['opslimit'], 'memlimit' => $params['memlimit'], 'active' => true, 'created_by' => $this->owner->id,
+    ]);
+
+    $this->worker = new OpsWorker;
+    $this->worker->processRecoveryRequests(); // publishes the seal key the web app seals to
+    $this->sales = 0;
+});
+
+afterEach(function () {
+    Carbon::setTestNow();
+    $this->world->release($this->live, $this->root);
+});
+
+/** One checkout through the real HTTP route, with the shift opened on first use. */
+function w4Sale(int $price = 4500): void
+{
+    $t = test();
+    if (DB::table('shifts')->where('user_id', $t->kasir->id)->whereIn('status', ['OPEN', 'COUNTED'])->doesntExist()) {
+        $t->actingAs($t->kasir)->post('/shifts', ['opening_float' => 100000, 'client_uuid' => (string) Str::uuid()])->assertRedirect('/pos');
+    }
+    $t->actingAs($t->kasir)->postJson('/pos/checkout', [
+        'client_uuid' => (string) Str::uuid(),
+        'lines' => [['product_id' => $t->pulpen->id, 'qty_milli' => 1000, 'expected_price' => $price]],
+        'payments' => [['payment_method_id' => $t->cash, 'tendered' => 10000]],
+    ])->assertSuccessful();
+    $t->sales++;
+}
+
+/** A verified package made by the real engine, as the Owner would have in the history. */
+function w4Backup(): BackupRun
+{
+    $t = test();
+    usleep(1_100_000); // the package time has one-second resolution: what came before it is a whole second earlier
+    $run = (new BackupEngine)->run(BackupQueue::push('manual', $t->owner->id, 'ops'));
+    expect($run->status)->toBe('VERIFIED', (string) $run->failure_detail);
+    usleep(1_100_000); // and what follows it is a whole second later
+
+    return $run;
+}
+
+/** What must be the same after a recovery: counts and totals of the ledger, costing and money. */
+function w4Fingerprint(string $database): array
+{
+    $world = test()->world;
+    $one = fn (string $sql) => (int) $world->scalar($database, $sql);
+
+    return [
+        'products' => $one('SELECT count(*) FROM products'),
+        'sales' => $one('SELECT count(*) FROM sales'),
+        'sales_total' => $one('SELECT coalesce(sum(grand_total), 0) FROM sales'),
+        'movements' => $one('SELECT count(*) FROM stock_movements'),
+        'stock_qty' => $one('SELECT coalesce(sum(qty_milli), 0) FROM stock_balances'),
+        'stock_value' => $one('SELECT coalesce(sum(value), 0) FROM stock_balances'),
+        'cost_of_sales' => $one('SELECT coalesce(sum(cost_amount), 0) FROM sale_lines'),
+        'payments' => $one('SELECT coalesce(sum(amount), 0) FROM sale_payments'),
+        'users' => $one('SELECT count(*) FROM users'),
+    ];
+}
+
+/** The Owner starts a recovery of a package on the server (RCV-START) and the worker validates it. */
+function w4Start(string $mode, BackupRun|string $source, ?string $code = null): RecoveryRequest
+{
+    $t = test();
+    $response = $t->actingAs($t->owner)->withSession(['auth.password_confirmed_at' => time()])->post('/admin/recovery', [
+        'client_uuid' => (string) Str::uuid(),
+        'mode' => $mode,
+        'source_type' => 'backup',
+        'source' => $source instanceof BackupRun ? $source->uuid : $source,
+        'code' => $code ?? $t->code,
+    ]);
+    $response->assertSessionHasNoErrors();
+    $request = RecoveryRequest::query()->safe()->orderByDesc('id')->firstOrFail();
+    $response->assertRedirect('/admin/recovery/'.$request->uuid);
+    $t->worker->processRecoveryRequests();
+
+    return w4Fresh($request);
+}
+
+function w4Fresh(RecoveryRequest $request): RecoveryRequest
+{
+    DB::purge('pgsql');
+
+    return RecoveryRequest::query()->safe()->where('uuid', $request->uuid)->firstOrFail();
+}
+
+/** The Owner confirms (RCV-CONFIRM or RCV-DRILL) and the worker runs the request. */
+function w4Confirm(RecoveryRequest $request, ?string $phrase = 'PULIHKAN'): RecoveryRequest
+{
+    $t = test();
+    $t->actingAs($t->owner)->withSession(['auth.password_confirmed_at' => time()])
+        ->post('/admin/recovery/'.$request->uuid.'/confirm', ['client_uuid' => (string) Str::uuid(), 'phrase' => $phrase])
+        ->assertSessionHasNoErrors();
+    $t->worker->processRecoveryRequests();
+
+    return w4Fresh($request);
+}
+
+function w4Databases(): array
+{
+    return test()->world->databasesOf(test()->live);
+}
+
+describe('FT-RECOVERY-01 a drill', function () {
+    it('restores into a temporary database, checks it and removes it, leaving the live data untouched', function () {
+        w4Sale();
+        $run = w4Backup();
+        w4Sale(); // after the backup: a drill must not lose it
+        $before = w4Fingerprint($this->live);
+        $files = scandir($this->root.'/files');
+
+        $request = w4Start('drill', $run);
+        expect($request->status)->toBe('VALIDATED')
+            ->and($request->summary['counts']['sales'])->toBe(1)
+            ->and($request->summary['lost']['sales'])->toBe(1)
+            ->and($request->sealed_key)->toBeNull(); // hidden from the model; the column is checked below
+        expect($this->world->scalar($this->live, 'SELECT sealed_key IS NOT NULL FROM recovery_requests'))->toBeTrue();
+
+        $request = w4Confirm($request, null);
+
+        expect($request->status)->toBe('COMPLETED')
+            ->and($this->world->scalar($this->live, 'SELECT sealed_key IS NULL FROM recovery_requests'))->toBeTrue()
+            ->and(collect($request->result['checks'])->every(fn ($c) => $c['ok']))->toBeTrue()
+            ->and(w4Fingerprint($this->live))->toBe($before)
+            ->and(w4Databases())->toBe([$this->live])
+            ->and(scandir($this->root.'/files'))->toBe($files)
+            ->and(RecoveryControl::maintenance())->toBeNull()
+            ->and(auditEvents('recovery.drill_passed'))->toHaveCount(1)
+            ->and(OpsEvent::query()->where('kind', 'recovery.drill_passed')->exists())->toBeTrue();
+    });
+});
+
+describe('FT-RECOVERY-01 a recovery', function () {
+    it('replaces the data with the package, keeps the previous database and never reissues a number', function () {
+        w4Sale();
+        $run = w4Backup();
+        $atBackup = w4Fingerprint($this->live);
+        $instance = $this->world->scalar($this->live, 'SELECT instance_id FROM system_identity');
+        w4Sale(); // SALE-…-0002 exists on paper and in the register, but not in the package
+        $afterBackup = w4Fingerprint($this->live);
+        expect($afterBackup['sales'])->toBe(2);
+
+        $request = w4Start('restore', $run);
+        expect($request->status)->toBe('VALIDATED');
+
+        // The wrong phrase changes nothing; the right one hands the request to the worker.
+        $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => time()])
+            ->post('/admin/recovery/'.$request->uuid.'/confirm', ['client_uuid' => (string) Str::uuid(), 'phrase' => 'pulihkan'])
+            ->assertSessionHasErrors('phrase');
+        expect(w4Fresh($request)->status)->toBe('VALIDATED');
+
+        $request = w4Confirm($request);
+        expect([$request->status, $request->failure_reason, $request->failure_detail])->toBe(['COMPLETED', null, null]);
+        $databases = w4Databases();
+        $previous = collect($databases)->first(fn ($d) => str_contains($d, '_prev_'));
+
+        expect($request->status)->toBe('COMPLETED')
+            ->and($databases)->toHaveCount(2)
+            ->and($previous)->not->toBeNull()
+            ->and(w4Fingerprint($this->live))->toBe($atBackup)       // inventory, cost and money as at the backup
+            ->and(w4Fingerprint($previous))->toBe($afterBackup)       // the old data is kept whole
+            ->and($this->world->scalar($this->live, 'SELECT instance_id FROM system_identity'))->toBe($instance)
+            ->and($this->world->scalar($this->live, 'SELECT numbering_blocked FROM system_identity'))->toBeFalse()
+            ->and($request->previous_database)->toBe($previous)
+            ->and(RecoveryControl::maintenance())->toBeNull()
+            ->and(RecoveryControl::read()['state'])->toBe('completed')
+            ->and(is_file($this->root.'/files/products/ab/photo-1.webp'))->toBeTrue()
+            ->and(collect(scandir($this->root.'/files'))->contains(fn ($f) => str_starts_with($f, '.prev-')))->toBeTrue();
+
+        // Numbers issued after the backup are never reissued: the counter is raised above the register.
+        expect($this->world->scalar($this->live, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(2);
+        expect($request->result['numbering']['blocked'])->toBeFalse()->and($request->result['numbering']['register'])->toBe('ok');
+
+        // The restore guard of docs/09 §4 still holds in the new database: the identity cannot be changed.
+        expect(fn () => $this->world->admin($this->live)->exec("UPDATE system_identity SET environment = 'production'"))->toThrow(PDOException::class);
+
+        // The pre-recovery backup, the audit trail and the bookkeeping are in the database that is now live.
+        expect($this->world->scalar($this->live, "SELECT count(*) FROM backup_runs WHERE kind = 'pre-recovery' AND status = 'VERIFIED'"))->toBe(1)
+            ->and($this->world->scalar($this->live, "SELECT count(*) FROM audit_logs WHERE event = 'recovery.completed'"))->toBe(1)
+            ->and($this->world->scalar($this->live, 'SELECT status FROM recovery_requests WHERE uuid = ?', [$request->uuid]))->toBe('COMPLETED')
+            ->and($this->world->scalar($this->live, 'SELECT count(*) FROM recovery_requests WHERE sealed_key IS NOT NULL'))->toBe(0)
+            ->and($this->world->scalar($previous, 'SELECT count(*) FROM recovery_requests WHERE sealed_key IS NOT NULL'))->toBe(0);
+
+        // The next sale takes number 3, not 2.
+        DB::purge('pgsql');
+        w4Sale();
+        expect($this->world->scalar($this->live, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(3);
+    });
+});
+
+/** A package the engine did not make, in the backups folder and the history: the header and the dump are the test's. */
+function w4Craft(array $header = [], ?string $dump = null): BackupRun
+{
+    $t = test();
+    $key = BackupEncryptionKey::query()->where('active', true)->firstOrFail();
+    $instance = (string) $t->world->scalar($t->live, 'SELECT instance_id FROM system_identity');
+    $name = 'kasir-latansa_'.substr(str_replace('-', '', $instance), 0, 8).'_'.gmdate('Ymd-His').'_manual.klb';
+    $path = config('backup.backups_path').'/'.$name;
+    $writer = new PackageWriter($path, $header + [
+        'instance_id' => $instance,
+        'key_id' => $key->key_id,
+        'kdf_salt' => base64_encode($key->salt),
+        'kdf_opslimit' => (int) $key->opslimit,
+        'kdf_memlimit' => (int) $key->memlimit,
+        'created_at' => gmdate('Y-m-d\TH:i:s\Z'),
+        'kind' => 'manual',
+        'app_version' => 'test',
+        'schema_version' => (string) DB::table('migrations')->orderByDesc('id')->value('migration'),
+        'pg_version' => '18.0',
+    ], $key->public_key);
+    $writer->addString(Package::DB_DUMP, $dump ?? random_bytes(4096));
+    $writer->finish(['counts' => ['products' => 0, 'sales' => 0, 'stock_documents' => 0, 'users' => 0], 'numbering' => []]);
+
+    return BackupRun::query()->create([
+        'uuid' => (string) Str::uuid(), 'kind' => 'manual', 'status' => 'VERIFIED', 'file_name' => $name, 'size' => filesize($path),
+        'sha256' => hash_file('sha256', $path), 'key_id' => $key->key_id, 'finished_at' => now(),
+    ])->refresh();
+}
+
+/** The live data, the databases and the files folder as they were, the maintenance switch off, and why it failed. */
+function w4ExpectUntouched(RecoveryRequest $request, string $reason, array $fingerprint, array $files): void
+{
+    $t = test();
+    $request = w4Fresh($request);
+    expect($request->status)->toBe('FAILED')
+        ->and($request->failure_reason)->toBe($reason)
+        ->and(w4Fingerprint($t->live))->toBe($fingerprint)
+        ->and(w4Databases())->toBe([$t->live])
+        ->and(scandir($t->root.'/files'))->toBe($files)
+        ->and(RecoveryControl::maintenance())->toBeNull()
+        ->and($t->world->scalar($t->live, 'SELECT count(*) FROM recovery_requests WHERE sealed_key IS NOT NULL'))->toBe(0)
+        ->and($t->world->scalar($t->live, "SELECT count(*) FROM audit_logs WHERE event = 'recovery.failed'"))->toBe(1)
+        ->and(OpsEvent::query()->where('kind', 'recovery.failed')->exists())->toBeTrue();
+}
+
+describe('FT-RECOVERY-02 a failure leaves the live data and files as they were', function () {
+    beforeEach(function () {
+        w4Sale();
+        $this->run = w4Backup();
+        $this->before = w4Fingerprint($this->live);
+        $this->files = scandir($this->root.'/files');
+    });
+
+    it('stops with LOCK_TIMEOUT while another process holds ops.lock', function () {
+        $request = w4Start('restore', $this->run);
+        $held = fopen($this->root.'/locks/ops.lock', 'c');
+        expect(flock($held, LOCK_EX | LOCK_NB))->toBeTrue();
+        config(['backup.lock_wait_seconds' => 0]);
+
+        w4Confirm($request);
+        flock($held, LOCK_UN);
+        fclose($held);
+
+        w4ExpectUntouched($request, 'LOCK_TIMEOUT', $this->before, $this->files);
+    });
+
+    it('stops with PRE_BACKUP_FAILED when the backup before the recovery cannot be made', function () {
+        $request = w4Start('restore', $this->run);
+        config(['backup.min_free_bytes' => PHP_INT_MAX]);
+
+        w4Confirm($request);
+
+        w4ExpectUntouched($request, 'PRE_BACKUP_FAILED', $this->before, $this->files);
+        expect($this->world->scalar($this->live, "SELECT count(*) FROM backup_runs WHERE kind = 'pre-recovery' AND status = 'FAILED'"))->toBe(1);
+    });
+
+    it('stops with PACKAGE_INVALID when the package was damaged after it was checked', function () {
+        $request = w4Start('restore', $this->run);
+        $path = config('backup.backups_path').'/'.$this->run->file_name;
+        $handle = fopen($path, 'r+b');
+        fseek($handle, intdiv(filesize($path), 2));
+        $byte = fread($handle, 1);
+        fseek($handle, intdiv(filesize($path), 2));
+        fwrite($handle, chr(ord($byte) ^ 0xFF));
+        fclose($handle);
+
+        w4Confirm($request);
+
+        w4ExpectUntouched($request, 'PACKAGE_INVALID', $this->before, $this->files);
+    });
+
+    it('stops with RESTORE_FAILED when the dump inside is not a dump, and drops the temporary database', function () {
+        $crafted = w4Craft(dump: 'this is not a pg_dump archive');
+        $request = w4Start('restore', $crafted);
+        expect($request->status)->toBe('VALIDATED'); // the package itself is intact: only restoring it fails
+
+        w4Confirm($request);
+
+        w4ExpectUntouched($request, 'RESTORE_FAILED', $this->before, $this->files);
+    });
+
+    it('stops with VALIDATION_FAILED when the restored data fails kasir:integrity', function () {
+        // A package of data whose stock balance no longer matches the stock ledger.
+        $this->world->admin($this->live)->exec('UPDATE stock_balances SET qty_milli = qty_milli + 1000 WHERE product_id = '.$this->pulpen->id);
+        $broken = w4Backup();
+        $before = w4Fingerprint($this->live);
+        $request = w4Start('restore', $broken);
+
+        w4Confirm($request);
+
+        w4ExpectUntouched($request, 'VALIDATION_FAILED', $before, $this->files);
+    });
+
+    it('stops with SWITCH_FAILED when a session on the live database cannot be ended, and leaves it answering', function () {
+        $request = w4Start('restore', $this->run);
+        // A superuser session cannot be ended by the recovery role: the live database cannot be renamed.
+        $held = $this->world->admin($this->live);
+        $held->query('SELECT 1');
+
+        w4Confirm($request);
+        $held = null;
+
+        w4ExpectUntouched($request, 'SWITCH_FAILED', $this->before, $this->files);
+        expect($this->world->scalar($this->live, "SELECT count(*) FROM audit_logs WHERE event = 'recovery.failed'"))->toBe(1);
+    });
+});
+
+describe('FT-BACKUP-03 packages the recovery refuses', function () {
+    beforeEach(function () {
+        w4Sale();
+        $this->before = w4Fingerprint($this->live);
+    });
+
+    it('refuses a package of a newer schema', function () {
+        $request = w4Start('restore', w4Craft(['schema_version' => '2099_01_01_000000_from_the_future']));
+
+        expect($request->status)->toBe('FAILED')->and($request->failure_reason)->toBe('SCHEMA_NEWER')
+            ->and(w4Fingerprint($this->live))->toBe($this->before)->and(w4Databases())->toBe([$this->live]);
+    });
+
+    it('refuses a package of another instance while this one has sales', function () {
+        $request = w4Start('restore', w4Craft(['instance_id' => (string) Str::uuid()]));
+
+        expect($request->status)->toBe('FAILED')->and($request->failure_reason)->toBe('INSTANCE_MISMATCH')
+            ->and(w4Fingerprint($this->live))->toBe($this->before);
+    });
+
+    it('refuses a package that is cut short', function () {
+        $run = w4Craft(dump: random_bytes(200_000));
+        $path = config('backup.backups_path').'/'.$run->file_name;
+        $size = intdiv(filesize($path), 2);
+        $handle = fopen($path, 'r+b');
+        ftruncate($handle, $size);
+        fclose($handle);
+        $run->forceFill(['size' => $size])->save();
+
+        $request = w4Start('restore', $run);
+
+        expect($request->status)->toBe('FAILED')->and($request->failure_reason)->toBe('PACKAGE_INVALID')
+            ->and(w4Fingerprint($this->live))->toBe($this->before);
+    });
+
+    it('refuses a code that does not belong to the package at once, and keeps no trace of it', function () {
+        $run = w4Craft();
+        $other = BackupKey::generateCode();
+
+        $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => time()])->post('/admin/recovery', [
+            'client_uuid' => (string) Str::uuid(), 'mode' => 'drill', 'source_type' => 'backup', 'source' => $run->uuid, 'code' => $other,
+        ])->assertSessionHasErrors(['code' => 'Kode pemulihan tidak cocok dengan kunci backup.'])
+            ->assertSessionMissing('_old_input.code');
+
+        expect(RecoveryRequest::query()->count())->toBe(0)
+            ->and(session()->getOldInput())->not->toHaveKey('code');
+    });
+
+    it('refuses a package whose header is not this app\'s', function () {
+        $run = w4Craft(['app' => 'another-app']);
+
+        $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => time()])->post('/admin/recovery', [
+            'client_uuid' => (string) Str::uuid(), 'mode' => 'drill', 'source_type' => 'backup', 'source' => $run->uuid, 'code' => $this->code,
+        ])->assertSessionHasErrors('form');
+
+        expect(RecoveryRequest::query()->count())->toBe(0);
+    });
+});
+
+describe('FT-RECOVERY-01 numbering after a recovery', function () {
+    it('blocks the numbering when the register is missing, until the floors are set from paper and unblocked', function () {
+        w4Sale();
+        $run = w4Backup();
+        w4Sale(); // number 2 exists on paper, and the register is then lost
+        unlink($this->root.'/ledger/issuance.log');
+
+        $request = w4Confirm(w4Start('restore', $run));
+        $date = $this->world->scalar($this->live, "SELECT business_date::text FROM document_sequences WHERE doc_type = 'SALE'");
+
+        expect($request->status)->toBe('COMPLETED')
+            ->and($request->result['numbering'])->toMatchArray(['blocked' => true, 'register' => 'missing'])
+            ->and($this->world->scalar($this->live, 'SELECT numbering_blocked FROM system_identity'))->toBeTrue()
+            ->and(RecoveryControl::read()['numbering_blocked'])->toBeTrue();
+
+        // Nothing is issued while it is blocked: the checkout is refused, and nothing is written.
+        $sales = $this->world->scalar($this->live, 'SELECT count(*) FROM sales');
+        $this->actingAs($this->kasir)->postJson('/pos/checkout', [
+            'client_uuid' => (string) Str::uuid(),
+            'lines' => [['product_id' => $this->pulpen->id, 'qty_milli' => 1000, 'expected_price' => 4500]],
+            'payments' => [['payment_method_id' => $this->cash, 'tendered' => 10000]],
+        ])->assertStatus(409)->assertJsonPath('error.code', 'NUMBERING_BLOCKED');
+        expect($this->world->scalar($this->live, 'SELECT count(*) FROM sales'))->toBe($sales);
+
+        // The operator sets the floors from the last receipt on paper (number 2), then unblocks.
+        DB::purge('pgsql');
+        expect(Artisan::call('kasir:numbering-floor', ['target' => 'LTS1', 'type' => 'SALE', 'date' => $date, 'last_no' => '2']))->toBe(0);
+        expect(Artisan::call('kasir:numbering-floor', ['target' => 'product-code']))->toBe(0);
+        expect(Artisan::call('kasir:numbering-floor', ['--unblock' => true]))->toBe(0);
+
+        expect($this->world->scalar($this->live, 'SELECT numbering_blocked FROM system_identity'))->toBeFalse()
+            ->and($this->world->scalar($this->live, "SELECT count(*) FROM audit_logs WHERE event = 'numbering.unblocked'"))->toBe(1)
+            ->and(IssuanceRegister::highWaterMarks())->toHaveKey('PRODUCT_CODE');
+
+        // The next sale takes number 3: the one on paper was never reissued.
+        w4Sale();
+        expect($this->world->scalar($this->live, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(3);
+    });
+});
+
+describe('FT-BACKUP-03 a package from a drive', function () {
+    it('is uploaded in chunks, checked by its SHA-256, and then recovered like any other', function () {
+        w4Sale();
+        $run = w4Backup();
+        $file = config('backup.backups_path').'/'.$run->file_name;
+        config(['backup.upload.chunk_bytes' => 65_536]);
+        $owner = fn () => $this->actingAs($this->owner);
+
+        $start = $owner()->postJson('/admin/backup/uploads', ['client_uuid' => $clientUuid = (string) Str::uuid(), 'name' => 'dari-drive.klb', 'size' => filesize($file)])->assertSuccessful();
+        $upload = $start->json('upload');
+        expect($upload['chunks_total'])->toBe((int) ceil(filesize($file) / 65_536))->and($upload['chunks_received'])->toBe(0);
+
+        // Chunks go in order; a chunk sent twice is acknowledged, not written twice; one out of order is refused.
+        $in = fopen($file, 'rb');
+        for ($i = 0; $i < $upload['chunks_total']; $i++) {
+            $chunk = fread($in, 65_536);
+            if ($i === 1) {
+                $owner()->call('PUT', "/admin/backup/uploads/{$upload['uuid']}/chunks/3", [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json'], 'x')->assertStatus(422);
+            }
+            $owner()->call('PUT', "/admin/backup/uploads/{$upload['uuid']}/chunks/{$i}", [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json'], $chunk)->assertSuccessful();
+            if ($i === 0) {
+                $again = $owner()->call('PUT', "/admin/backup/uploads/{$upload['uuid']}/chunks/0", [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json'], $chunk);
+                expect($again->json('upload.chunks_received'))->toBe(1);
+            }
+        }
+        fclose($in);
+
+        // A wrong SHA-256 fails the upload and removes what was stored; the same client_uuid cannot be completed afterwards.
+        $copy = $owner()->postJson('/admin/backup/uploads', ['client_uuid' => (string) Str::uuid(), 'name' => 'rusak.klb', 'size' => 10])->assertSuccessful()->json('upload');
+        $owner()->call('PUT', "/admin/backup/uploads/{$copy['uuid']}/chunks/0", [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json'], str_repeat('a', 10))->assertSuccessful();
+        $owner()->postJson("/admin/backup/uploads/{$copy['uuid']}/complete", ['sha256' => hash('sha256', 'something else')])->assertStatus(422)->assertJsonPath('error.code', 'PACKAGE_INVALID');
+        expect(glob(config('backup.incoming_path')."/upload-{$copy['uuid']}.*"))->toBe([]);
+
+        $done = $owner()->postJson("/admin/backup/uploads/{$upload['uuid']}/complete", ['sha256' => hash_file('sha256', $file)])->assertSuccessful()->json('upload');
+        expect($done['status'])->toBe('COMPLETE')
+            ->and(hash_file('sha256', config('backup.incoming_path')."/upload-{$upload['uuid']}.klb"))->toBe(hash_file('sha256', $file))
+            ->and(auditEvents('backup.uploaded'))->toHaveCount(1)
+            ->and($owner()->postJson('/admin/backup/uploads', ['client_uuid' => $clientUuid, 'name' => 'dari-drive.klb', 'size' => filesize($file)])->json('upload.status'))->toBe('COMPLETE');
+
+        $response = $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => time()])->post('/admin/recovery', [
+            'client_uuid' => (string) Str::uuid(), 'mode' => 'drill', 'source_type' => 'upload', 'source' => $upload['uuid'], 'code' => $this->code,
+        ]);
+        $response->assertSessionHasNoErrors();
+        $this->worker->processRecoveryRequests();
+        $request = w4Fresh(RecoveryRequest::query()->safe()->firstOrFail());
+        expect($request->status)->toBe('VALIDATED')->and($request->summary['counts']['sales'])->toBe(1);
+
+        $request = w4Confirm($request, null);
+        expect($request->status)->toBe('COMPLETED')->and(w4Databases())->toBe([$this->live]);
+    });
+});
+
+describe('FT-RECOVERY-03 one at a time', function () {
+    it('refuses a backup while a recovery is active, a recovery while a backup is, and a second recovery', function () {
+        w4Sale();
+        $run = w4Backup();
+        $post = fn (array $body) => $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => time()])->post('/admin/recovery', $body + [
+            'client_uuid' => (string) Str::uuid(), 'mode' => 'drill', 'source_type' => 'backup', 'source' => $run->uuid, 'code' => $this->code,
+        ]);
+
+        // A backup is queued: a recovery cannot start.
+        $queued = BackupQueue::push('manual', $this->owner->id);
+        $post([])->assertSessionHasErrors(['form' => 'Backup atau pemulihan lain sedang berjalan. Tunggu sampai selesai.']);
+        expect(RecoveryRequest::query()->count())->toBe(0);
+        $queued->forceFill(['status' => 'FAILED', 'failure_reason' => 'TEST'])->save();
+
+        // A recovery is waiting for the Owner: no backup, no second recovery.
+        $request = w4Start('drill', $run);
+        expect($request->status)->toBe('VALIDATED');
+        $this->actingAs($this->owner)->postJson('/admin/backup', ['client_uuid' => (string) Str::uuid()])
+            ->assertStatus(409)->assertJsonPath('error.code', 'BACKUP_RUNNING');
+        $post([])->assertSessionHasErrors('form');
+        expect(RecoveryRequest::query()->count())->toBe(1)
+            ->and(DB::table('recovery_requests')->whereIn('status', RecoveryRequest::ACTIVE)->count())->toBe(1);
+    });
+
+    it('lets the shared lock block a second worker, so a backup and a recovery never overlap', function () {
+        $first = OpsLock::acquire('ops', 5, 1);
+        try {
+            expect(fn () => OpsLock::acquire('ops', 0, 1))
+                ->toThrow(BackupFailure::class);
+        } finally {
+            $first->release();
+        }
+        OpsLock::acquire('ops', 0, 1)->release(); // free again once the first is done
+    });
+});

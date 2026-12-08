@@ -91,6 +91,12 @@ export function formatTime(value: string | Date): string {
     return `${p.hour}:${p.minute}`;
 }
 
+/** "14:35:27". */
+export function formatTimeSeconds(value: string | Date): string {
+    const p = parts(value);
+    return `${p.hour}:${p.minute}:${p.second}`;
+}
+
 /** "08 September 2026, 14:35 WIB"; with seconds for the audit log. */
 export function formatDateTime(value: string | Date, seconds = false): string {
     const p = parts(value);

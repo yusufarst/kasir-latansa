@@ -272,6 +272,10 @@ Route names are the contract keys in [actions.json](../contracts/actions.json); 
 | SCR-USERS | Pengguna | `admin.users.index` → /admin/users | users.manage | List → **Tambah pengguna** | P1 |
 | SCR-USER-FORM | Tambah/Ubah pengguna | `admin.users.create`, `admin.users.edit` | users.manage | Role, outlets, reset password, deactivate | P1 |
 | SCR-AUDIT | Log aktivitas | `admin.audit.index` → /admin/audit | audit.view | Filtered audit list | P1 |
+| SCR-BACKUP | Backup & pemulihan | `admin.backup.index` → /admin/backup | backup.manage (Owner only) | Status cards, **Buat backup sekarang**, history with transfer stages, save to an external drive, check a file, warnings ([09 §7, §11](09-DATA-PROTECTION.md#11-screen-pengaturan--backup--pemulihan-scr-backup)) | P1 |
+| SCR-BACKUP-KEY | Kunci backup | `admin.backup.key.edit` → /admin/backup/key | backup.manage | Recovery code shown once, written on paper, three groups retyped ([09 §6.2](09-DATA-PROTECTION.md#62-encryption)) | P1 |
+| SCR-RECOVERY | Pemulihan data | `admin.recovery.show` → /admin/recovery/{request} | backup.manage | Choose a package, code, summary and what will be lost, **Uji pemulihan** or **Pulihkan sekarang**, progress ([09 §9](09-DATA-PROTECTION.md#9-recovery)) | P1 |
+| SCR-MAINTENANCE | Sedang memulihkan data | `recovery.status` → /pemulihan | public | Generic progress while a recovery runs; no business data | P1 |
 | SCR-ACCOUNT | Akun saya | `profile.edit`, `user-password.edit`, `pin.edit`, `two-factor.show` | signed in | Name, password, PIN, 2FA | P1 |
 | SCR-DEVICE | Perangkat ini | `device.test` → /settings/device | signed in | Scanner and printer settings and tests | P1 |
 | SCR-PRINT | Print views | `sales.receipt`, `returns.receipt`, `shifts.print`, `device.test-receipt`, `products.labels` (P2) | as source record | Thermal 58/80 mm output; labels also on A4 | P1 |

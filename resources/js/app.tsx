@@ -10,6 +10,7 @@ void createInertiaApp({
     layout: (name) => {
         switch (true) {
             case name.startsWith('errors/'):
+            case name.startsWith('recovery/'): // the public progress page has no shell and no session
                 return null;
             case name.startsWith('auth/'):
                 return AuthLayout;

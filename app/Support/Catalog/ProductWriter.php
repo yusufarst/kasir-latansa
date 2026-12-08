@@ -7,6 +7,8 @@ use App\Models\ProductBarcode;
 use App\Models\User;
 use App\Support\ApiError;
 use App\Support\Audit;
+use App\Support\IssuanceRegister;
+use App\Support\Numbering;
 use App\Support\OptimisticLock;
 use App\Support\Permissions;
 use App\Support\Tx;
@@ -149,11 +151,14 @@ final class ProductWriter
         return $locked;
     }
 
-    /** 'P' + 6 digits from product_code_seq, skipping a code someone typed by hand (BR-19). */
+    /** 'P' + 6 digits from product_code_seq, skipping a code someone typed by hand (BR-19); every value drawn is registered (docs/09 §8). */
     public static function nextCode(): string
     {
+        Numbering::assertOpen();
         do {
-            $code = 'P'.str_pad((string) DB::selectOne("SELECT nextval('product_code_seq') AS n")->n, 6, '0', STR_PAD_LEFT);
+            $n = (int) DB::selectOne("SELECT nextval('product_code_seq') AS n")->n;
+            IssuanceRegister::productCode($n);
+            $code = 'P'.str_pad((string) $n, 6, '0', STR_PAD_LEFT);
         } while (Product::query()->whereRaw('lower(code) = lower(?)', [$code])->exists());
 
         return $code;

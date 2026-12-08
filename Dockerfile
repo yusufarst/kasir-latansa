@@ -9,6 +9,18 @@ FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc
 # locks the file (§12.5, app:backup-files).
 FROM rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466 AS rclone
 
+# PostgreSQL 18 client tools for the ops worker's backups (docs/09 §6.3): pg_dump and pg_restore
+# must match the server's major version. Same digest as the postgres service image of ci.yml.
+FROM postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS pgclient
+RUN set -eux; \
+    mkdir -p /out/bin /out/lib; \
+    for tool in pg_dump pg_restore psql; do cp "/usr/lib/postgresql/18/bin/$tool" /out/bin/; done; \
+    for tool in /out/bin/*; do ldd "$tool" | awk '/=> \// {print $3}'; done | sort -u \
+        | grep -Ev '/(libc|libm|libdl|libpthread|librt|libresolv)\.so' \
+        | while read -r lib; do cp -L "$lib" /out/lib/; done; \
+    LD_LIBRARY_PATH=/out/lib ldd /out/bin/pg_dump | { ! grep 'not found'; }; \
+    /out/bin/pg_dump --version
+
 # ---- Build: Composer without dev packages, then the Vite build ----
 FROM serversideup/php:8.4-cli@sha256:23b5c440a89451626eaef5e3280506e21790e56f54760a7d6af7fe2e3d550939 AS build
 USER root
@@ -40,6 +52,19 @@ RUN install-php-extensions gd exif intl bcmath \
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
 RUN echo "6d70a3da98c5cf2d4d6296d431c2c2ea30f39e16f39add10b96155a526ad87e8  /usr/local/bin/rclone" | sha256sum -c - \
     && rclone version | head -1
+# PostgreSQL 18 client: its own libraries live in /opt/pg18/lib and only these three tools see them
+# (the image's libpq for pdo_pgsql stays as it is). The checks fail the build if the version is not
+# 18 or any library is missing.
+COPY --from=pgclient /out/ /opt/pg18/
+RUN set -eux; \
+    for tool in pg_dump pg_restore psql; do \
+        printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/pg18/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\nexport LD_LIBRARY_PATH\nexec /opt/pg18/bin/%s "$@"\n' "$tool" > "/usr/local/bin/$tool"; \
+        chmod 0755 "/usr/local/bin/$tool"; \
+        LD_LIBRARY_PATH=/opt/pg18/lib ldd "/opt/pg18/bin/$tool" | { ! grep 'not found'; }; \
+    done; \
+    pg_dump --version | grep -q 'PostgreSQL) 18\.' \
+    && pg_restore --version | grep -q 'PostgreSQL) 18\.' \
+    && psql --version | grep -q 'PostgreSQL) 18\.'
 USER www-data
 
 # Start-up links storage and builds caches only. It never migrates: production migrations run only

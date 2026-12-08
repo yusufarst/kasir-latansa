@@ -1,9 +1,10 @@
 import { Head, Link } from '@inertiajs/react';
-import { ChevronRight, History, type LucideIcon, Ruler, Store, Users, WalletCards } from 'lucide-react';
+import { ChevronRight, DatabaseBackup, History, type LucideIcon, Ruler, Store, Users, WalletCards } from 'lucide-react';
 
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { useCan } from '@/lib/permissions';
 import { index as auditIndex } from '@/routes/admin/audit';
+import { index as backupIndex } from '@/routes/admin/backup';
 import { edit as outletEdit } from '@/routes/admin/outlet';
 import { index as paymentMethodsIndex } from '@/routes/admin/payment-methods';
 import { index as unitsIndex } from '@/routes/admin/units';
@@ -52,6 +53,14 @@ const SECTIONS: Section[] = [
         href: auditIndex.url(),
         perm: 'audit.view',
         icon: History,
+    },
+    {
+        action: 'ADM-BACKUP',
+        label: 'Backup & pemulihan',
+        description: 'Salinan database, drive eksternal, dan kunci backup',
+        href: backupIndex.url(),
+        perm: 'backup.manage',
+        icon: DatabaseBackup,
     },
 ];
 

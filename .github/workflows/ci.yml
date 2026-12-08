@@ -73,6 +73,14 @@ jobs:
         run: npx vitest run
       - name: Vite build (Inertia pages in Pest render through the manifest)
         run: npm run build
+      - name: PostgreSQL 18 client (pg_dump and pg_restore for the backup tests, docs/09 §12)
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          echo "KASIR_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/18/bin/pg_dump --version | grep -q 'PostgreSQL) 18\.'
+          /usr/lib/postgresql/18/bin/pg_restore --version | grep -q 'PostgreSQL) 18\.'
       - name: Pest (PostgreSQL 18, includes FT-CONTRACT-01)
         run: php artisan test
       - name: Audits
@@ -117,6 +125,14 @@ jobs:
           composer install --no-interaction --prefer-dist --no-progress
           npm ci
           npx playwright install --with-deps chromium
+      - name: PostgreSQL 18 client (pg_dump and pg_restore for E2E-BACKUP-01's ops worker, docs/09 §12)
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          echo "KASIR_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/18/bin/pg_dump --version | grep -q 'PostgreSQL) 18\.'
+          /usr/lib/postgresql/18/bin/pg_restore --version | grep -q 'PostgreSQL) 18\.'
       - name: Build and start the app with synthetic data
         run: |
           cp .env.example .env
@@ -125,6 +141,8 @@ jobs:
           php artisan migrate --force --seed --seeder='Database\Seeders\DemoSeeder'
           mkdir -p storage/logs # ignored by Git, so absent in a fresh checkout
           nohup php artisan serve --host=127.0.0.1 --port=8000 > storage/logs/serve.log 2>&1 &
+          # The ops worker makes the backups E2E-BACKUP-01 queues (docs/09 §3), as its own process.
+          nohup php artisan kasir:ops > storage/logs/ops.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/up > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:8000/up > /dev/null
       - name: Playwright (phone and desktop, axe)
@@ -133,7 +151,7 @@ jobs:
         if: failure()
         run: |
           find test-results -name error-context.md -print -exec cat {} \; || true
-          tail -n 80 storage/logs/serve.log storage/logs/laravel.log 2>/dev/null || true
+          tail -n 80 storage/logs/serve.log storage/logs/ops.log storage/logs/laravel.log 2>/dev/null || true
       - name: Screenshot pack
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

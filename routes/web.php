@@ -8,8 +8,13 @@
 
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AuditController;
+use App\Http\Controllers\Admin\BackupController;
+use App\Http\Controllers\Admin\BackupKeyController;
+use App\Http\Controllers\Admin\BackupTransferController;
+use App\Http\Controllers\Admin\BackupUploadController;
 use App\Http\Controllers\Admin\OutletController;
 use App\Http\Controllers\Admin\PaymentMethodController;
+use App\Http\Controllers\Admin\RecoveryController;
 use App\Http\Controllers\Admin\UnitController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Approvals\ApprovalController;
@@ -22,6 +27,7 @@ use App\Http\Controllers\Catalog\ProductPhotoController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\Pos\CheckoutController;
 use App\Http\Controllers\Pos\PosController;
+use App\Http\Controllers\RecoveryStatusController;
 use App\Http\Controllers\Reports\DashboardController;
 use App\Http\Controllers\Reports\ReportController;
 use App\Http\Controllers\Sales\SaleController;
@@ -44,6 +50,10 @@ use Illuminate\Support\Facades\Route;
 Route::get('/version', VersionController::class)->name('version');
 Route::get('/media/brand/{variant}', BrandLogoController::class)
     ->whereIn('variant', ['lockup', 'mark'])->withoutMiddleware(['web'])->name('brand.logo');
+
+// The progress page of a recovery (docs/09 §9 step 6): public, outside the web group, because it must work while the
+// database and the sessions are being replaced.
+Route::get('/pemulihan', RecoveryStatusController::class)->withoutMiddleware(['web'])->name('recovery.status');
 
 Route::middleware('auth')->group(function () {
     Route::get('/', LandingController::class)->name('landing');
@@ -151,6 +161,36 @@ Route::middleware('auth')->group(function () {
         Route::put('/units/{unit}', [UnitController::class, 'update'])->whereNumber('unit')->name('units.update');
     });
     Route::get('/admin/audit', AuditController::class)->middleware('perm:audit.view')->name('admin.audit.index');
+
+    // Backup & pemulihan (VS12, docs/09 §7, §11): Owner only. The key page needs a recent password confirmation;
+    // the download needs a signed URL and the Owner session.
+    Route::middleware('perm:backup.manage')->prefix('admin/backup')->name('admin.backup.')->group(function () {
+        Route::get('/', [BackupController::class, 'index'])->name('index');
+        Route::post('/', [BackupController::class, 'store'])->name('store');
+        Route::middleware('password.confirm')->group(function () {
+            Route::get('/key', [BackupKeyController::class, 'edit'])->name('key.edit');
+            Route::post('/key', [BackupKeyController::class, 'store'])->name('key.store');
+        });
+        Route::post('/{run}/link', [BackupController::class, 'link'])->whereUuid('run')->middleware('throttle:30,1')->name('link');
+        Route::get('/{run}/download', [BackupController::class, 'download'])->whereUuid('run')->middleware('signed:relative')->name('download');
+        Route::post('/{run}/transfers', [BackupTransferController::class, 'store'])->whereUuid('run')->name('transfers.store');
+
+        // A package from a drive, uploaded in resumable chunks (docs/09 §9): the fixed segments above never clash with these.
+        Route::post('/uploads', [BackupUploadController::class, 'store'])->middleware('throttle:30,1')->name('uploads.store');
+        Route::put('/uploads/{upload}/chunks/{index}', [BackupUploadController::class, 'chunk'])
+            ->whereUuid('upload')->whereNumber('index')->middleware('throttle:600,1')->name('uploads.chunk');
+        Route::post('/uploads/{upload}/complete', [BackupUploadController::class, 'complete'])
+            ->whereUuid('upload')->middleware('throttle:30,1')->name('uploads.complete');
+    });
+
+    // Recovery (docs/09 §9, §9.1): Owner only. A request needs a recent password; confirming it, within five minutes.
+    Route::middleware('perm:backup.manage')->prefix('admin/recovery')->name('admin.recovery.')->group(function () {
+        Route::post('/', [RecoveryController::class, 'store'])->middleware(['password.confirm', 'throttle:20,1'])->name('store');
+        Route::get('/{request}', [RecoveryController::class, 'show'])->whereUuid('request')->name('show');
+        Route::post('/{request}/confirm', [RecoveryController::class, 'confirm'])
+            ->whereUuid('request')->middleware('password.confirm:password.confirm,'.RecoveryController::PASSWORD_SECONDS)->name('confirm');
+        Route::post('/{request}/cancel', [RecoveryController::class, 'cancel'])->whereUuid('request')->name('cancel');
+    });
     Route::get('/settings/device', [DeviceController::class, 'edit'])->name('device.test');
     Route::get('/settings/device/test-receipt', [DeviceController::class, 'testReceipt'])->name('device.test-receipt');
 

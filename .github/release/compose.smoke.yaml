@@ -22,6 +22,8 @@ services:
       db:
         condition: service_healthy
     ports: ['127.0.0.1:8080:8080']
+    volumes:
+      - files:/var/www/html/storage/app/private # as in production (docs/07 §3); FT-DEPLOY-01 checks it survives a redeploy
     environment:
       APP_NAME: Kasir Latansa
       APP_ENV: staging
@@ -57,3 +59,6 @@ services:
       NGINX_CLIENT_MAX_BODY_SIZE: 12M
       DEMO_PASSWORD: demo-kasir # synthetic users only (DemoSeeder)
       DEMO_PIN: '246810'
+
+volumes:
+  files:

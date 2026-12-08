@@ -67,3 +67,6 @@ Thumbs.db
 /resources/js/actions/
 /resources/js/routes/
 /resources/js/wayfinder/
+
+# codebase-memory-mcp graph artifacts (the index itself lives in ~/.cache)
+/.codebase-memory/

@@ -87,6 +87,9 @@ user_outlets      pk (user_id fk, outlet_id fk); owners need no rows (all outlet
 sessions          Laravel database sessions, ix user_id; deleting a user's rows ends their sessions (BR-24)
 cache, cache_locks                Laravel database cache: rate limiters, import previews (30 min), migration lock
 jobs, job_batches, failed_jobs    starter-kit tables kept unused (QUEUE_CONNECTION=sync, 02)
+system_identity   one row (docs/09 §4): app = 'kasir-latansa', instance_id uuid, environment ck in (production, disposable), numbering_blocked boolean = false, created_at
+                  written by kasir:install, DemoSeeder and the test harness, never by a migration; a unique index on (true) refuses a second row and a trigger refuses any change of
+                  app, instance_id, environment or created_at and every DELETE and TRUNCATE (only numbering_blocked may be updated)
 ```
 
 ### 3.2 Outlets and settings
@@ -379,6 +382,8 @@ Expected cash for C-13 and C-15 (BR-09): `opening_float` + Σ cash payments of C
   - The owner reads the last number of each outlet and type for the affected business days from the last printed receipts, shift recaps and documents.
   - `php artisan kasir:numbering-floor {outlet} {type} {date} {last_no}` raises that counter to at least the given number and never lowers it; each change is audited as `numbering.raised`.
   - `php artisan kasir:numbering-floor product-code` moves `product_code_seq` forward by 1,000 (sequence gaps are allowed), so a code that reached a label after the backup is never given to another product; it is audited the same way.
+  - A raised counter is also appended to the issuance register, so a later recovery cannot lower it.
+  - `php artisan kasir:numbering-floor --unblock` clears `system_identity.numbering_blocked` after a recovery that could not reconcile the numbering (docs/09 §8): it first appends every counter the register does not cover, then clears the block; audited as `numbering.unblocked`.
   - `kasir:integrity` must then pass before maintenance mode ends.
 
 ## 8. Valuation arithmetic
@@ -422,7 +427,7 @@ Definitions are BR-30; periods filter `business_date`; voided sales count only i
 
 ## 10. Reference data and installation
 
-- **`php artisan kasir:install`** (idempotent, run once in the application container after the first deployment, [07](07-DEPLOYMENT.md)): asks for or accepts `--outlet-code`, `--outlet-name`, `--owner-username`, `--owner-name`; creates the outlet if none exists, the reference data and the first owner with a generated temporary password printed once (`must_change_password`). It never prints or overwrites an existing owner.
+- **`php artisan kasir:install`** (idempotent, run once in the application container after the first deployment, [07](07-DEPLOYMENT.md)): asks for or accepts `--outlet-code`, `--outlet-name`, `--owner-username`, `--owner-name`; creates the outlet if none exists, the reference data and the first owner with a generated temporary password printed once (`must_change_password`). It never prints or overwrites an existing owner. It also writes the `system_identity` row when none exists ([09 §4](09-DATA-PROTECTION.md)): `production` when `APP_ENV=production` or the database already holds a sale, otherwise `disposable`.
 - **Reference data:** ATK units `pcs` Pcs, `rim` Rim, `pak` Pak, `ktk` Kotak, `lsn` Lusin, `btl` Botol, `rol` Rol, `lbr` Lembar (no decimals) and `m` Meter (decimals, for goods sold by length such as plastik sampul); payment methods Tunai (cash), QRIS, Transfer, Debit, Kartu kredit (no reference required by default; the Owner can change); `system_counters` row `catalog` = 1.
 - **Demo data:** `DemoSeeder` for CI and the preview Codespace only (refuses to run in production; [COMMON-STANDARD §12.6](../COMMON-STANDARD.md#126-preview-environment)); fixtures are defined in [06](06-TEST-SECURITY.md).
 - **Database defaults** (migration): database-level `statement_timeout = 30s` and `idle_in_transaction_session_timeout = 60s` as a safety net under the per-transaction limits of section 5.
@@ -431,7 +436,7 @@ Definitions are BR-30; periods filter `business_date`; voided sales count only i
 
 - **Forward-only** in production; `down()` exists for local use only. Rollback = previous image plus a forward fix; restoring a backup is for data loss only ([07](07-DEPLOYMENT.md)).
 - **Expand, then contract:** old and new containers overlap during a rolling update, so a release may only add tables, nullable or defaulted columns and indexes; renames and removals ship one release after the code stops using them. Large indexes use `CREATE INDEX CONCURRENTLY` in a non-transactional migration.
-- **Run once per deployment** with `migrate --force --isolated` before the new container reports healthy (07).
+- **Production migrations run only through `php artisan kasir:migrate --expect=<hash>`** ([09 §5](09-DATA-PROTECTION.md#5-schema-changes)), as `kasir_migrator` acting as `kasir_owner`, after the owner authorizes them; plain `migrate` is refused on a production database. CI and the image smoke migrate disposable databases with `migrate --force --isolated`. `/up` answers 503 while migration files exist that the database lacks.
 - **`php artisan kasir:integrity`** runs read-only in one `REPEATABLE READ` snapshot and checks INV-01 to INV-04, INV-06, INV-07, sequence ≥ highest used number, that the outlet code matches all its document numbers, and that every `photo_sha256` has its three files on the volume. Output is a pass/fail line per check; exit code 1 on any failure; `--json` for machines; `--db-url=` checks another database and `--files=` another file folder (restore drills). It runs after every deployment (result in the deploy log) and before and after any data-changing migration or restore.
 - **Reconciliation:** `kasir:integrity --snapshot` adds row counts and money and quantity totals per table; the release checklist compares the snapshots before and after a data-changing migration (they must match except for intended changes).
 
@@ -460,5 +465,7 @@ Computed totals stay far below the `bigint` range within these limits; intermedi
 | Selling | `sale.completed`, `sale.discounted` (approver), `sale.voided`, `sale.returned` |
 | Shift and cash | `shift.opened`, `shift.counted`, `shift.recounted`, `shift.resumed`, `shift.closed` (difference), `cash.moved` (direction, reason) |
 | Stock | `stock.received`, `stock.issued`, `stock_count.started`, `stock_count.posted`, `stock_count.cancelled` |
-| Settings | `outlet.updated`, `payment_method.created`, `payment_method.updated`, `payment_method.toggled`, `unit.created`, `unit.updated`, `numbering.raised` (after a restore: outlet, type, date, old and new number) |
+| Settings | `outlet.updated`, `payment_method.created`, `payment_method.updated`, `payment_method.toggled`, `unit.created`, `unit.updated`, `numbering.raised` (after a restore: outlet, type, date, old and new number), `schema.migrated` (`kasir:migrate`: migration names and their hash) |
+| Backup | `backup.key_set` (key id, previous key id; never the code), `backup.requested` (kind), `backup.downloaded` (package name), `backup.transfer` (stage, method, drive label) |
+| Recovery | `backup.uploaded` (name, size, key id), `recovery.requested` (mode, source, key id; never the code), `recovery.confirmed`, `recovery.cancelled`, `recovery.completed` (previous database and files folder, numbering result), `recovery.drill_passed`, `recovery.failed` (reason), `numbering.unblocked` (`kasir:numbering-floor --unblock`: who ran it and the register state) |
 | Approvals | `approval.granted`, `approval.failed` (attempts left or locked) |

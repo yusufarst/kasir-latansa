@@ -89,11 +89,15 @@ return new class extends Migration
             $table->index(['user_id', 'created_at']);
         });
 
-        // Safety net under the per-transaction limits of docs/03 §5 (applies to new connections).
+        // Safety net under the per-transaction limits of docs/03 §5 (applies to new connections). Only the
+        // database owner may set them: under the production roles (docs/09 §2) the owner is kasir_recovery,
+        // not kasir_owner, so this is skipped there and DatabaseRoles::bootstrapSql() sets the same values.
         DB::unprepared(<<<'SQL'
             DO $$ BEGIN
-                EXECUTE format('ALTER DATABASE %I SET statement_timeout = %L', current_database(), '30s');
-                EXECUTE format('ALTER DATABASE %I SET idle_in_transaction_session_timeout = %L', current_database(), '60s');
+                IF pg_has_role(current_user, (SELECT datdba FROM pg_database WHERE datname = current_database()), 'USAGE') THEN
+                    EXECUTE format('ALTER DATABASE %I SET statement_timeout = %L', current_database(), '30s');
+                    EXECUTE format('ALTER DATABASE %I SET idle_in_transaction_session_timeout = %L', current_database(), '60s');
+                END IF;
             END $$;
             SQL);
     }
