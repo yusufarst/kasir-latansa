@@ -1,0 +1,98 @@
+# Post-deploy smoke (COMMON-STANDARD §12.4 step 5; docs/07 §2, §5; docs/06 G-07, G-08). Runs when a
+# release pull request lands on main (deploy/** changed) or manually. Read-only: it waits until
+# /version returns the released SHA (15 minutes at most), then checks the app and its sibling. The
+# post-deployment `kasir:integrity` result is read from the Coolify deploy log by the operator.
+name: smoke
+
+on:
+  push:
+    branches: [main]
+    paths: ['deploy/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke
+  cancel-in-progress: true
+
+env:
+  APP_URL: https://kasir.latansajogja.co.id
+  SIBLING_UP: https://app.latansajogja.co.id/up
+
+jobs:
+  smoke:
+    name: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Released version from deploy/Dockerfile
+        id: release
+        run: |
+          ref=$(sed -nE 's/^FROM[[:space:]]+([^[:space:]]+).*/\1/p' deploy/Dockerfile | head -1)
+          version=$(docker buildx imagetools inspect "$ref" --format '{{json .Image}}' \
+            | sed -nE 's/.*"org.opencontainers.image.revision":"([0-9a-f]{40})".*/\1/p')
+          [ -n "$version" ] || { echo "::error::cannot read the revision label of $ref (is the GHCR package public? docs/07 G3)"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Released: $version ($ref)"
+
+      - name: Sibling baseline (G-08)
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SIBLING_UP")
+          echo "Latansa Jogja /up: $code"
+          [ "$code" = 200 ] || { echo "::error::Latansa Jogja /up answered $code"; exit 1; }
+
+      - name: Wait for /version to return the released SHA
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          for i in $(seq 1 90); do
+            got=$(curl -s --max-time 10 "$APP_URL/version" | sed -nE 's/.*"version":"([^"]*)".*/\1/p')
+            [ "$got" = "$VERSION" ] && { echo "/version = $got"; exit 0; }
+            echo "waiting: /version = '${got}'"
+            sleep 10
+          done
+          echo "::error::/version did not return $VERSION within 15 minutes"; exit 1
+
+      - name: App checks (G-07)
+        run: |
+          set -u
+          fail=0
+          check() { if eval "$2"; then echo "PASS $1"; else echo "::error::FAIL $1"; fail=1; fi; }
+          host=${APP_URL#https://}
+
+          up=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$APP_URL/up")
+          check "/up 200 (got $up)" '[ "$up" = 200 ]'
+
+          login=$(curl -s -D headers.txt -o login.html -w '%{http_code}' --max-time 15 "$APP_URL/login")
+          check "sign-in page renders (got $login)" '[ "$login" = 200 ] && grep -q "id=\"app\"" login.html'
+          check "HSTS header" 'grep -qi "^strict-transport-security: max-age=" headers.txt'
+          cookie=$(grep -i "^set-cookie: kasir_latansa_session=" headers.txt || true)
+          check "session cookie kasir_latansa_session" '[ -n "$cookie" ]'
+          check "cookie Secure" 'echo "$cookie" | grep -qi "; secure"'
+          check "cookie HttpOnly" 'echo "$cookie" | grep -qi "; httponly"'
+          check "cookie SameSite=Lax" 'echo "$cookie" | grep -qi "; samesite=lax"'
+          check "cookie host-only (no Domain)" '! echo "$cookie" | grep -qi "; domain="'
+
+          redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 15 "http://$host/")
+          check "HTTP redirects to HTTPS (got $redirect)" 'echo "$redirect" | grep -qE "^30[178] https://$host/"'
+
+          expiry=$(echo | openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
+          days=$(( ( $(date -d "$expiry" +%s) - $(date +%s) ) / 86400 ))
+          check "TLS certificate valid for at least 14 days (got $days)" '[ "$days" -ge 14 ]'
+
+          debug=$(curl -s --max-time 15 "$APP_URL/this-page-does-not-exist-smoke")
+          check "no debug output on errors" '! echo "$debug" | grep -qiE "whoops|stack trace|vendor/laravel"'
+          exit $fail
+
+      - name: Sibling still healthy (G-08)
+        if: always()
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SIBLING_UP")
+          echo "Latansa Jogja /up: $code"
+          [ "$code" = 200 ] || { echo "::error::Latansa Jogja /up answered $code after the release"; exit 1; }

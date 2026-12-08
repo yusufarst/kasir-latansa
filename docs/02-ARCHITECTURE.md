@@ -197,7 +197,7 @@ flowchart LR
   - app: 1 vCPU / 768 MB, PHP-FPM `pm.max_children` 8, `memory_limit` 256 MB;
   - database: 1 vCPU / 768 MB, default `max_connections` (100, far above 8 workers).
   - The image defaults are larger, so the app sets `PHP_FPM_PM_MAX_CHILDREN=8`, `PHP_MEMORY_LIMIT=256M`, `PHP_MAX_EXECUTION_TIME=30`, `PHP_UPLOAD_MAX_FILE_SIZE=10M`, `PHP_POST_MAX_SIZE=12M` and `NGINX_CLIENT_MAX_BODY_SIZE=12M` ([07 §4](07-DEPLOYMENT.md#4-environment-variables-names-only)).
-- **Migrations** run on container start (`migrate --force --isolated`) before the container reports healthy. Traefik switches traffic only to a healthy container ([07](07-DEPLOYMENT.md)).
+- **Migrations** never run on container start: the image only builds caches. Production migrations run through `kasir:migrate` after the owner authorizes them and a verified backup exists ([09 §5](09-DATA-PROTECTION.md#5-schema-changes)). Traefik switches traffic only to a healthy container ([07](07-DEPLOYMENT.md)).
 
 ## 7. Shared platform rules
 

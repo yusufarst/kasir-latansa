@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Image smoke (docs/07 §2 step 2): starts KASIR_IMAGE with PostgreSQL 18 and checks migrations from
+# empty (run explicitly: the image never migrates on start), /up, /version = EXPECTED_VERSION, kasir:integrity, a non-root user and no .env, tests or docs.
+# E2E-POS-01 then runs against it from the workflow. Usage: KASIR_IMAGE=… EXPECTED_VERSION=… image-smoke.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${KASIR_IMAGE:?}" "${EXPECTED_VERSION:?}"
+export KASIR_IMAGE
+SMOKE_APP_KEY="base64:$(head -c 32 /dev/urandom | base64)"
+export SMOKE_APP_KEY
+compose() { docker compose -f compose.smoke.yaml "$@"; }
+fail() { echo "::error::image smoke: $1"; compose logs app | tail -100; exit 1; }
+
+compose up -d --wait --wait-timeout 300 || fail 'the container did not become healthy (/up)'
+[ "$(compose exec -T app php artisan migrate:status 2>&1 | grep -c Ran || true)" = 0 ] || fail 'the container migrated on start'
+# No --isolated: its lock lives in the cache_locks table, which an empty database does not have yet.
+compose exec -T app php artisan migrate --force || fail 'migrations from empty failed'
+
+[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/up)" = 200 ] || fail '/up is not 200'
+version=$(curl -sf http://127.0.0.1:8080/version | sed -E 's/.*"version":"([^"]*)".*/\1/')
+[ "$version" = "$EXPECTED_VERSION" ] || fail "/version is '$version', expected '$EXPECTED_VERSION'"
+
+[ "$(compose exec -T app php artisan migrate:status --pending 2>&1 | grep -c Pending || true)" = 0 ] || fail 'migrations pending'
+compose exec -T app php artisan kasir:integrity || fail 'kasir:integrity failed'
+
+uid=$(compose exec -T app id -u)
+[ "$uid" != 0 ] || fail 'the container runs as root'
+for path in .env tests docs node_modules; do
+  ! compose exec -T app test -e "/var/www/html/$path" || fail "the image contains $path"
+done
+
+# Synthetic data for E2E-POS-01 (fictional users; DemoSeeder refuses production).
+compose exec -T app php artisan db:seed --class='Database\Seeders\DemoSeeder' --force > /dev/null || fail 'DemoSeeder failed'
+echo 'image smoke: passed'
