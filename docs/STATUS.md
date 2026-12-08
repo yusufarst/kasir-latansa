@@ -2,7 +2,7 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-08 23:45 WIB
+**Terakhir diperbarui:** 2026-12-09 WIB
 
 ## 1. Ringkasan
 
@@ -10,12 +10,12 @@ Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalu
 |---|---|
 | Status eksekusi | **SEDANG DIKERJAKAN** |
 | Slice | 15 total (VS0–VS14). VS12 baru: perlindungan data production, backup dan pemulihan, wajib sebelum rilis pertama |
-| Merged ke `main` dan CI hijau | 11: VS0–VS10 |
-| Dikerjakan, belum merged | VS11 (dalam PR ini), VS12 (checkpoint di branch, sebagian) |
+| Merged ke `main` dan CI hijau | 12: VS0–VS11 |
+| Dikerjakan, belum merged | VS12 (dalam PR ini) |
 | Belum dikerjakan | VS13 (P2 menurut nilai), VS14 (hardening, review visual akhir, setup server, go-live) |
-| Progres aktual | **73%** (11/15 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
-| Tugas sekarang | VS11: pipeline rilis; paralel VS12: perlindungan data, backup, pemulihan |
-| Tugas berikutnya | VS12: layar Backup, pemulihan dan uji pemulihan |
+| Progres aktual | **80%** (12/15 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
+| Tugas sekarang | VS12: perlindungan data, backup, pemulihan dan uji pemulihan |
+| Tugas berikutnya | VS13: P2 menurut nilai |
 | Biaya tambahan | Rp0 |
 | Kesiapan production | Belum. Syarat: uji penerimaan VS12, review visual akhir (VS14), otorisasi rilis pemilik (D-08) |
 
@@ -31,8 +31,8 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | VS8 | Merged, CI hijau | [#9](https://github.com/yusufarst/kasir-latansa/pull/9) | Keluarkan barang, hitung stok |
 | VS9 | Merged, CI hijau | [#10](https://github.com/yusufarst/kasir-latansa/pull/10) | Beranda Owner dan Admin, Laporan; perbaikan KSR-01, KSR-03, KSR-04 |
 | VS10 | Merged, CI hijau | [#11](https://github.com/yusufarst/kasir-latansa/pull/11) | Outlet dan struk, metode bayar, satuan, log aktivitas, perangkat ini, pencarian Penjualan dan Dokumen stok |
-| VS11 | PR ini | – | Image rilis (start-up tanpa migrasi), smoke image, workflow rilis dan smoke, `kasir:numbering-floor` |
-| VS12 | Checkpoint di branch, sebagian | – | Lihat §4 |
+| VS11 | Merged, CI hijau | [#12](https://github.com/yusufarst/kasir-latansa/pull/12) | Image rilis (start-up tanpa migrasi), smoke image, workflow rilis dan smoke, `kasir:numbering-floor` |
+| VS12 | PR ini | – | Lihat §4 |
 | VS13 | Belum | – | P2 menurut nilai (dipotong dari belakang bila waktu habis) |
 | VS14 | Belum | – | Regresi penuh, review visual akhir, gate G-01…G-12, setup server, rilis pertama atas otorisasi, go-live |
 
@@ -52,21 +52,21 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 
 ## 4. Perlindungan data production, backup dan pemulihan (VS12)
 
-Rancangan: `docs/09-DATA-PROTECTION.md` (di branch VS12). Aturan permanen: AGENTS.md dan COMMON-STANDARD 1.5.0 §12.10.
+Rancangan: `docs/09-DATA-PROTECTION.md`. Aturan permanen: AGENTS.md dan COMMON-STANDARD 1.5.0 §12.10.
 
 | Butir | Status |
 |---|---|
 | Akses agent ke database production | Tidak ada. Tidak ada kredensial production di sesi, repo, CI atau prompt |
-| Identitas database terpisah (owner, migrator, app, ops, recovery) | Selesai di branch, FT-DB-01 lulus (lokal) |
-| Penjagaan perintah destruktif berbasis identitas database, bukan hanya `APP_ENV` | Selesai di branch, FT-DB-02 lulus (lokal); `kasir:migrate` mensyaratkan backup terverifikasi < 60 menit |
-| Migrasi saat container start | Dimatikan di VS11; migrasi hanya lewat `kasir:migrate` dengan otorisasi pemilik dan backup terverifikasi |
-| Format paket backup terenkripsi | Selesai di lokal, 25 uji lulus (paket dirusak, terpotong, kode salah, aplikasi lain, path traversal) |
-| Register penerbitan nomor | Selesai di lokal, 3 uji lulus |
-| Mesin backup, jadwal 02:00 WIB, retensi 7/4/12, lock bersama | Selesai di branch, FT-BACKUP-02 dengan `pg_dump` nyata lulus (lokal) |
-| Menu Backup & Pemulihan (Owner saja), simpan ke drive eksternal | Kontrak selesai; layar belum |
-| Pemulihan dan uji pemulihan dari aplikasi | Belum |
+| Identitas database terpisah (owner, migrator, app, ops, recovery) | Selesai di PR ini, FT-DB-01 lulus |
+| Penjagaan perintah destruktif berbasis identitas database, bukan hanya `APP_ENV` | Selesai di PR ini, FT-DB-02 lulus; `kasir:migrate` mensyaratkan backup terverifikasi < 60 menit |
+| Migrasi saat container start | Dimatikan di VS11; `/up` menjawab 503 sampai skema terkini; migrasi hanya lewat `kasir:migrate` dengan otorisasi pemilik dan backup terverifikasi. Smoke image memeriksa data dan berkas tetap utuh setelah container dibuat ulang (FT-DEPLOY-01) |
+| Format paket backup terenkripsi | Selesai di PR ini, 25 uji lulus (paket dirusak, terpotong, kode salah, aplikasi lain, path traversal) |
+| Register penerbitan nomor | Selesai di PR ini, 4 uji lulus; penomoran berhenti (`NUMBERING_BLOCKED`) bila register tidak lengkap setelah pemulihan |
+| Mesin backup, jadwal 02:00 WIB, retensi 7/4/12, lock bersama | Selesai di PR ini, FT-BACKUP-02 dengan `pg_dump` nyata lulus; backup hanya VERIFIED setelah dibaca ulang penuh oleh `pg_restore` dan di-hash ulang |
+| Menu Backup & Pemulihan (Owner saja), simpan ke drive eksternal | Selesai di PR ini (layar Backup, kunci backup, unduhan bertanda tangan); E2E-BACKUP-01 |
+| Pemulihan dan uji pemulihan dari aplikasi | Selesai di PR ini: database sementara, validasi, rekonsiliasi nomor, pindah dengan rename (database lama disimpan), mode pemeliharaan fail-closed, uji pemulihan (drill); 38 uji worker dan request |
 | Keterbatasan backup eksternal | Browser tidak bisa memastikan lokasi simpan adalah drive USB; aplikasi memeriksa SHA-256 berkas yang tertulis dan pemilik mengonfirmasi lokasinya |
-| Uji pemulihan terakhir | Belum ada |
+| Uji pemulihan terakhir | Otomatis di CI (lokal). Di production: belum ada, dijalankan pemilik setelah deploy pertama |
 | Hostinger / Coolify | Pemeriksaan hanya-baca: ruang VPS longgar (CPU ±5%, RAM ±1,9/16 GB, disk ±10/200 GB), backup VPS mingguan dari penyedia, tanpa snapshot. Versi Coolify belum terbaca |
 | CI/CD | PR rilis memaku digest, deploy lewat webhook GitHub App Coolify; tidak ada token deploy di GitHub atau sesi agent; perubahan dokumen tidak memicu deploy |
 | Kesehatan deploy | Belum ada deploy |
@@ -79,13 +79,14 @@ Arti kolom: **Dok** = tertulis di repo; **Impl** = dibangun; **Runtime** = diuji
 |---|---|---|---|---|---|
 | Mobile first 360×800, lalu tablet dan desktop | Ya (COMMON §5) | Ya | Ya (Playwright phone + desktop) | Sebagian, per slice | Ya, di review akhir |
 | Identitas Warm Bronze, Inter, ikon Lucide, shadcn/ui | Ya (COMMON §6) | Ya | Ya (UT-TOKENS-01) | Sebagian | Ya |
-| Sidebar, rail ikon, navigasi bawah phone, Pencarian Cepat | Ya (04 §5) | Ya | Ya (E2E-UI-01; E2E-CMDK-01 di PR ini) | Sebagian | Ya |
+| Sidebar, rail ikon, navigasi bawah phone, Pencarian Cepat | Ya (04 §5) | Ya | Ya (E2E-UI-01, E2E-CMDK-01) | Sebagian | Ya |
 | Kolom No., thumbnail produk | Ya (COMMON §5.4) | Ya | Ya (FT-LIST-01) | Sebagian | – |
 | Beranda Owner dan Admin | Ya (W-12, W-12A) | Ya (VS9) | Ya (E2E-RPT-01, E2E-OPS-01) | Sebagian | Ya |
 | Dialog, drawer, action bar sticky, toast tidak menutup aksi utama | Ya (COMMON §5.4) | Ya | Ya | Sebagian | – |
 | Status loading, kosong, error, sukses | Ya | Ya | Ya | Sebagian | – |
 | Motion dan `prefers-reduced-motion` | Ya (COMMON §7) | Ya (`app.css`) | Sebagian | Belum (review akhir) | Ya |
 | Scanner tidak terganggu animasi dan overlay | Ya (COMMON §8) | Ya | Ya (KSR-01 selesai) | – | Perangkat nyata (HW-01) |
+| Layar Backup & Pemulihan (Owner), halaman status pemulihan | Ya (09 §9, 04) | Ya (VS12) | Ya (E2E-BACKUP-01, BackupScreenTest) | Belum (review akhir) | Ya |
 | Review visual akhir per peran di phone, tablet, desktop | Ya (directive pemilik) | – | – | Belum, dijadwalkan sebelum CODING SELESAI (VS14) | Ya |
 
 **Alat dan referensi:**
@@ -104,9 +105,11 @@ Arti kolom: **Dok** = tertulis di repo; **Impl** = dibangun; **Runtime** = diuji
 
 ## 7. Tindakan pemilik
 
-1. **Tidak ada yang mendesak.**
+1. **Sebelum rilis pertama (bisa kapan saja, tidak menghambat VS12–VS13):**
+   - **G1:** GitHub → Settings → Actions → General → izinkan GitHub Actions membuat pull request (docs/07 §3 G1). Tanpa ini workflow rilis berhenti dengan HTTP 403 dan PR rilis tidak terbuat.
+   - **G3:** image pertama sudah ada di GHCR; set package `kasir-latansa` menjadi **Public** dan tautkan ke repository (docs/07 §3 G3).
 2. Saran keamanan: batasi Hostinger Connector di sesi coding (connector membuka operasi destruktif VPS); sesi ini hanya memakai operasi baca.
-3. Setelah VS11 di-merge dan image pertama terkirim: set package GHCR `kasir-latansa` menjadi **Public** (docs/07 G3).
+3. Di setup server (VS14), lewat Coolify oleh pemilik atau Hostinger Agent: variabel ops worker termasuk `OPS_DB_*` dan `RECOVERY_DB_USERNAME`/`RECOVERY_DB_PASSWORD` (docs/07 §4). Agent tidak memegang nilainya.
 4. Di VS14: atur kunci backup (kode pemulihan ditulis di kertas), konfirmasi salinan eksternal pertama, dan otorisasi rilis (D-08). PR rilis tidak di-merge oleh agent.
 
 ## 8. Rilis

@@ -40,6 +40,20 @@ for path in .env tests docs node_modules; do
   ! compose exec -T app test -e "/var/www/html/$path" || fail "the image contains $path"
 done
 
-# Synthetic data for E2E-POS-01 (fictional users; DemoSeeder refuses production).
+# Synthetic data for E2E-POS-01 and FT-DEPLOY-01 (fictional users; DemoSeeder refuses production).
 compose exec -T app php artisan db:seed --class='Database\Seeders\DemoSeeder' --force > /dev/null || fail 'DemoSeeder failed'
+
+# FT-DEPLOY-01 (docs/09 §12): a second deploy of the image over the same database and files volume
+# migrates nothing and keeps every row and file.
+counts() {
+  compose exec -T db psql -U kasir_app -d kasir -tAc "SELECT concat_ws('/', (SELECT count(*) FROM migrations), (SELECT count(*) FROM users),
+    (SELECT count(*) FROM products), (SELECT count(*) FROM sales), (SELECT count(*) FROM audit_logs), (SELECT count(*) FROM system_identity))"
+}
+before=$(counts) || fail 'cannot count rows before the redeploy'
+compose exec -T app sh -c 'echo smoke > storage/app/private/deploy-marker.txt' || fail 'cannot write to the files volume'
+compose up -d --no-deps --force-recreate --wait --wait-timeout 300 app || fail 'the redeployed container did not become healthy'
+after=$(counts) || fail 'cannot count rows after the redeploy'
+[ "$before" = "$after" ] || fail "rows changed across the redeploy: $before -> $after"
+compose exec -T app test -f storage/app/private/deploy-marker.txt || fail 'the files volume did not survive the redeploy'
+compose exec -T app rm storage/app/private/deploy-marker.txt
 echo 'image smoke: passed'

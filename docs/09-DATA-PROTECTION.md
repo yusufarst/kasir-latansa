@@ -195,6 +195,7 @@ Each stage is shown separately in the history. The page never says "tersimpan di
   - the register's highest number.
 
   Counters are only ever raised.
+- **Known limit (VS12):** the register's counters for an outlet the restored database does not hold cannot be applied (the outlet id sequence is raised past them, so the id is never reused). If the operator re-creates such an outlet with the same code and issues documents on the same business date, the new outlet's numbers can repeat ones printed before the restore. After a restore, compare the outlet list with the last printed documents before re-creating an outlet.
 - **When reconciliation is unreliable:** if the register is missing, unreadable or does not cover the restored database, the restored database is marked `numbering_blocked`, even when the live database could be read (VS12 chose the stricter rule: the register is the only source that also covers numbers issued after the live counters were read). Checkout, returns and stock documents then refuse with `NUMBERING_BLOCKED` until the operator raises the floors from the last paper numbers with `kasir:numbering-floor` and runs `kasir:numbering-floor --unblock`. Ranges are never guessed. `--unblock` first appends every counter the register does not cover, then clears the block and audits `numbering.unblocked`; a floor raised by hand is appended to the register in the same way.
 
 ## 9. Recovery
