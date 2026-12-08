@@ -2,7 +2,7 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-06 01:00 WIB
+**Terakhir diperbarui:** 2026-12-08 23:45 WIB
 
 ## 1. Ringkasan
 
@@ -10,12 +10,12 @@ Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalu
 |---|---|
 | Status eksekusi | **SEDANG DIKERJAKAN** |
 | Slice | 15 total (VS0–VS14). VS12 baru: perlindungan data production, backup dan pemulihan, wajib sebelum rilis pertama |
-| Merged ke `main` dan CI hijau | 10: VS0–VS9 |
-| Dikerjakan, belum merged | VS10 (dalam PR ini), VS11 (lokal), VS12 (lokal, sebagian) |
+| Merged ke `main` dan CI hijau | 11: VS0–VS10 |
+| Dikerjakan, belum merged | VS11 (dalam PR ini), VS12 (checkpoint di branch, sebagian) |
 | Belum dikerjakan | VS13 (P2 menurut nilai), VS14 (hardening, review visual akhir, setup server, go-live) |
-| Progres aktual | **67%** (10/15 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
-| Tugas sekarang | VS10: pengaturan dan perangkat; paralel VS12: perlindungan data, backup, pemulihan |
-| Tugas berikutnya | VS11 (pipeline rilis, tanpa migrasi saat container start), lalu VS12 |
+| Progres aktual | **73%** (11/15 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
+| Tugas sekarang | VS11: pipeline rilis; paralel VS12: perlindungan data, backup, pemulihan |
+| Tugas berikutnya | VS12: layar Backup, pemulihan dan uji pemulihan |
 | Biaya tambahan | Rp0 |
 | Kesiapan production | Belum. Syarat: uji penerimaan VS12, review visual akhir (VS14), otorisasi rilis pemilik (D-08) |
 
@@ -30,9 +30,9 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | VS7 | Merged, CI hijau | [#8](https://github.com/yusufarst/kasir-latansa/pull/8) | Batal transaksi, retur, daftar penjualan, dialog persetujuan |
 | VS8 | Merged, CI hijau | [#9](https://github.com/yusufarst/kasir-latansa/pull/9) | Keluarkan barang, hitung stok |
 | VS9 | Merged, CI hijau | [#10](https://github.com/yusufarst/kasir-latansa/pull/10) | Beranda Owner dan Admin, Laporan; perbaikan KSR-01, KSR-03, KSR-04 |
-| VS10 | PR ini | – | Outlet dan struk, metode bayar, satuan, log aktivitas, perangkat ini, pencarian Penjualan dan Dokumen stok |
-| VS11 | Lokal | – | Image rilis (start-up tanpa migrasi), smoke image, workflow rilis dan smoke, `kasir:numbering-floor` |
-| VS12 | Lokal, sebagian | – | Lihat §4 |
+| VS10 | Merged, CI hijau | [#11](https://github.com/yusufarst/kasir-latansa/pull/11) | Outlet dan struk, metode bayar, satuan, log aktivitas, perangkat ini, pencarian Penjualan dan Dokumen stok |
+| VS11 | PR ini | – | Image rilis (start-up tanpa migrasi), smoke image, workflow rilis dan smoke, `kasir:numbering-floor` |
+| VS12 | Checkpoint di branch, sebagian | – | Lihat §4 |
 | VS13 | Belum | – | P2 menurut nilai (dipotong dari belakang bila waktu habis) |
 | VS14 | Belum | – | Regresi penuh, review visual akhir, gate G-01…G-12, setup server, rilis pertama atas otorisasi, go-live |
 
@@ -57,12 +57,12 @@ Rancangan: `docs/09-DATA-PROTECTION.md` (di branch VS12). Aturan permanen: AGENT
 | Butir | Status |
 |---|---|
 | Akses agent ke database production | Tidak ada. Tidak ada kredensial production di sesi, repo, CI atau prompt |
-| Identitas database terpisah (owner, migrator, app, ops, recovery) | Sedang dikerjakan (lokal) |
-| Penjagaan perintah destruktif berbasis identitas database, bukan hanya `APP_ENV` | Sedang dikerjakan (lokal) |
+| Identitas database terpisah (owner, migrator, app, ops, recovery) | Selesai di branch, FT-DB-01 lulus (lokal) |
+| Penjagaan perintah destruktif berbasis identitas database, bukan hanya `APP_ENV` | Selesai di branch, FT-DB-02 lulus (lokal); `kasir:migrate` mensyaratkan backup terverifikasi < 60 menit |
 | Migrasi saat container start | Dimatikan di VS11; migrasi hanya lewat `kasir:migrate` dengan otorisasi pemilik dan backup terverifikasi |
 | Format paket backup terenkripsi | Selesai di lokal, 25 uji lulus (paket dirusak, terpotong, kode salah, aplikasi lain, path traversal) |
 | Register penerbitan nomor | Selesai di lokal, 3 uji lulus |
-| Mesin backup, jadwal 02:00 WIB, retensi 7/4/12, lock bersama | Sedang dikerjakan (lokal) |
+| Mesin backup, jadwal 02:00 WIB, retensi 7/4/12, lock bersama | Selesai di branch, FT-BACKUP-02 dengan `pg_dump` nyata lulus (lokal) |
 | Menu Backup & Pemulihan (Owner saja), simpan ke drive eksternal | Kontrak selesai; layar belum |
 | Pemulihan dan uji pemulihan dari aplikasi | Belum |
 | Keterbatasan backup eksternal | Browser tidak bisa memastikan lokasi simpan adalah drive USB; aplikasi memeriksa SHA-256 berkas yang tertulis dan pemilik mengonfirmasi lokasinya |

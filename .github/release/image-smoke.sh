@@ -13,7 +13,8 @@ fail() { echo "::error::image smoke: $1"; compose logs app | tail -100; exit 1; 
 
 compose up -d --wait --wait-timeout 300 || fail 'the container did not become healthy (/up)'
 [ "$(compose exec -T app php artisan migrate:status 2>&1 | grep -c Ran || true)" = 0 ] || fail 'the container migrated on start'
-compose exec -T app php artisan migrate --force --isolated || fail 'migrations from empty failed'
+# No --isolated: its lock lives in the cache_locks table, which an empty database does not have yet.
+compose exec -T app php artisan migrate --force || fail 'migrations from empty failed'
 
 [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/up)" = 200 ] || fail '/up is not 200'
 version=$(curl -sf http://127.0.0.1:8080/version | sed -E 's/.*"version":"([^"]*)".*/\1/')
