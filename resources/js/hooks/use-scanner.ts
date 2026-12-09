@@ -4,8 +4,11 @@ import {
     classifyTarget,
     DoubleReadFilter,
     GROUP_SEPARATOR,
+    SCAN_ROUTE_EVENT,
+    SCAN_ROUTER,
     ScanDetector,
     SILENCE_END_MS,
+    type ScanRoute,
     type ScanTarget,
 } from '@/lib/scanner';
 
@@ -59,11 +62,22 @@ export function useScanner({ enabled = true, gapMs, onScan, onIgnored }: Options
             const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
             // The burst never stays in a field: a scan field is cleared, another field gets its old value back.
             if (field && target !== 'outside') setInputValue(field, start.value);
+            const announce = (route: ScanRoute) =>
+                window.dispatchEvent(
+                    new CustomEvent(SCAN_ROUTE_EVENT, {
+                        detail: { ...SCAN_ROUTER, route, via, target, length: code.length },
+                    }),
+                );
             if (target === 'other-input') {
+                announce('blocked');
                 handlers.current.onIgnored();
                 return;
             }
-            if (!doubles.accept(code, now)) return;
+            if (!doubles.accept(code, now)) {
+                announce('duplicate');
+                return;
+            }
+            announce('handled');
             handlers.current.onScan({ raw: code, via, target });
         };
 

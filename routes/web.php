@@ -23,7 +23,10 @@ use App\Http\Controllers\BrandLogoController;
 use App\Http\Controllers\Catalog\CatalogController;
 use App\Http\Controllers\Catalog\CategoryController;
 use App\Http\Controllers\Catalog\ProductController;
+use App\Http\Controllers\Catalog\ProductImportController;
+use App\Http\Controllers\Catalog\ProductLabelController;
 use App\Http\Controllers\Catalog\ProductPhotoController;
+use App\Http\Controllers\Catalog\ProductQuickController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\Pos\CheckoutController;
 use App\Http\Controllers\Pos\PosController;
@@ -39,6 +42,7 @@ use App\Http\Controllers\Shifts\CashMovementController;
 use App\Http\Controllers\Shifts\ShiftCloseController;
 use App\Http\Controllers\Shifts\ShiftController;
 use App\Http\Controllers\Stock\StockController;
+use App\Http\Controllers\Stock\StockCorrectionController;
 use App\Http\Controllers\Stock\StockCountController;
 use App\Http\Controllers\Stock\StockCountLineController;
 use App\Http\Controllers\Stock\StockDocumentController;
@@ -71,6 +75,16 @@ Route::middleware('auth')->group(function () {
     Route::get('/catalog/lookup', [CatalogController::class, 'lookup'])->middleware(['perm:pos.sell|stock.view|products.view', 'throttle:search'])->name('catalog.lookup');
     Route::get('/media/products/{file}', ProductPhotoController::class)->name('products.photo');
     Route::get('/products', [ProductController::class, 'index'])->middleware('perm:products.view')->name('products.index');
+    // CAP-11: quick registration; the perm string is the contract's, a Kasir passes it through the approval path.
+    Route::post('/products/quick', ProductQuickController::class)->middleware('perm:products.manage|approval:products.quick_register')->name('products.quick-store');
+    // CAP-16: label print view (the dialog of the product form); CAP-12: product import (SCR-IMPORT).
+    Route::get('/products/{product}/labels', [ProductLabelController::class, 'show'])->whereNumber('product')->middleware('perm:products.view')->name('products.labels');
+    Route::middleware('perm:products.import')->group(function () {
+        Route::get('/products/import', [ProductImportController::class, 'create'])->name('products.import.create');
+        Route::get('/products/import/template', [ProductImportController::class, 'template'])->name('products.import.template');
+        Route::post('/products/import/preview', [ProductImportController::class, 'preview'])->middleware('throttle:30,1')->name('products.import.preview');
+        Route::post('/products/import', [ProductImportController::class, 'store'])->name('products.import.store');
+    });
     Route::middleware('perm:products.manage')->group(function () {
         Route::get('/products/create', [ProductController::class, 'create'])->name('products.create');
         Route::post('/products', [ProductController::class, 'store'])->name('products.store');
@@ -140,12 +154,15 @@ Route::middleware('auth')->group(function () {
         Route::delete('/stock/counts/{count}/lines/{line}', [StockCountLineController::class, 'destroy'])->whereNumber(['count', 'line'])->name('stock.counts.lines.destroy');
         Route::post('/stock/counts/{count}/cancel', [StockCountController::class, 'cancel'])->whereNumber('count')->name('stock.counts.cancel');
     });
+    // CAP-42 (P2): the one-line correction of a flagged Kasir line, posted in the same commit.
+    Route::post('/stock/corrections', StockCorrectionController::class)->middleware('perm:stock.count+stock.count_post')->name('stock.corrections.store');
     Route::post('/stock/counts/{count}/post', [StockCountController::class, 'post'])->whereNumber('count')->middleware('perm:stock.count_post')->name('stock.counts.post');
 
     // Beranda and reports (VS9).
     Route::middleware('perm:reports.view')->group(function () {
         Route::get('/dashboard', DashboardController::class)->name('dashboard');
         Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+        Route::get('/reports/export', [ReportController::class, 'export'])->name('reports.export');
     });
 
     // Administration and device (VS10): outlet and receipt, payment methods, units, the audit log (R2) and this device.

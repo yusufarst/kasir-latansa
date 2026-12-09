@@ -20,6 +20,8 @@ export type Approver = { id: number; name: string; role: string; lockedUntil: st
 export const APPROVAL_LABEL = {
     'sales.void': 'membatalkan transaksi',
     'sales.return': 'menyimpan retur',
+    'pos.discount': 'memberi diskon',
+    'products.quick_register': 'mendaftarkan barang atau mengisi harga',
 } as const;
 export type ApprovalAction = keyof typeof APPROVAL_LABEL;
 

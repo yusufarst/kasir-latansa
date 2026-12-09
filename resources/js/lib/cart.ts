@@ -3,6 +3,7 @@
 // the server recomputes everything at checkout (CS-06).
 
 import { type CatalogProduct } from '@/lib/catalog';
+import { type CartDiscount, parseDiscount } from '@/lib/discount';
 import { lineAmount } from '@/lib/money';
 
 export type CartLine = { productId: number; qtyMilli: number };
@@ -49,7 +50,7 @@ export function lineTotal(line: CartLine, product: CatalogProduct): number {
     return lineAmount(line.qtyMilli, product.price);
 }
 
-/** BR-03: the sum of the rounded line amounts. */
+/** BR-03: the sum of the rounded line amounts (the subtotal; the discount of BR-04 comes off in lib/discount). */
 export function cartTotal(lines: CartLine[], byId: Map<number, CatalogProduct>): number {
     return resolve(lines, byId).reduce((sum, { line, product }) => sum + lineTotal(line, product), 0);
 }
@@ -75,20 +76,26 @@ export function toCheckoutLines(lines: CartLine[], byId: Map<number, CatalogProd
     }));
 }
 
-export type CartDraft = { lines: CartLine[]; uuid: string | null };
+/** The device draft: the lines, the pending checkout key and the discount with its approval token (RC-04, CAP-22). */
+export type CartDraft = { lines: CartLine[]; uuid: string | null; discount?: CartDiscount };
 
 export function serializeDraft(draft: CartDraft): string {
-    return JSON.stringify({ v: 1, lines: draft.lines, uuid: draft.uuid });
+    return JSON.stringify({
+        v: 1,
+        lines: draft.lines,
+        uuid: draft.uuid,
+        ...(draft.discount ? { discount: draft.discount } : {}),
+    });
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Reads a stored draft defensively: anything malformed is dropped rather than trusted. */
+/** Reads a stored draft defensively: anything malformed is dropped rather than trusted. A discount needs lines to apply to. */
 export function parseDraft(raw: string | null): CartDraft {
     const empty: CartDraft = { lines: [], uuid: null };
     if (!raw) return empty;
     try {
-        const v = JSON.parse(raw) as { lines?: unknown; uuid?: unknown };
+        const v = JSON.parse(raw) as { lines?: unknown; uuid?: unknown; discount?: unknown };
         const lines = Array.isArray(v.lines)
             ? v.lines.filter(
                   (l): l is CartLine =>
@@ -100,7 +107,8 @@ export function parseDraft(raw: string | null): CartDraft {
               )
             : [];
         const uuid = typeof v.uuid === 'string' && UUID.test(v.uuid) ? v.uuid : null;
-        return { lines, uuid };
+        const discount = lines.length > 0 ? parseDiscount(v.discount) : null;
+        return discount ? { lines, uuid, discount } : { lines, uuid };
     } catch {
         return empty;
     }

@@ -13,8 +13,8 @@ import {
 
 /*
  * VS10 administration: the settings parts of E2E-ADMIN-01 (outlet and receipt, payment methods, units; the
- * user parts live in access.spec.ts) and a pass over the audit viewer (SCR-AUDIT). The setup checklist is
- * P2 and absent. Every run uses its own stamped names, so phone and desktop projects and reruns never collide.
+ * user parts live in access.spec.ts) and a pass over the audit viewer (SCR-AUDIT). The setup checklist of Beranda is in setup-checklist.spec.ts; it is
+ * not part of this hub. Every run uses its own stamped names, so phone and desktop projects and reruns never collide.
  */
 
 const stamp = `${Date.now() % 100000000}`;

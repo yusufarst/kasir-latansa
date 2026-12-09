@@ -6,11 +6,17 @@ import { toast } from 'sonner';
 import { Field } from '@/components/app/field';
 import { PageBody } from '@/components/app/page-header';
 import { ResponsiveDialog } from '@/components/app/responsive-dialog';
-import { CartPanel, CartSheet, PhoneBar } from '@/components/pos/cart-panel';
+import { type Approver, ApprovalDialog } from '@/components/approvals/approval-dialog';
+import { CartPanel, CartSheet, PhoneBar, type SummaryProps } from '@/components/pos/cart-panel';
+import type { DiscountView } from '@/components/pos/cart-summary';
+import { DiscountDialog } from '@/components/pos/discount-dialog';
 import { OpenShift } from '@/components/pos/open-shift';
 import { type CheckoutPayment, PayDialog, type PaymentMethod } from '@/components/pos/pay-dialog';
+import { type CorrectionReply, StockCorrectDialog } from '@/components/pos/stock-correct-dialog';
+import { QregDialog } from '@/components/qreg/qreg-dialog';
 import { type Category, CategoryChips, ProductGrid } from '@/components/pos/product-grid';
 import { ResultPanel, type SaleResult } from '@/components/pos/result-panel';
+import { TabGate } from '@/components/pos/tab-gate';
 import { type FieldMessage, ScanField } from '@/components/pos/scan-field';
 import { ShiftChip } from '@/components/shifts/shift-chip';
 import { Alert } from '@/components/ui/alert';
@@ -45,12 +51,25 @@ import {
     unsellableReason,
 } from '@/lib/catalog';
 import { CommitSession, type CommitOutcome, type StatusReply } from '@/lib/commit';
+import {
+    approvalBinds,
+    type CartDiscount,
+    discountOf,
+    discountProblem,
+    netTotal,
+    toCheckoutDiscount,
+} from '@/lib/discount';
 import { loadDevice, safeStorage } from '@/lib/device';
 import { formatDateTime, formatQty, formatQtyUnit } from '@/lib/format';
 import { getJson, HttpError, requestJson } from '@/lib/http';
+import { applyMultiplier, MULTIPLIER_INVALID, readTypedMultiplier } from '@/lib/multiplier';
+import { isPayKey } from '@/lib/pos-keys';
 import { normalizeCode } from '@/lib/scanner';
 import { isDialogOpen } from '@/lib/shell';
+import { useCan } from '@/lib/permissions';
 import { parseQty, qtyToInput } from '@/lib/qty';
+import type { QregCategory, QregReply, QregUnit } from '@/lib/quick-register';
+import { parseSaleNumber } from '@/lib/sale-number';
 import { playSound } from '@/lib/sound';
 import { printUrl } from '@/lib/print';
 import { newUuid } from '@/lib/uuid';
@@ -59,7 +78,7 @@ import { lookup as catalogLookup } from '@/routes/catalog';
 import { checkout } from '@/routes/pos';
 import { isStale, sessionStore } from '@/lib/shift';
 import { status as checkoutStatus } from '@/routes/pos/checkout';
-import { receipt } from '@/routes/sales';
+import { index as salesIndex, receipt } from '@/routes/sales';
 import { edit as closeEdit } from '@/routes/shifts/close';
 import type { Highlight } from '@/components/pos/cart-lines';
 
@@ -77,10 +96,17 @@ type Props = {
     suggestedFloat: number;
     paymentMethods: PaymentMethod[];
     categories: Category[];
-    can: { reprint: boolean };
+    can: { reprint: boolean; discount: boolean; discountDirect: boolean };
+    /** Who can approve a discount for a Kasir (SCR-APPROVAL); empty for holders of pos.discount. */
+    approvers: Approver[];
+    /** The unit and category lists of the quick registration dialog (SCR-QREG). */
+    qreg: { units: QregUnit[]; categories: QregCategory[] };
 };
 
-type CheckoutBody = { lines: ReturnType<typeof toCheckoutLines>; payments: CheckoutPayment[] };
+type CheckoutBody = {
+    lines: ReturnType<typeof toCheckoutLines>;
+    payments: CheckoutPayment[];
+} & ReturnType<typeof toCheckoutDiscount>;
 type CheckoutReply = {
     sale_id: number;
     number: string;
@@ -116,7 +142,16 @@ function Banner({ tone, children }: { tone: 'warning' | 'error'; children: React
 }
 
 /** SCR-POS: the open-shift form, or the register once the cashier's shift is open. */
-export default function PosIndex({ outlet, shift, suggestedFloat, paymentMethods, categories, can }: Props) {
+export default function PosIndex({
+    outlet,
+    shift,
+    suggestedFloat,
+    paymentMethods,
+    categories,
+    can,
+    approvers,
+    qreg,
+}: Props) {
     const { auth } = usePage().props;
 
     if (shift === null) {
@@ -150,13 +185,19 @@ export default function PosIndex({ outlet, shift, suggestedFloat, paymentMethods
     }
 
     return (
-        <Register
-            outlet={outlet}
-            methods={paymentMethods}
-            categories={categories}
-            canReprint={can.reprint}
-            userId={auth.user?.id ?? 0}
-        />
+        <TabGate userId={auth.user?.id ?? 0} outletId={outlet.id}>
+            <Register
+                outlet={outlet}
+                methods={paymentMethods}
+                categories={categories}
+                canReprint={can.reprint}
+                canDiscount={can.discount}
+                discountDirect={can.discountDirect}
+                approvers={approvers}
+                qreg={qreg}
+                userId={auth.user?.id ?? 0}
+            />
+        </TabGate>
     );
 }
 
@@ -165,12 +206,27 @@ type RegisterProps = {
     methods: PaymentMethod[];
     categories: Category[];
     canReprint: boolean;
+    canDiscount: boolean;
+    discountDirect: boolean;
+    approvers: Approver[];
+    qreg: Props['qreg'];
     userId: number;
 };
 
-function Register({ outlet, methods, categories, canReprint, userId }: RegisterProps) {
+function Register({
+    outlet,
+    methods,
+    categories,
+    canReprint,
+    canDiscount,
+    discountDirect,
+    approvers,
+    qreg: qregLists,
+    userId,
+}: RegisterProps) {
     const device = useMemo(() => loadDevice(), []);
     const online = useOnline();
+    const allowed = useCan();
     const isPhone = useIsPhone();
     const storageKey = cartKey(userId, outlet.id);
     const scanRef = useRef<HTMLInputElement>(null);
@@ -191,6 +247,13 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
     const [lines, setLines] = useState<CartLine[]>(initial.lines);
     const linesRef = useRef(lines);
     const [uuid, setUuid] = useState<string | null>(initial.uuid);
+    // CAP-22: the cart discount, with a Kasir's approval token, belongs to the device draft like the lines (RC-04).
+    const [discount, setDiscountState] = useState<CartDiscount | null>(canDiscount ? (initial.discount ?? null) : null);
+    const discountRef = useRef(discount);
+    const setDiscount = useCallback((next: CartDiscount | null) => {
+        discountRef.current = next;
+        setDiscountState(next);
+    }, []);
     const apply = useCallback((next: CartLine[]) => {
         linesRef.current = next;
         setLines(next);
@@ -198,11 +261,11 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
 
     useEffect(() => {
         try {
-            safeStorage()?.setItem(storageKey, serializeDraft({ lines, uuid }));
+            safeStorage()?.setItem(storageKey, serializeDraft({ lines, uuid, ...(discount ? { discount } : {}) }));
         } catch {
             // A full or blocked storage must not stop selling; the cart just is not restored after a reload.
         }
-    }, [lines, uuid, storageKey]);
+    }, [lines, uuid, discount, storageKey]);
 
     // Restored lines the catalog no longer has cannot be sold: say so instead of dropping them silently.
     const pruned = useRef(false);
@@ -219,7 +282,10 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
     }, [catalog, index, apply]);
 
     const rows = useMemo(() => resolve(lines, index.byId), [lines, index]);
-    const total = useMemo(() => cartTotal(lines, index.byId), [lines, index]);
+    const subtotal = useMemo(() => cartTotal(lines, index.byId), [lines, index]);
+    const total = useMemo(() => netTotal(subtotal, discount), [subtotal, discount]);
+    const discountCut = useMemo(() => discountOf(subtotal, discount), [subtotal, discount]);
+    const discountIssue = useMemo(() => discountProblem(subtotal, discount), [subtotal, discount]);
     const count = useMemo(() => itemCount(rows.map((r) => r.line)), [rows]);
     const inCart = useMemo(() => new Map(lines.map((l) => [l.productId, l.qtyMilli])), [lines]);
 
@@ -280,6 +346,16 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
     const [sheetOpen, setSheetOpen] = useState(false);
     const [editing, setEditing] = useState<number | null>(null);
     const [scanIgnored, setScanIgnored] = useState(false);
+    // POS-MULTIPLIER (IS-10): `n*` typed in the scan field sets the quantity of the next add, in thousandths.
+    const [multiplier, setMultiplier] = useState<number | null>(null);
+    const [discountOpen, setDiscountOpen] = useState(false);
+    const [renewOpen, setRenewOpen] = useState(false);
+    const [askers, setAskers] = useState<Approver[]>(approvers);
+    // SCR-QREG: the code being registered (or the unpriced product to price) and the line being corrected (BR-16).
+    const [registering, setRegistering] = useState<{ code: string; priceFor: CatalogProduct | null } | null>(null);
+    const [pricePrompt, setPricePrompt] = useState<CatalogProduct | null>(null);
+    const [correcting, setCorrecting] = useState<number | null>(null);
+    const reopenSheet = useRef(false);
     const ignoredTimer = useRef<number | undefined>(undefined);
 
     useEffect(() => {
@@ -300,10 +376,22 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
             }
             const reason = unsellableReason(product);
             if (reason) {
+                // IS-12: a sellable product without a price offers Isi harga next to the message.
+                setPricePrompt(product.sellable && product.price <= 0 ? product : null);
                 setMessage({ text: reason, tone: 'error' });
                 playSound('error');
                 return false;
             }
+            const counted = applyMultiplier(qtyMilli, multiplier, product.allowsDecimal);
+            if (!counted.ok) {
+                // Decimals only for decimal units: refuse the add and drop the multiplier, so the next scan is plain.
+                setMultiplier(null);
+                setMessage({ text: MULTIPLIER_INVALID, tone: 'error' });
+                playSound('error');
+                return false;
+            }
+            qtyMilli = counted.qtyMilli;
+            setMultiplier(null);
             setResult(null);
             setBanner(null);
             setMessage(null);
@@ -317,7 +405,7 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
             refocus();
             return true;
         },
-        [apply, commit, refocus],
+        [apply, commit, multiplier, refocus],
     );
 
     const addFound = (found: Found) =>
@@ -334,6 +422,9 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
         const line = linesRef.current[at];
         const name = index.byId.get(productId)?.name;
         apply(removeLine(linesRef.current, productId));
+        // A discount belongs to a cart with items: emptying the cart drops it, and Urungkan brings it back.
+        const droppedDiscount = linesRef.current.length === 0 ? discountRef.current : null;
+        if (droppedDiscount) setDiscount(null);
         setNotSellable((m) => {
             const n = new Map(m);
             n.delete(productId);
@@ -349,6 +440,7 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                     const next = [...linesRef.current];
                     next.splice(Math.min(at, next.length), 0, line);
                     apply(next);
+                    if (droppedDiscount && discountRef.current === null) setDiscount(droppedDiscount);
                     flash(productId);
                 },
             },
@@ -371,7 +463,9 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
     const clearCart = () => {
         const before = linesRef.current;
         if (before.length === 0) return;
+        const droppedDiscount = discountRef.current;
         apply([]);
+        setDiscount(null);
         setNotSellable(new Map());
         setSheetOpen(false);
         toast('Keranjang dikosongkan', {
@@ -379,12 +473,56 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
             action: {
                 label: 'Urungkan',
                 onClick: () => {
-                    if (linesRef.current.length === 0) apply(before);
+                    if (linesRef.current.length > 0) return;
+                    apply(before);
+                    if (droppedDiscount && discountRef.current === null) setDiscount(droppedDiscount);
                 },
             },
         });
         refocus();
     };
+
+    // ---- Discount (CAP-22, J-06, SCR-POS-DISCOUNT) ------------------------------------------------------
+    const openDiscount = (fromSheet: boolean) => {
+        reopenSheet.current = fromSheet;
+        setSheetOpen(false);
+        setDiscountOpen(true);
+    };
+
+    const closeDiscount = () => {
+        setDiscountOpen(false);
+        if (reopenSheet.current) setSheetOpen(true);
+        else window.setTimeout(refocus, 0);
+        reopenSheet.current = false;
+    };
+
+    const applyDiscount = (next: CartDiscount) => {
+        setDiscount(next);
+        setAnnounce(next.approver ? `Diskon diterapkan, disetujui ${next.approver}` : 'Diskon diterapkan');
+        closeDiscount();
+    };
+
+    // POS-DISCOUNT-REMOVE: the discount and its approval token go; Urungkan puts both back.
+    const removeDiscount = () => {
+        const removed = discountRef.current;
+        if (removed === null) return;
+        setDiscount(null);
+        toast('Diskon dihapus', {
+            duration: 6000,
+            action: {
+                label: 'Urungkan',
+                onClick: () => {
+                    if (discountRef.current === null && linesRef.current.length > 0) setDiscount(removed);
+                },
+            },
+        });
+        refocus();
+    };
+
+    // An emptied cart (the catalog pruned its last line) leaves no discount behind.
+    useEffect(() => {
+        if (lines.length === 0 && discountRef.current !== null) setDiscount(null);
+    }, [lines.length, setDiscount]);
 
     // ---- Scan routing (IS-05…IS-18) ----------------------------------------------------------------
     const unknownCode = (code: string) => {
@@ -440,6 +578,58 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
         else void lookupOnServer(code);
     };
 
+    // ---- Quick registration (CAP-11, SCR-QREG) and the one-line correction (BR-16) -------------------
+    const openRegister = (code: string, priceFor: CatalogProduct | null = null) => {
+        setRegistering({ code, priceFor });
+    };
+
+    const closeRegister = () => {
+        setRegistering(null);
+        window.setTimeout(refocus, 0);
+    };
+
+    // QREG ok: the catalog is refreshed, then the registered product is added like a scan of its barcode.
+    const afterRegister = async (code: string, reply: QregReply) => {
+        setRegistering(null);
+        setUnknown((u) => u.filter((c) => c !== code));
+        setPricePrompt(null);
+        setMessage(null);
+        const fresh = await loadCatalog();
+        const idx = fresh ? buildIndex(fresh) : null;
+        const product = idx?.byId.get(reply.product_id);
+        if (idx && product) {
+            const hit = reply.barcode ? lookupCode(idx, reply.barcode) : null;
+            addFound(hit && hit.product.id === product.id ? hit : { product, pack: null, match: 'code' });
+            return;
+        }
+        setMessage({
+            text: `${reply.name} sudah terdaftar, tetapi belum bisa ditambahkan. Muat ulang halaman.`,
+            tone: 'warning',
+        });
+        refocus();
+    };
+
+    const openCorrect = (productId: number) => {
+        reopenSheet.current = sheetOpen;
+        setSheetOpen(false);
+        setCorrecting(productId);
+    };
+
+    const closeCorrect = () => {
+        setCorrecting(null);
+        if (reopenSheet.current) setSheetOpen(true);
+        else window.setTimeout(refocus, 0);
+        reopenSheet.current = false;
+    };
+
+    // POS-LINE-CORRECT ok: the balance is what was counted, so the flag clears (or shows the new quantity).
+    const afterCorrect = (reply: CorrectionReply) => {
+        patchCatalog(new Set([reply.product_id]), (p) => ({ ...p, stockMilli: reply.counted_qty_milli }));
+        setAnnounce(`Stok ${reply.produk} dikoreksi`);
+        closeCorrect();
+        void loadCatalog();
+    };
+
     const flashIgnored = () => {
         setScanIgnored(true);
         window.clearTimeout(ignoredTimer.current);
@@ -466,6 +656,20 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
             handleCode(norm.code);
         },
     });
+
+    // POS-MULTIPLIER: `n*` typed in the field sets the multiplier (chip "xn"); an invalid one says so.
+    const typedMultiplier = (text: string): boolean => {
+        const typed = readTypedMultiplier(text);
+        if (typed.kind === 'none') return false;
+        if (typed.kind === 'invalid') {
+            setMessage({ text: MULTIPLIER_INVALID, tone: 'error' });
+            playSound('error');
+        } else {
+            setMultiplier(typed.milli);
+            setMessage(null);
+        }
+        return true;
+    };
 
     const typedExact = (text: string): boolean => {
         const norm = normalizeCode(text);
@@ -496,6 +700,7 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
         setNotSellable(new Map());
         setChangedPrices(new Set());
         apply([]);
+        setDiscount(null);
         setAnnounce(`Transaksi selesai ${sale.number}`);
         playSound('success');
         void loadCatalog();
@@ -567,6 +772,29 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                 setBanner({ tone: 'error', text: e.message });
                 window.location.reload();
                 return;
+            case 'APPROVAL_REQUIRED':
+            case 'APPROVAL_INVALID': {
+                // RC-06 (J-06): an approval that expired, was used or never given is asked again, then payment goes on.
+                const given = (details as { approvers?: Approver[] }).approvers;
+                if (given) setAskers(given);
+                const current = discountRef.current;
+                if (current) setDiscount({ ...current, token: null, approver: null });
+                setPayOpen(false);
+                setRenewOpen(true);
+                playSound('warning');
+                return;
+            }
+            case 'FORBIDDEN':
+                if (discountRef.current) {
+                    // KASIR_DISCOUNT went off, or the role lost pos.discount, since this page loaded.
+                    setPayOpen(false);
+                    setDiscount(null);
+                    setBanner({ tone: 'error', text: 'Diskon tidak tersedia lagi. Diskon dihapus dari keranjang.' });
+                    playSound('error');
+                    return;
+                }
+                setPayNotice({ tone: 'error', text: e.message });
+                return;
             case 'VALIDATION': {
                 const fields: Record<string, string> = {};
                 for (const [k, v] of Object.entries(e.body?.fields ?? {}))
@@ -583,7 +811,13 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
     const submitPayment = async (payments: CheckoutPayment[]) => {
         setPayNotice(null);
         setFieldErrors({});
-        handleOutcome(await commit.submit({ lines: toCheckoutLines(linesRef.current, index.byId), payments }));
+        handleOutcome(
+            await commit.submit({
+                lines: toCheckoutLines(linesRef.current, index.byId),
+                payments,
+                ...toCheckoutDiscount(discountRef.current),
+            }),
+        );
     };
 
     const recheck = async () => handleOutcome(await commit.check());
@@ -598,6 +832,12 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
     }, [commit]);
 
     const openPay = () => {
+        // A Kasir's discount whose approval was dropped is approved again before the payment opens (J-06).
+        if (discountRef.current !== null && !discountDirect && discountRef.current.token === null) {
+            setSheetOpen(false);
+            setRenewOpen(true);
+            return;
+        }
         setBanner(null);
         setChangedPrices(new Set());
         setPayNotice(null);
@@ -625,14 +865,63 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
         return map;
     }, [rows, blocksNegative, notSellable]);
 
+    // POS-LINE-CORRECT: only for a stock shortage the outlet blocks, and only for who may count and post.
+    const correctable = useMemo(() => {
+        const set = new Set<number>();
+        if (!online || !allowed('stock.count+stock.count_post')) return set;
+        for (const { line, product } of rows)
+            if (stockShortage(line, product, blocksNegative) !== null) set.add(product.id);
+        return set;
+    }, [rows, blocksNegative, online, allowed]);
+
     const stockFlagged = rows.some(({ line, product }) => stockShortage(line, product, blocksNegative) !== null);
     let payReason: string | null = null;
     if (rows.length === 0) payReason = 'Keranjang masih kosong';
     else if (stockFlagged) payReason = 'Ada barang dengan stok tidak cukup';
     else if (notSellable.size > 0 && rows.some((r) => notSellable.has(r.product.id)))
         payReason = 'Ada barang yang belum bisa dijual';
+    else if (discountIssue) payReason = discountIssue;
     else if (!online) payReason = 'Menunggu koneksi';
     else if (locked) payReason = 'Memeriksa transaksi sebelumnya';
+
+    // POS-KEY-F9: opens the payment dialog under the same conditions as Bayar, else says why not (same text as under the button).
+    const payKeyRef = useRef<() => void>(() => undefined);
+    useEffect(() => {
+        payKeyRef.current = () => {
+            if (payReason === null) openPay();
+            else {
+                setMessage({ text: payReason, tone: 'warning' });
+                setAnnounce(`Belum bisa membayar: ${payReason}`);
+            }
+        };
+    });
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (!isPayKey(e, isDialogOpen())) return;
+            e.preventDefault();
+            payKeyRef.current();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, []);
+
+    const discountView: DiscountView | null = discount
+        ? {
+              type: discount.type,
+              value: discount.value,
+              amount: discountCut,
+              approver: discount.approver,
+              problem: discountIssue,
+              needsApproval: !discountDirect && discount.token === null,
+          }
+        : null;
+    const summary: SummaryProps = {
+        subtotal,
+        discount: discountView,
+        canDiscount,
+        onDiscount: () => openDiscount(false),
+        onRemoveDiscount: removeDiscount,
+    };
 
     const lineProps = {
         rows,
@@ -645,6 +934,8 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
         onDec: dec,
         onEdit: setEditing,
         onRemove: removeProduct,
+        correctable,
+        onCorrect: openCorrect,
     };
 
     const categoriesOnGrid = useMemo(() => {
@@ -652,6 +943,7 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
         return categories.filter((c) => used.has(c.id));
     }, [catalog, categories]);
 
+    const correctingProduct = correcting !== null ? (index.byId.get(correcting) ?? null) : null;
     const editingProduct = editing !== null ? (index.byId.get(editing) ?? null) : null;
     const editingLine = editing !== null ? lines.find((l) => l.productId === editing) : undefined;
 
@@ -695,7 +987,29 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                             onMiss={handleCode}
                             onPick={(p) => addProduct(p)}
                             onTyping={() => message && setMessage(null)}
+                            multiplier={multiplier}
+                            onTypedMultiplier={typedMultiplier}
+                            onClearMultiplier={() => {
+                                setMultiplier(null);
+                                refocus();
+                            }}
                         />
+
+                        {pricePrompt && message?.text === unsellableReason(pricePrompt) && (
+                            <div>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    data-action="POS-UNKNOWN-REGISTER"
+                                    aria-label={`Isi harga ${pricePrompt.name}`}
+                                    disabled={!online || locked}
+                                    onClick={() => openRegister(pricePrompt.code, pricePrompt)}
+                                >
+                                    Isi harga
+                                </Button>
+                            </div>
+                        )}
 
                         {locked && !payOpen && (
                             <Banner tone="warning">
@@ -791,25 +1105,18 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                                         Cari manual
                                     </Button>
                                 </div>
-                                {unknownOpen && (
-                                    <ul className="mt-1 divide-y">
-                                        {unknown.map((code) => (
-                                            <li key={code} className="flex items-center justify-between gap-2 py-1">
-                                                <span className="tabular min-w-0 break-all">{code}</span>
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    data-action="POS-UNKNOWN-DISMISS"
-                                                    aria-label={`Tutup ${code}`}
-                                                    onClick={() => setUnknown((u) => u.filter((c) => c !== code))}
-                                                >
-                                                    Tutup
-                                                </Button>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
+                                <ul className="mt-1 divide-y">
+                                    {(unknownOpen ? unknown : unknown.slice(-1)).map((code) => (
+                                        <UnknownRow
+                                            key={code}
+                                            code={code}
+                                            saleNumber={parseSaleNumber(code, outlet.code)}
+                                            canRegister={online && !locked}
+                                            onRegister={() => openRegister(code)}
+                                            onDismiss={() => setUnknown((u) => u.filter((c) => c !== code))}
+                                        />
+                                    ))}
+                                </ul>
                             </div>
                         )}
 
@@ -846,6 +1153,7 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                             <CartPanel
                                 itemCount={count}
                                 total={total}
+                                summary={summary}
                                 reason={payReason}
                                 locked={locked}
                                 empty={rows.length === 0}
@@ -877,6 +1185,7 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                     }}
                     itemCount={count}
                     total={total}
+                    summary={{ ...summary, onDiscount: () => openDiscount(true) }}
                     locked={locked}
                     lines={lineProps}
                     scanIgnored={scanIgnored}
@@ -889,6 +1198,7 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                 open={payOpen}
                 onClose={closePay}
                 total={total}
+                discount={discountCut}
                 methods={methods}
                 state={sessionState}
                 notice={payNotice}
@@ -897,6 +1207,32 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                 onSubmit={(payments) => void submitPayment(payments)}
                 onRecheck={() => void recheck()}
             />
+
+            {discountOpen && (
+                <DiscountDialog
+                    subtotal={subtotal}
+                    direct={discountDirect}
+                    approvers={askers}
+                    scanIgnored={scanIgnored}
+                    onApply={applyDiscount}
+                    onClose={closeDiscount}
+                />
+            )}
+
+            {renewOpen && discount && (
+                <ApprovalDialog
+                    action="pos.discount"
+                    binds={approvalBinds(discount)}
+                    approvers={askers}
+                    onBack={() => setRenewOpen(false)}
+                    onApproved={(approved) => {
+                        const current = discountRef.current;
+                        if (current) setDiscount({ ...current, token: approved.token, approver: approved.approver });
+                        setRenewOpen(false);
+                        openPay();
+                    }}
+                />
+            )}
 
             <LineEditor
                 product={editingProduct}
@@ -913,10 +1249,83 @@ function Register({ outlet, methods, categories, canReprint, userId }: RegisterP
                 }}
             />
 
+            {registering && (
+                <QregDialog
+                    context="pos"
+                    code={registering.code}
+                    priceFor={registering.priceFor}
+                    defaultQtyMilli={multiplier}
+                    products={catalog ?? []}
+                    units={qregLists.units}
+                    categories={qregLists.categories}
+                    onDone={(reply) => void afterRegister(registering.code, reply)}
+                    onBack={closeRegister}
+                />
+            )}
+
+            {correctingProduct && (
+                <StockCorrectDialog product={correctingProduct} onDone={afterCorrect} onBack={closeCorrect} />
+            )}
+
             <div aria-live="polite" role="status" className="sr-only">
                 {announce}
             </div>
         </>
+    );
+}
+
+/**
+ * One code of the "belum terdaftar" list (IS-11): Daftarkan opens SCR-QREG (a Kasir goes through the approval), a code
+ * shaped like this outlet's sale number offers Buka transaksi instead, Tutup drops it from the list.
+ */
+function UnknownRow({
+    code,
+    saleNumber,
+    canRegister,
+    onRegister,
+    onDismiss,
+}: {
+    code: string;
+    saleNumber: string | null;
+    canRegister: boolean;
+    onRegister: () => void;
+    onDismiss: () => void;
+}) {
+    return (
+        <li className="flex flex-wrap items-center justify-between gap-2 py-1">
+            <span className="tabular min-w-0 break-all">{code}</span>
+            <span className="flex shrink-0 items-center gap-1">
+                {saleNumber ? (
+                    <Button asChild variant="outline" size="sm">
+                        <Link href={salesIndex.url({ query: { q: code } })} data-action="POS-OPEN-RECEIPT">
+                            Buka transaksi {saleNumber}
+                        </Link>
+                    </Button>
+                ) : (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-action="POS-UNKNOWN-REGISTER"
+                        aria-label={`Daftarkan ${code}`}
+                        disabled={!canRegister}
+                        onClick={onRegister}
+                    >
+                        Daftarkan
+                    </Button>
+                )}
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-action="POS-UNKNOWN-DISMISS"
+                    aria-label={`Tutup ${code}`}
+                    onClick={onDismiss}
+                >
+                    Tutup
+                </Button>
+            </span>
+        </li>
     );
 }
 

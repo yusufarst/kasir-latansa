@@ -6,12 +6,14 @@ use App\Models\Outlet;
 use App\Models\Sale;
 use App\Models\User;
 use App\Support\ApiError;
+use App\Support\Approvals\Approvals;
 use App\Support\Audit;
 use App\Support\BusinessTime;
 use App\Support\Commit;
 use App\Support\CommitResult;
 use App\Support\Money;
 use App\Support\Numbering;
+use App\Support\Permissions;
 use App\Support\Qty;
 use App\Support\Stock\StockLedger;
 use App\Support\Stock\Valuation;
@@ -25,23 +27,60 @@ use Illuminate\Validation\ValidationException;
  * SALE movements, the balances, the number and the audit entry, or nothing at all.
  *
  * Nothing the client sends is trusted beyond product ids, quantities, the prices it showed (only
- * compared, RC-08), payment method ids, non-cash amounts, cash tendered and references: prices,
- * amounts, costs, totals, change, the cashier, the outlet, the shift, the number and the time all
- * come from the server.
+ * compared, RC-08), payment method ids, non-cash amounts, cash tendered, references and the
+ * requested discount (type and value): prices, amounts, costs, totals, the discount amount and its
+ * allocation, change, the cashier, the outlet, the shift, the number and the time all come from the
+ * server.
+ *
+ * Discount (CAP-22, BR-04, D-04): `amount` is whole rupiah; `percent` is stored and sent as basis
+ * points (percent × 100, so 12,5 % = 1250), which keeps two decimals as an exact integer and feeds
+ * Money::percent without floats. The amount is `round(subtotal × bp ÷ 10000)` or the rupiah value,
+ * never above the subtotal, and is spread over the lines by Money::allocate (floors, then the
+ * leftover rupiah to the largest fractions, ties to the earlier line). A holder of pos.discount
+ * discounts directly; anyone else needs an approval token for exactly this type and value, consumed
+ * at step (d) of docs/03 §5 in the same transaction. KASIR_DISCOUNT=off refuses any discount (R7).
  */
 final class Checkout
 {
     public const ACTION = 'pos.checkout';
 
+    /** The approval a Kasir needs for a discount (permissions.json approvals.actions). */
+    public const APPROVAL = 'pos.discount';
+
+    /** 100 % in basis points. */
+    public const MAX_PERCENT_BP = 10_000;
+
     /**
-     * @param  array{client_uuid: string, lines: list<array{product_id: int, qty_milli: int, expected_price: int}>, payments: list<array{payment_method_id: int, amount?: ?int, tendered?: ?int, reference?: ?string}>}  $input
+     * @param  array{client_uuid: string, lines: list<array{product_id: int, qty_milli: int, expected_price: int}>, payments: list<array{payment_method_id: int, amount?: ?int, tendered?: ?int, reference?: ?string}>, discount?: ?array{type?: string, value?: int}, approval_token?: ?string}  $input
      */
     public static function run(User $user, Outlet $outlet, array $input): CommitResult
     {
         [$lines, $payments] = [self::aggregate($input['lines']), self::normalisePayments($input['payments'])];
-        $payload = ['outlet_id' => $outlet->id, 'lines' => $lines, 'payments' => $payments];
+        $discount = self::normaliseDiscount($input['discount'] ?? null);
+        $token = $input['approval_token'] ?? null;
+        // A holder of pos.discount discounts on their own; anyone else needs the token, checked again
+        // inside the transaction, where it is consumed.
+        $approval = false;
+        if ($discount !== null) {
+            if (! Permissions::flagOn('KASIR_DISCOUNT')) {
+                throw new ApiError('FORBIDDEN');
+            }
+            $approval = ! Permissions::has($user, self::APPROVAL);
+            // A resubmitted key replays (or conflicts) without a token: it never reaches the work.
+            if ($approval && ! self::recorded($user, $input['client_uuid'])) {
+                Approvals::required($user, self::APPROVAL, $token, $outlet);
+            }
+        }
+        // The token is not part of the payload: a lost answer is retried with the same key whatever
+        // approval backs it. A checkout without a discount keeps its earlier payload shape.
+        $payload = ['outlet_id' => $outlet->id, 'lines' => $lines, 'payments' => $payments] + ($discount !== null ? ['discount' => $discount] : []);
 
-        return Commit::run($user, self::ACTION, $input['client_uuid'], $payload, fn () => self::commit($user, $outlet, $lines, $payments), $outlet->id);
+        return Commit::run($user, self::ACTION, $input['client_uuid'], $payload, fn () => self::commit($user, $outlet, $lines, $payments, $discount, $token, $approval), $outlet->id);
+    }
+
+    private static function recorded(User $user, string $clientUuid): bool
+    {
+        return DB::table('idempotency_keys')->where('key', $clientUuid)->where('user_id', $user->id)->where('action', self::ACTION)->exists();
     }
 
     /** The response of a recorded checkout, for the status endpoint and replays. */
@@ -59,8 +98,10 @@ final class Checkout
     /**
      * @param  list<array{product_id: int, qty_milli: int, expected_price: int}>  $lines
      * @param  list<array{payment_method_id: int, amount: ?int, tendered: ?int, reference: ?string}>  $payments
+     * @param  array{type: string, value: int}|null  $discount
+     * @param  bool  $approval  the user may not discount on their own: the token is consumed, and missing or wrong refuses
      */
-    private static function commit(User $user, Outlet $outlet, array $lines, array $payments): CommitResult
+    private static function commit(User $user, Outlet $outlet, array $lines, array $payments, ?array $discount, ?string $token, bool $approval): CommitResult
     {
         $businessDate = BusinessTime::date();
         $productIds = array_column($lines, 'product_id');
@@ -101,10 +142,15 @@ final class Checkout
             $subtotal += $amount;
             $priced[] = ['product' => $product, 'qty_milli' => $line['qty_milli'], 'unit_price' => (int) $product->price, 'line_amount' => $amount];
         }
-        $grandTotal = $subtotal; // discounts arrive with VS12 (CAP-22)
+        // BR-04, BR-06: the discount on the locked prices, spread over the lines; grand total = subtotal − discount.
+        $discountAmount = $discount === null ? 0 : self::discountAmount($discount, $subtotal);
+        $grandTotal = $subtotal - $discountAmount;
         if ($grandTotal <= 0) {
-            throw ValidationException::withMessages(['lines' => 'Total belanja harus lebih dari Rp0.']);
+            throw ValidationException::withMessages($discount === null
+                ? ['lines' => 'Total belanja harus lebih dari Rp0.']
+                : ['discount.value' => 'Diskon tidak boleh menghabiskan seluruh total.']);
         }
+        $shares = Money::allocate($discountAmount, array_column($priced, 'line_amount'));
 
         [$applied, $tendered, $change] = self::settle($grandTotal, $payments);
 
@@ -115,6 +161,11 @@ final class Checkout
         if (! $allowNegative) {
             self::checkStock($priced, $balances);
         }
+
+        // (d) the discount approval token, single use, bound to this type and value.
+        $approverId = $discount !== null && $approval
+            ? Approvals::consume($token, self::APPROVAL, ['discount_type' => $discount['type'], 'discount_value' => $discount['value']], $user, $outlet->id)
+            : null;
 
         // (e) the number, last.
         $number = Numbering::next($outlet->id, $outlet->code, 'SALE', $businessDate);
@@ -127,7 +178,10 @@ final class Checkout
             'business_date' => $businessDate,
             'status' => 'COMPLETED',
             'subtotal' => $subtotal,
-            'discount_amount' => 0,
+            'discount_type' => $discount['type'] ?? null,
+            'discount_input' => $discount['value'] ?? null,
+            'discount_amount' => $discountAmount,
+            'discount_approved_by' => $approverId,
             'grand_total' => $grandTotal,
             'cash_tendered' => $tendered,
             'change_amount' => $change,
@@ -153,8 +207,8 @@ final class Checkout
                 'qty_milli' => $line['qty_milli'],
                 'unit_price' => $line['unit_price'],
                 'line_amount' => $line['line_amount'],
-                'discount_amount' => 0,
-                'net_amount' => $line['line_amount'],
+                'discount_amount' => $shares[$i],
+                'net_amount' => $line['line_amount'] - $shares[$i],
                 'cost_amount' => $cost,
                 'cost_missing' => $missing,
             ]);
@@ -173,10 +227,21 @@ final class Checkout
         }
 
         Audit::record('sale.completed', $sale, [
+            'subtotal' => $subtotal,
+            'discount' => $discountAmount,
             'grand_total' => $grandTotal,
             'lines' => count($priced),
             'payments' => array_map(fn ($p) => ['method' => $p['method_name'], 'amount' => $p['amount']], $applied),
         ], $number, $outlet->id, $user);
+        if ($discount !== null) {
+            Audit::record('sale.discounted', $sale, [
+                'type' => $discount['type'],
+                'input' => $discount['value'],
+                'amount' => $discountAmount,
+                'subtotal' => $subtotal,
+                'approved' => $approverId !== null,
+            ], $number, $outlet->id, $user, $approverId);
+        }
 
         return new CommitResult(self::response($sale), 'sale', $sale->id);
     }
@@ -206,6 +271,54 @@ final class Checkout
         }
 
         return array_values($merged);
+    }
+
+    /**
+     * The requested discount as `{type, value}`, or null when none was asked for (an absent or empty
+     * object). Only the two types of D-04 exist; the value is rupiah or basis points.
+     *
+     * @return array{type: string, value: int}|null
+     */
+    private static function normaliseDiscount(mixed $discount): ?array
+    {
+        if (! is_array($discount) || ! isset($discount['type']) || ! isset($discount['value'])) {
+            return null;
+        }
+        $type = (string) $discount['type'];
+        if (! in_array($type, ['amount', 'percent'], true)) {
+            throw ValidationException::withMessages(['discount.type' => 'Jenis diskon tidak valid.']);
+        }
+
+        return ['type' => $type, 'value' => (int) $discount['value']];
+    }
+
+    /**
+     * BR-04: the discount in whole rupiah, above Rp0 and never above the subtotal.
+     *
+     * @param  array{type: string, value: int}  $discount
+     */
+    private static function discountAmount(array $discount, int $subtotal): int
+    {
+        $fail = fn (string $message) => throw ValidationException::withMessages(['discount.value' => $message]);
+        if ($discount['value'] < 1) {
+            $fail('Isi nilai diskon.');
+        }
+        if ($discount['type'] === 'percent') {
+            if ($discount['value'] > self::MAX_PERCENT_BP) {
+                $fail('Diskon melebihi subtotal.');
+            }
+            $amount = Money::percent($subtotal, $discount['value']);
+        } else {
+            $amount = $discount['value'];
+        }
+        if ($amount > $subtotal) {
+            $fail('Diskon melebihi subtotal.');
+        }
+        if ($amount < 1) {
+            $fail('Diskon harus lebih dari Rp0.');
+        }
+
+        return $amount;
     }
 
     /** @return list<array{payment_method_id: int, amount: ?int, tendered: ?int, reference: ?string}> */

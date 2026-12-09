@@ -9,6 +9,7 @@ import { ListFailed, ListLoading } from '@/components/app/list-state';
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { ProductThumb } from '@/components/app/product-thumb';
 import { MoneyInput } from '@/components/pos/money-input';
+import { QregDialog } from '@/components/qreg/qreg-dialog';
 import { Banner, selectClass } from '@/components/stock/banner';
 import { type FieldMessage, ProductScanField } from '@/components/stock/product-scan-field';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ import { loadDevice, safeStorage } from '@/lib/device';
 import { formatMoney, formatQtyUnit } from '@/lib/format';
 import { HttpError, requestJson } from '@/lib/http';
 import { useCan } from '@/lib/permissions';
+import type { QregCategory, QregReply, QregUnit } from '@/lib/quick-register';
 import {
     addOne,
     allowsDecimalQty,
@@ -52,6 +54,8 @@ import { store } from '@/routes/stock/receive';
 type Props = {
     outlet: { id: number; name: string };
     suppliers: string[];
+    /** The unit and category lists of the quick registration dialog; null without products.manage (RCV-REGISTER). */
+    qreg: { units: QregUnit[]; categories: QregCategory[] } | null;
 };
 
 type StoreBody = {
@@ -117,7 +121,7 @@ function loadInitial(key: string): ReceiveDraft {
 }
 
 /** SCR-RECEIVE: scan or search to add lines, review them in the entry summary and save one TB document (C-04). */
-export default function ReceiveCreate({ outlet, suppliers }: Props) {
+export default function ReceiveCreate({ outlet, suppliers, qreg }: Props) {
     const { auth, flags } = usePage().props;
     const can = useCan();
     const costing = flags.costing;
@@ -162,6 +166,8 @@ export default function ReceiveCreate({ outlet, suppliers }: Props) {
 
     // ---- Screen state -------------------------------------------------------------------------------------
     const [message, setMessage] = useState<FieldMessage | null>(null);
+    const [unknown, setUnknown] = useState<string | null>(null);
+    const [registering, setRegistering] = useState<string | null>(null);
     const [banner, setBanner] = useState<{ tone: 'warning' | 'error' | 'info'; text: string } | null>(null);
     const [announce, setAnnounce] = useState('');
     const [checked, setChecked] = useState(false);
@@ -334,8 +340,26 @@ export default function ReceiveCreate({ outlet, suppliers }: Props) {
 
     // ---- Scan routing (IS-05…IS-18) ---------------------------------------------------------------------------
     const unknownCode = (code: string) => {
+        setUnknown(code);
         setMessage({ text: `Barcode ${code} belum terdaftar.`, tone: 'error' });
         playSound('error');
+    };
+
+    // RCV-REGISTER: SCR-QREG with an optional price (R6); the registered product is added like a scan of its barcode.
+    const afterRegister = async (reply: QregReply) => {
+        setRegistering(null);
+        setUnknown(null);
+        setMessage(null);
+        const fresh = await loadCatalog();
+        const hit = fresh && reply.barcode ? lookupCode(buildIndex(fresh), reply.barcode) : null;
+        if (hit) addProduct(hit.product, hit.pack?.id ?? null);
+        else {
+            setMessage({
+                text: `${reply.name} sudah terdaftar, tetapi belum bisa ditambahkan. Muat ulang halaman.`,
+                tone: 'warning',
+            });
+            refocus();
+        }
     };
 
     const handleCode = async (code: string) => {
@@ -673,6 +697,22 @@ export default function ReceiveCreate({ outlet, suppliers }: Props) {
                             action="RCV-SCAN"
                         />
 
+                        {qreg && unknown !== null && message?.text === `Barcode ${unknown} belum terdaftar.` && (
+                            <div>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    data-action="RCV-REGISTER"
+                                    aria-label={`Daftarkan ${unknown}`}
+                                    disabled={!online}
+                                    onClick={() => setRegistering(unknown)}
+                                >
+                                    Daftarkan
+                                </Button>
+                            </div>
+                        )}
+
                         <div aria-live="polite" className="sr-only">
                             {announce}
                         </div>
@@ -727,6 +767,21 @@ export default function ReceiveCreate({ outlet, suppliers }: Props) {
                     {buttonLabel}
                 </Button>
             </ActionBar>
+
+            {qreg && registering !== null && (
+                <QregDialog
+                    context="receive"
+                    code={registering}
+                    products={catalog ?? []}
+                    units={qreg.units}
+                    categories={qreg.categories}
+                    onDone={(reply) => void afterRegister(reply)}
+                    onBack={() => {
+                        setRegistering(null);
+                        window.setTimeout(refocus, 0);
+                    }}
+                />
+            )}
         </div>
     );
 }

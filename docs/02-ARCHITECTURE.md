@@ -153,6 +153,7 @@ deploy/Dockerfile     single FROM line pinning the released image digest (07)
   - No third-party requests at runtime.
 - **Installable app (CAP-58, P2).**
   - A web app manifest and icons (D-10); no offline caching.
+  - `public/manifest.webmanifest` and `public/icons/*`: the icon is the generic letter mark K on the primary derived from `favicon.svg` (docs/04 logo rule); the private `brand.logo` is never used for it. The button **Pasang aplikasi** (DEV-INSTALL) shows only while the browser fires `beforeinstallprompt`, which `lib/pwa-install.ts` captures at start-up.
   - A service worker is added only if HW-06 shows the target Chrome needs one to install.
 
 ## 5. Security specifics

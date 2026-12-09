@@ -14,6 +14,7 @@ import {
     useDelayed,
 } from '@/components/reports/home-parts';
 import { MixRows, Panel, PanelNote } from '@/components/reports/panel';
+import { SetupChecklist } from '@/components/reports/setup-checklist';
 import { TrendChart } from '@/components/reports/trend-chart';
 import { Button } from '@/components/ui/button';
 import { formatMoney, formatQtyUnit, formatTime } from '@/lib/format';
@@ -153,6 +154,8 @@ export function ExecutiveHome({ data }: { data: ExecutiveProps }) {
                     </>
                 }
             />
+
+            <SetupChecklist items={data.setup} />
 
             <div role="group" aria-label="Periode" className="mb-4 flex flex-wrap gap-2">
                 {PERIODS.map((p) => (

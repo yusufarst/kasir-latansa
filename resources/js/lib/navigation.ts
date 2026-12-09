@@ -28,6 +28,7 @@ import { test as deviceTest } from '@/routes/device';
 import { edit as pinEdit } from '@/routes/pin';
 import { index as posIndex } from '@/routes/pos';
 import { create as productsCreate, index as productsIndex } from '@/routes/products';
+import { create as importCreate } from '@/routes/products/import';
 import { edit as profileEdit } from '@/routes/profile';
 import { index as reportsIndex } from '@/routes/reports';
 import { index as salesIndex } from '@/routes/sales';
@@ -170,8 +171,15 @@ export function navigation(): NavEntry[] {
             match: '/products',
             section: 'stok',
             subs: [
-                { label: 'Produk', href: productsIndex.url(), perm: 'products.view', match: '/products' },
+                {
+                    label: 'Produk',
+                    href: productsIndex.url(),
+                    perm: 'products.view',
+                    match: '/products',
+                    except: ['/products/import'],
+                },
                 { label: 'Kategori', href: categoriesIndex.url(), perm: 'categories.manage', match: '/categories' },
+                { label: 'Impor produk', href: importCreate.url(), perm: 'products.import', match: '/products/import' },
             ],
         },
         {

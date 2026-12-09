@@ -17,6 +17,7 @@ import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { index as categoriesIndex } from '@/routes/categories';
 import { create, edit, index } from '@/routes/products';
+import { create as importCreate } from '@/routes/products/import';
 
 type Row = {
     id: number;
@@ -271,6 +272,13 @@ export default function ProductsIndex({ products, filters, sort, scanMiss, categ
                             <Button asChild variant="outline">
                                 <Link href={categoriesIndex.url()} data-action="PROD-CATEGORIES">
                                     Kategori
+                                </Link>
+                            </Button>
+                        )}
+                        {can('products.import') && (
+                            <Button asChild variant="outline">
+                                <Link href={importCreate.url()} data-action="PROD-IMPORT">
+                                    Impor
                                 </Link>
                             </Button>
                         )}

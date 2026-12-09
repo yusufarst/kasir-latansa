@@ -2,11 +2,13 @@
 
 namespace App\Support\Reports;
 
+use App\Enums\Role;
 use App\Models\User;
 use App\Support\Permissions;
 use App\Support\Shifts\ShiftCash;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 
 /**
  * Beranda data (SCR-HOME, docs/03 §9): the Owner's executive composition (W-12) and the Admin
@@ -61,6 +63,7 @@ final class Dashboard
                 ->map(fn ($r) => ['number' => $r->number, 'total' => (int) $r->total, 'at' => $r->at, 'cashier' => $r->cashier])->all() : [],
             'costing' => $costing ? $current->costing() : null,
             'can' => $this->can(),
+            'setup' => $this->setup(),
         ];
     }
 
@@ -88,6 +91,7 @@ final class Dashboard
                 ->get(['type', 'number', 'business_date', 'posted_at', 'supplier_name', 'reason'])
                 ->map(fn ($d) => ['type' => $d->type, 'number' => $d->number, 'date' => $d->business_date, 'at' => $d->posted_at, 'supplier' => $d->supplier_name, 'reason' => $d->reason])->all() : [],
             'can' => $this->can(),
+            'setup' => $this->setup(),
         ];
     }
 
@@ -127,6 +131,7 @@ final class Dashboard
             ...$this->stockQueues('low'),
             $this->countsWaiting(),
             $this->productQueue('noprice'),
+            $this->noPinQueue(),
         ]));
     }
 
@@ -180,6 +185,59 @@ final class Dashboard
 
         return $n === 0 ? null : ['id' => $filter === 'noprice' ? 'HOME-ATTN-UNPRICED' : 'HOME-OPS-NOPHOTO', 'count' => $n,
             'route' => 'products.index', 'params' => ['status' => 'active', 'sellable' => 1, $filter => 1]];
+    }
+
+    /** HOME-ATTN-NOPIN: active approvers (approvals.give) who have not created a PIN yet; opens the users list with that filter. */
+    private function noPinQueue(): ?array
+    {
+        if (! Permissions::has($this->user, 'users.manage')) {
+            return null;
+        }
+        $roles = array_values(array_filter(array_column(Role::cases(), 'value'), fn ($r) => in_array('approvals.give', Permissions::forRole($r), true)));
+        $n = DB::table('users')->where('is_active', true)->whereIn('role', $roles)->whereNull('pin_hash')->count();
+
+        return $n === 0 ? null : ['id' => 'HOME-ATTN-NOPIN', 'count' => $n, 'route' => 'admin.users.index', 'params' => ['nopin' => 1]];
+    }
+
+    /**
+     * HOME-SETUP (CAP-49, UXD-16): the setup checklist, only the items this user can act on. `done` comes from real
+     * data; the scanner and printer test lives on the device, so its `done` is null and the browser decides.
+     * Hrefs are relative URLs; an item whose route does not exist yet is left out.
+     *
+     * @return list<array{key: string, label: string, hint: string, done: bool|null, href: string, extra: array{label: string, href: string}|null}>
+     */
+    private function setup(): array
+    {
+        $user = $this->user;
+        $items = [];
+        if (Permissions::has($user, 'settings.manage')) {
+            $items[] = ['key' => 'outlet', 'label' => 'Outlet & struk', 'hint' => 'Isi alamat, telepon dan teks struk.', 'href' => $this->url('admin.outlet.edit'),
+                'done' => ! DB::table('outlets')->whereIn('id', $this->outlets)->whereRaw("btrim(coalesce(address, '')) = ''")->exists(), 'extra' => null];
+        }
+        if (Permissions::has($user, 'users.manage')) {
+            $items[] = ['key' => 'users', 'label' => 'Pengguna', 'hint' => 'Tambahkan kasir dan atur PIN penyetuju.', 'href' => $this->url('admin.users.index'),
+                'done' => DB::table('users as u')->join('user_outlets as uo', 'uo.user_id', '=', 'u.id')->whereIn('uo.outlet_id', $this->outlets)
+                    ->where('u.is_active', true)->where('u.role', 'cashier')->exists(), 'extra' => null];
+        }
+        if (Permissions::has($user, 'products.manage')) {
+            $import = Permissions::has($user, 'products.import') && Route::has('products.import.create') ? $this->url('products.import.create') : null;
+            $items[] = ['key' => 'products', 'label' => 'Produk', 'hint' => 'Tambah produk dengan harga jual.', 'href' => $this->url('products.create'),
+                'done' => DB::table('products')->where('is_active', true)->where('is_sellable', true)->where('price', '>', 0)->exists(),
+                'extra' => $import ? ['label' => 'Impor dari Excel', 'href' => $import] : null];
+        }
+        if (Permissions::has($user, 'stock.receive')) {
+            $items[] = ['key' => 'stock', 'label' => 'Stok awal', 'hint' => 'Catat penerimaan barang pertama.', 'href' => $this->url('stock.receive.create'),
+                'done' => DB::table('stock_documents')->whereIn('outlet_id', $this->outlets)->where('status', 'POSTED')->exists(), 'extra' => null];
+        }
+        $items[] = ['key' => 'device', 'label' => 'Tes scanner & printer', 'hint' => 'Coba scanner dan cetak struk uji di perangkat ini.', 'href' => $this->url('device.test'),
+            'done' => null, 'extra' => null];
+
+        return array_values(array_filter($items, fn ($i) => $i['href'] !== null));
+    }
+
+    private function url(string $route): ?string
+    {
+        return Route::has($route) ? route($route, [], false) : null;
     }
 
     /** Count drafts older than an hour; the oldest one opens. */

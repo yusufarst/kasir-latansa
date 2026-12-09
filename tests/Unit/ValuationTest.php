@@ -55,4 +55,11 @@ describe('UT-MONEY-01 (BR-15 moving average)', function () {
         expect(Valuation::receiving(15_000, 33_000, 13_000, 5_000, 5_000, 5_000, null))->toBe([11_000, false])
             ->and(Valuation::receiving(0, 0, 13_000, 5_000, 5_000, 5_000, null))->toBe([13_000, false]);
     });
+    it('flags a removal from stock that only counts brought in, with no purchase cost ever', function () {
+        // An opening count of a quick registration: 5 pcs worth Rp0 and no last cost.
+        expect(Valuation::removal(5_000, 0, null, null, 1_000))->toBe([0, true])
+            ->and(Valuation::removal(5_000, 0, null, null, 5_000))->toBe([0, true])
+            // Received free of charge is a known cost of Rp0, not a missing one.
+            ->and(Valuation::removal(5_000, 0, 0, 5_000, 1_000))->toBe([0, false]);
+    });
 });

@@ -3,28 +3,28 @@ import type { ReactNode } from 'react';
 
 import { ActionBar } from '@/components/app/action-bar';
 import { CartLines } from '@/components/pos/cart-lines';
+import { CartSummary, type DiscountView } from '@/components/pos/cart-summary';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { formatMoney } from '@/lib/format';
 
 type LinesProps = React.ComponentProps<typeof CartLines>;
 
+/** What the totals block of the cart needs (CAP-22): the discount line, its buttons and the total after it. */
+export type SummaryProps = {
+    subtotal: number;
+    discount: DiscountView | null;
+    /** The "+ Diskon" button exists (KASIR_DISCOUNT on, pos.discount or an approval to ask for). */
+    canDiscount: boolean;
+    onDiscount: () => void;
+    onRemoveDiscount: () => void;
+};
+
 export function ClearButton({ disabled, onClear }: { disabled: boolean; onClear: () => void }) {
     return (
         <Button type="button" variant="ghost" size="sm" data-action="POS-CLEAR" disabled={disabled} onClick={onClear}>
             Kosongkan
         </Button>
-    );
-}
-
-function Total({ total }: { total: number }) {
-    return (
-        <div className="flex items-baseline justify-between gap-3">
-            <span className="text-sm text-muted-foreground">Total</span>
-            <span className="text-figure tabular" data-testid="cart-total">
-                {formatMoney(total)}
-            </span>
-        </div>
     );
 }
 
@@ -55,6 +55,7 @@ function PayControl({ reason, onPay }: { reason: string | null; onPay: () => voi
 export function CartPanel({
     itemCount,
     total,
+    summary,
     reason,
     locked,
     empty,
@@ -65,6 +66,7 @@ export function CartPanel({
 }: {
     itemCount: number;
     total: number;
+    summary: SummaryProps;
     reason: string | null;
     locked: boolean;
     empty: boolean;
@@ -92,7 +94,7 @@ export function CartPanel({
                 )}
             </div>
             <div className="grid gap-3 border-t p-4 md:px-3">
-                <Total total={total} />
+                <CartSummary {...summary} total={total} empty={empty} locked={locked} />
                 <PayControl reason={reason} onPay={onPay} />
             </div>
         </>
@@ -161,6 +163,7 @@ export function CartSheet({
     onOpenChange,
     itemCount,
     total,
+    summary,
     locked,
     lines,
     scanIgnored,
@@ -170,6 +173,7 @@ export function CartSheet({
     onOpenChange: (open: boolean) => void;
     itemCount: number;
     total: number;
+    summary: SummaryProps;
     locked: boolean;
     lines: LinesProps;
     scanIgnored: boolean;
@@ -215,7 +219,7 @@ export function CartSheet({
                     <CartLines {...lines} />
                 </div>
                 <div className="pb-safe border-t p-4">
-                    <Total total={total} />
+                    <CartSummary {...summary} total={total} empty={false} locked={locked} />
                 </div>
             </SheetContent>
         </Sheet>

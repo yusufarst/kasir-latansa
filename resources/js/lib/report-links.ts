@@ -1,5 +1,6 @@
 // Wayfinder URLs of the Beranda and Laporan drill-downs (kept apart from lib/reports.ts so the pure helpers
 // stay testable without generated routes).
+import { index as usersIndex } from '@/routes/admin/users';
 import { index as productsIndex } from '@/routes/products';
 import { index as reportsIndex } from '@/routes/reports';
 import { index as salesIndex } from '@/routes/sales';
@@ -20,6 +21,8 @@ export function queueHref(route: string, params: Record<string, string | number>
             return stockIndex.url({ query: params });
         case 'products.index':
             return productsIndex.url({ query: params });
+        case 'admin.users.index':
+            return usersIndex.url({ query: params });
         case 'stock.counts.show':
             return countShow.url({ count: params.count });
         case 'stock.counts.index':

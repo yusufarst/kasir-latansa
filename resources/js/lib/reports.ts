@@ -56,6 +56,16 @@ export type Queue = {
     total?: number;
 };
 
+/** One step of the setup checklist (HOME-SETUP); `done` is null for the device test, which the browser decides. */
+export type SetupItem = {
+    key: 'outlet' | 'users' | 'products' | 'stock' | 'device';
+    label: string;
+    hint: string;
+    done: boolean | null;
+    href: string;
+    extra: { label: string; href: string } | null;
+};
+
 export type PeriodKey = 'today' | '7d' | '30d';
 
 export type ExecutiveProps = {
@@ -82,6 +92,7 @@ export type ExecutiveProps = {
     recent: { number: string; total: number; at: string; cashier: string }[];
     costing: Costing | null;
     can: HomeCan;
+    setup: SetupItem[];
     outlet: { id: number; name: string };
 };
 
@@ -99,6 +110,7 @@ export type OperationalProps = {
         reason: string | null;
     }[];
     can: HomeCan;
+    setup: SetupItem[];
     outlet: { id: number; name: string };
 };
 
@@ -127,6 +139,8 @@ export function queueText(q: Queue): { before: string; n: number | null; after: 
             return { before: '', n: q.count, after: ' produk belum ada foto' };
         case 'HOME-ATTN-COUNT':
             return { before: 'Hitung stok menunggu posting', n: null, after: '' };
+        case 'HOME-ATTN-NOPIN':
+            return { before: '', n: q.count, after: ' penyetuju belum membuat PIN' };
         default:
             return { before: q.id, n: q.count, after: '' };
     }

@@ -10,18 +10,14 @@ use Illuminate\Support\Str;
  * removed from its list, and the release gate (G-05) requires every list to be empty except P2 cuts.
  */
 
-const NOT_YET_BUILT_ROUTES = ['outlet.switch', 'stock.corrections.store',
-    'products.labels', 'products.quick-store', 'products.import.create', 'products.import.template',
-    'products.import.preview', 'products.import.store', 'reports.export',
-];
+// P2 cut (VS13, docs/08 §5 item 4): the outlet switcher (CAP-06) only matters with several outlets;
+// D-02 defaults to one. It is listed in the release notes (G-05).
+const NOT_YET_BUILT_ROUTES = ['outlet.switch'];
 
 const NOT_YET_BUILT_SCREENS = [
-    'SCR-POS-DISCOUNT', 'SCR-QREG', 'SCR-IMPORT',
 ];
 
 const NOT_YET_BUILT_TESTS = [
-    'E2E-POS-03', 'E2E-POS-05',
-    'FT-IMPORT-01', 'FT-PROD-02',
 ];
 
 function contract(string $file): array

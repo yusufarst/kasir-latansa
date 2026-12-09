@@ -24,11 +24,14 @@ final class Valuation
         if ($qty <= 0) {
             return $hasLast ? [$atLast($remove), false] : [0, true];
         }
+        // Stock that arrived only through counts, with no purchase cost ever recorded, carries no
+        // known cost: its zero value is flagged, so profit is not overstated (D-01, HOME-ATTN-COST).
+        $unknown = ! $hasLast && $value === 0;
         if ($remove < $qty) {
-            return [Money::mulDiv($value, $remove, $qty), false];
+            return [Money::mulDiv($value, $remove, $qty), $unknown];
         }
         if ($remove === $qty) {
-            return [$value, false];
+            return [$value, $unknown];
         }
 
         // More than a positive balance: the whole value for what is there, the last cost for the rest.

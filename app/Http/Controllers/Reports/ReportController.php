@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Reports;
 use App\Support\OutletContext;
 use App\Support\Permissions;
 use App\Support\Reports\Metrics;
+use App\Support\Reports\ReportCsv;
 use App\Support\Shifts\ShiftCash;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -13,6 +14,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * reports.index (SCR-REPORTS, BR-30): one tab at a time for a WIB period of at most 366 days in the
@@ -24,11 +26,52 @@ class ReportController
 
     private const ROWS = 500;
 
+    /** The tab names of the screen (REPORT_TAB_LABEL in resources/js/lib/reports.ts). */
+    private const TAB_LABEL = ['summary' => 'Ringkasan', 'products' => 'Produk', 'payments' => 'Pembayaran', 'shifts' => 'Kasir & shift', 'returns' => 'Retur & batal', 'stock' => 'Stok', 'profit' => 'Laba kotor'];
+
     public function index(Request $request, OutletContext $outlet): Response
     {
+        [$tab, $from, $to, $costing, $metrics] = $this->resolve($request, $outlet);
+
+        return Inertia::render('reports/index', [
+            'tab' => $tab,
+            'period' => ['from' => $from, 'to' => $to],
+            'tabs' => array_values(array_filter(self::TABS, fn ($t) => $t !== 'profit' || $costing)),
+            'summary' => $metrics->summary(),
+            'report' => $this->body($tab, $metrics, $outlet->id(), $from, $to, $costing, $request->user()->id),
+            'can' => [
+                'sales' => Permissions::has($request->user(), 'sales.view_all'), 'shifts' => Permissions::has($request->user(), 'shift.manage'),
+                'stock' => Permissions::has($request->user(), 'stock.view'), 'costing' => $costing,
+            ],
+        ]);
+    }
+
+    /** reports.export (RPT-EXPORT): the tab, period and outlet of the screen as a CSV download (CAP-52). */
+    public function export(Request $request, OutletContext $outlet): StreamedResponse
+    {
+        [$tab, $from, $to, $costing, $metrics] = $this->resolve($request, $outlet);
+        $rows = ReportCsv::rows($tab, self::TAB_LABEL[$tab], $outlet->current()->name, $from, $to, $metrics->summary(),
+            $this->body($tab, $metrics, $outlet->id(), $from, $to, $costing, $request->user()->id));
+
+        return response()->streamDownload(function () use ($rows) {
+            echo "\xEF\xBB\xBF";
+            foreach ($rows as $row) {
+                echo ReportCsv::line($row);
+            }
+        }, "laporan-{$tab}-{$from}_{$to}.csv", [
+            'Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
+     * The validated tab and WIB period shared by the screen and the export (same rules, BR-30).
+     *
+     * @return array{0: string, 1: string, 2: string, 3: bool, 4: Metrics}
+     */
+    private function resolve(Request $request, OutletContext $outlet): array
+    {
         abort_if($outlet->id() === null, 404);
-        $user = $request->user();
-        $costing = Permissions::flagOn('KASIR_COSTING') && Permissions::has($user, 'reports.costing');
+        $costing = Permissions::flagOn('KASIR_COSTING') && Permissions::has($request->user(), 'reports.costing');
         $data = $request->validate([
             'tab' => ['nullable', Rule::in(self::TABS)],
             'from' => ['nullable', 'date_format:Y-m-d'],
@@ -46,28 +89,23 @@ class ReportController
         if (CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > 365) {
             throw ValidationException::withMessages(['to' => 'Rentang tanggal paling lama 366 hari.']);
         }
-        $outlets = [$outlet->id()];
-        $metrics = new Metrics($outlets, $from, $to);
 
-        return Inertia::render('reports/index', [
-            'tab' => $tab,
-            'period' => ['from' => $from, 'to' => $to],
-            'tabs' => array_values(array_filter(self::TABS, fn ($t) => $t !== 'profit' || $costing)),
-            'summary' => $metrics->summary(),
-            'report' => match ($tab) {
-                'summary' => ['days' => collect($metrics->trend(false))->map(fn ($net, $date) => ['date' => $date, 'net' => $net])->values()->all()],
-                'products' => ['products' => array_slice($metrics->products(), 0, self::ROWS), 'categories' => $metrics->categories()],
-                'payments' => ['methods' => $metrics->payments()],
-                'shifts' => ['shifts' => $this->shifts($outlets, $from, $to, $user->id)],
-                'returns' => $this->returnsAndVoids($outlets, $from, $to),
-                'stock' => $this->stock($outlet->id(), $costing),
-                'profit' => $this->profit($metrics),
-            },
-            'can' => [
-                'sales' => Permissions::has($user, 'sales.view_all'), 'shifts' => Permissions::has($user, 'shift.manage'),
-                'stock' => Permissions::has($user, 'stock.view'), 'costing' => $costing,
-            ],
-        ]);
+        return [$tab, $from, $to, $costing, new Metrics([$outlet->id()], $from, $to)];
+    }
+
+    private function body(string $tab, Metrics $metrics, int $outletId, string $from, string $to, bool $costing, int $viewerId): array
+    {
+        $outlets = [$outletId];
+
+        return match ($tab) {
+            'summary' => ['days' => collect($metrics->trend(false))->map(fn ($net, $date) => ['date' => $date, 'net' => $net])->values()->all()],
+            'products' => ['products' => array_slice($metrics->products(), 0, self::ROWS), 'categories' => $metrics->categories()],
+            'payments' => ['methods' => $metrics->payments()],
+            'shifts' => ['shifts' => $this->shifts($outlets, $from, $to, $viewerId)],
+            'returns' => $this->returnsAndVoids($outlets, $from, $to),
+            'stock' => $this->stock($outletId, $costing),
+            'profit' => $this->profit($metrics),
+        };
     }
 
     /** Kasir dan shift (BR-09): shifts still open or counted, then the period's shifts; closed ones show their frozen figures. */

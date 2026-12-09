@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Pos;
 
+use App\Support\Approvals\Approvals;
+use App\Support\Catalog\QuickRegistration;
 use App\Support\OutletContext;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
@@ -27,6 +29,11 @@ class PosController
         $previousFloat = $shift ? null : DB::table('shifts')->where('user_id', $user->id)->where('outlet_id', $outlet->id)
             ->orderByDesc('id')->value('opening_float');
 
+        // CAP-22 (D-04, R7): with KASIR_DISCOUNT off there is no discount UI and no approval; a Kasir (who may
+        // only request one) gets the approvers the dialog offers, a holder of pos.discount discounts directly.
+        $discountOn = Permissions::flagOn('KASIR_DISCOUNT') && Permissions::allows($user, 'pos.discount|approval:pos.discount');
+        $discountDirect = $discountOn && Permissions::has($user, 'pos.discount');
+
         return Inertia::render('pos/index', [
             'outlet' => ['id' => $outlet->id, 'code' => $outlet->code, 'name' => $outlet->name],
             'shift' => $shift ? [
@@ -43,7 +50,10 @@ class PosController
             // Category chips of the catalog grid (POS-CATEGORY); products come from catalog.index.
             'categories' => DB::table('categories')->where('is_active', true)->orderByRaw('lower(name)')->get(['id', 'name'])
                 ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->all(),
-            'can' => ['reprint' => Permissions::allows($user, 'sales.reprint')],
+            'can' => ['reprint' => Permissions::allows($user, 'sales.reprint'), 'discount' => $discountOn, 'discountDirect' => $discountDirect],
+            'approvers' => $discountOn && ! $discountDirect ? Approvals::approversFor('pos.discount', $outlet, $user) : [],
+            // SCR-QREG (CAP-11): the unit and category lists of the dialog; a Kasir registers through an approval.
+            'qreg' => QuickRegistration::options(),
         ]);
     }
 }

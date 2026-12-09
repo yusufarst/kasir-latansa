@@ -10,6 +10,7 @@ import { ListEmpty, ListFailed, ListLoading } from '@/components/app/list-state'
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { ProductThumb } from '@/components/app/product-thumb';
 import { ResponsiveDialog } from '@/components/app/responsive-dialog';
+import { QregDialog } from '@/components/qreg/qreg-dialog';
 import { Banner } from '@/components/stock/banner';
 import { type CountStatus, CountStatusBadge } from '@/components/stock/count-status';
 import { type FieldMessage, ProductScanField } from '@/components/stock/product-scan-field';
@@ -26,6 +27,7 @@ import { scanStep, signedQty, uncounted } from '@/lib/counting';
 import { loadDevice } from '@/lib/device';
 import { formatDate, formatDateTime, formatQtyUnit, formatTime } from '@/lib/format';
 import { HttpError } from '@/lib/http';
+import type { QregCategory, QregReply, QregUnit } from '@/lib/quick-register';
 import { normalizeCode } from '@/lib/scanner';
 import { isDialogOpen } from '@/lib/shell';
 import { playSound } from '@/lib/sound';
@@ -59,6 +61,8 @@ type Props = {
     lines: Line[];
     focusProduct: number | null;
     can: { edit: boolean; post: boolean; cancel: boolean };
+    /** The unit and category lists of the quick registration dialog; null without products.manage (COUNT-REGISTER). */
+    qreg: { units: QregUnit[]; categories: QregCategory[] } | null;
 };
 
 type PostReply = { document_id: number; number: string; adjusted: number; replayed: boolean };
@@ -84,7 +88,7 @@ export default function StockCount(props: Props) {
 
 // ---- Counting and review of a draft ----------------------------------------------------------------------------
 
-function Sheet({ count, lines, focusProduct, can }: Props) {
+function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
     const { auth } = usePage().props;
     const me = auth.user?.name ?? '';
     const device = useMemo(() => loadDevice(), []);
@@ -104,6 +108,8 @@ function Sheet({ count, lines, focusProduct, can }: Props) {
 
     const [step, setStep] = useState<'counting' | 'review'>('counting');
     const [message, setMessage] = useState<FieldMessage | null>(null);
+    const [unknown, setUnknown] = useState<string | null>(null);
+    const [registering, setRegistering] = useState<string | null>(null);
     const [announce, setAnnounce] = useState('');
     const [scanIgnored, setScanIgnored] = useState(false);
     const ignoredTimer = useRef<number | undefined>(undefined);
@@ -164,6 +170,7 @@ function Sheet({ count, lines, focusProduct, can }: Props) {
 
     // ---- Scan routing (IS-05…IS-18) -----------------------------------------------------------------------------
     const unknownCode = (code: string) => {
+        setUnknown(code);
         setMessage({ text: `Barcode ${code} belum terdaftar.`, tone: 'error' });
         playSound('error');
     };
@@ -191,6 +198,23 @@ function Sheet({ count, lines, focusProduct, can }: Props) {
         // A device without a scanner moves on to typing the total (docs/04 §9.1); a scanner keeps the scan field.
         if (device.scannerAttached) refocus();
         else focusRow.current = product.id;
+    };
+
+    // COUNT-REGISTER: SCR-QREG with an optional price (R6); the registered product joins the count like a scan.
+    const afterRegister = async (reply: QregReply) => {
+        setRegistering(null);
+        setUnknown(null);
+        setMessage(null);
+        const fresh = await loadCatalog();
+        const hit = fresh && reply.barcode ? lookupCode(buildIndex(fresh), reply.barcode) : null;
+        if (hit) addProduct(hit.product, hit.pack?.id ?? null);
+        else {
+            setMessage({
+                text: `${reply.name} sudah terdaftar, tetapi belum bisa ditambahkan. Muat ulang halaman.`,
+                tone: 'warning',
+            });
+            refocus();
+        }
     };
 
     const handleCode = async (code: string) => {
@@ -506,6 +530,22 @@ function Sheet({ count, lines, focusProduct, can }: Props) {
                         showStock={false}
                     />
 
+                    {qreg && unknown !== null && message?.text === `Barcode ${unknown} belum terdaftar.` && (
+                        <div>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                data-action="COUNT-REGISTER"
+                                aria-label={`Daftarkan ${unknown}`}
+                                disabled={!online}
+                                onClick={() => setRegistering(unknown)}
+                            >
+                                Daftarkan
+                            </Button>
+                        </div>
+                    )}
+
                     <div aria-live="polite" className="sr-only">
                         {announce}
                     </div>
@@ -598,6 +638,21 @@ function Sheet({ count, lines, focusProduct, can }: Props) {
                     </div>
                 </div>
             </ActionBar>
+
+            {qreg && registering !== null && (
+                <QregDialog
+                    context="count"
+                    code={registering}
+                    products={catalog ?? []}
+                    units={qreg.units}
+                    categories={qreg.categories}
+                    onDone={(reply) => void afterRegister(reply)}
+                    onBack={() => {
+                        setRegistering(null);
+                        window.setTimeout(refocus, 0);
+                    }}
+                />
+            )}
 
             <ResponsiveDialog
                 open={uncountedOpen}

@@ -20,7 +20,7 @@ type Role = 'owner' | 'admin' | 'cashier';
 
 const SUBS_TRANSAKSI = ['Penjualan', 'Shift'];
 const SUBS_STOK = ['Ringkasan stok', 'Terima barang', 'Keluarkan barang', 'Hitung stok', 'Riwayat dokumen'];
-const SUBS_PRODUK = ['Produk', 'Kategori'];
+const SUBS_PRODUK = ['Produk', 'Kategori', 'Impor produk'];
 const SUBS_LAPORAN = ['Ringkasan', 'Produk', 'Pembayaran', 'Kasir & shift', 'Retur & batal', 'Stok'];
 const SUBS_PENGATURAN = ['Outlet & struk', 'Metode pembayaran', 'Satuan', 'Pengguna', 'Log aktivitas'];
 
@@ -301,6 +301,8 @@ test.describe('E2E-ROLE-01 roles and shell', () => {
             // The account menu opens from the keyboard and lists what the role may open.
             const menu = project === 'phone' ? await openDrawer(page) : page;
             const trigger = menu.locator('[data-action="SHELL-ACCOUNT-MENU"]:visible').first();
+            // Keyboard only: a pointer left over a spot where a menu item opens would move the focus to it.
+            await page.mouse.move(0, 0);
             await trigger.focus();
             await page.keyboard.press('Enter');
             const items = page.getByRole('menuitem');

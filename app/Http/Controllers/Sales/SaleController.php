@@ -127,6 +127,8 @@ class SaleController
                 'cashier' => $sale->user?->name,
                 'subtotal' => $sale->subtotal,
                 'discount' => $sale->discount_amount,
+                // "Diskon (disetujui {nama})" (BR-27, docs/04 W-14): only when an approver backed it.
+                'discountApprover' => $sale->discount_approved_by ? DB::table('users')->where('id', $sale->discount_approved_by)->value('name') : null,
                 'total' => $sale->grand_total,
                 'tendered' => $sale->cash_tendered,
                 'change' => $sale->change_amount,
@@ -137,7 +139,7 @@ class SaleController
                 'shiftStatus' => $shift->status,
                 'lines' => $sale->lines->sortBy('line_no')->values()->map(fn ($l) => [
                     'id' => $l->id, 'name' => $l->product_name, 'code' => $l->product_code, 'unit' => $l->unit_code,
-                    'qtyMilli' => $l->qty_milli, 'price' => $l->unit_price, 'amount' => $l->net_amount, 'returnedMilli' => $l->returned_qty_milli,
+                    'qtyMilli' => $l->qty_milli, 'price' => $l->unit_price, 'gross' => $l->line_amount, 'amount' => $l->net_amount, 'returnedMilli' => $l->returned_qty_milli,
                 ])->all(),
                 'payments' => $sale->payments->map(fn ($p) => ['method' => $p->method_name, 'kind' => $p->kind, 'amount' => $p->amount, 'reference' => $p->reference])->values()->all(),
                 'returns' => $returns->map(fn ($r) => ['number' => $r->number, 'refund' => (int) $r->refund_amount, 'method' => $r->refund_method_name, 'reason' => $r->reason, 'at' => $r->created_at, 'user' => $r->user])->all(),

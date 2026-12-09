@@ -139,7 +139,8 @@ class ProductController
 
     public function edit(Product $product): Response
     {
-        $product->load(['barcodes', 'unit']);
+        $product->load(['barcodes' => fn ($q) => $q->orderBy('id'), 'unit', 'packs' => fn ($q) => $q->where('is_active', true)->orderBy('id')]);
+        $usedPacks = DB::table('stock_document_lines')->whereIn('pack_id', $product->packs->pluck('id'))->distinct()->pluck('pack_id')->flip();
 
         return Inertia::render('products/form', [
             'product' => [
@@ -154,7 +155,13 @@ class ProductController
                 'isSellable' => $product->is_sellable,
                 'isActive' => $product->is_active,
                 'photo' => self::photo($product->photo_sha256),
-                'barcodes' => $product->barcodes->map(fn ($b) => ['id' => $b->id, 'code' => $b->code])->all(),
+                'barcodes' => $product->barcodes->whereNull('pack_id')->values()->map(fn ($b) => ['id' => $b->id, 'code' => $b->code])->all(),
+                'packs' => $product->packs->map(fn ($k) => [
+                    'id' => $k->id, 'name' => $k->name, 'factor' => intdiv($k->factor_milli, 1000),
+                    'barcode' => $product->barcodes->firstWhere('pack_id', $k->id)?->code,
+                    // A pack a stock document uses keeps its factor (PF-PACK); removing it only deactivates it.
+                    'used' => $usedPacks->has($k->id),
+                ])->all(),
                 'version' => $product->version,
             ],
             'defaults' => null,
@@ -189,10 +196,17 @@ class ProductController
     private function validated(Request $request, ?Product $product): array
     {
         $barcodes = collect((array) $request->input('barcodes', []))->map(fn ($b) => trim((string) $b))->filter(fn ($b) => $b !== '')->values()->all();
+        $packs = collect((array) $request->input('packs', []))->filter(fn ($k) => is_array($k))->map(fn ($k) => [
+            'id' => ($k['id'] ?? null) === null || $k['id'] === '' ? null : $k['id'],
+            'name' => trim((string) ($k['name'] ?? '')),
+            'factor' => $k['factor'] ?? null,
+            'barcode' => trim((string) ($k['barcode'] ?? '')) === '' ? null : trim((string) $k['barcode']),
+        ])->values()->all();
         $request->merge([
             'name' => trim((string) $request->input('name')),
             'code' => trim((string) $request->input('code')),
             'barcodes' => $barcodes,
+            'packs' => $packs,
         ]);
         $unitDecimal = (bool) Unit::query()->whereKey($request->integer('unit_id'))->value('allows_decimal');
 
@@ -207,6 +221,12 @@ class ProductController
             'is_sellable' => ['boolean'],
             'barcodes' => ['array', 'max:20'],
             'barcodes.*' => ['string', 'max:64'],
+            'sync_packs' => ['boolean'],
+            'packs' => ['array', 'max:'.ProductWriter::MAX_PACKS],
+            'packs.*.id' => ['nullable', 'integer'],
+            'packs.*.name' => ['required', 'string', 'max:20'],
+            'packs.*.factor' => ['required', 'integer', 'min:2', 'max:1000000'],
+            'packs.*.barcode' => ['nullable', 'string', 'max:64'],
             'photo' => ['nullable', 'file'],
             'remove_photo' => ['boolean'],
             'client_uuid' => $product ? ['prohibited'] : ['required', 'uuid'],
@@ -217,6 +237,14 @@ class ProductController
             'min_stock_milli.multiple_of' => 'Satuan ini tidak memakai desimal.',
             'code.regex' => 'Kode tanpa spasi di awal atau akhir.',
             'barcodes.max' => 'Maksimal 20 barcode per produk.',
+            'packs.max' => 'Maksimal '.ProductWriter::MAX_PACKS.' kemasan per produk.',
+            'packs.*.name.required' => 'Nama kemasan wajib diisi.',
+            'packs.*.name.max' => 'Nama kemasan maksimal 20 karakter.',
+            'packs.*.factor.required' => 'Isi kemasan wajib diisi.',
+            'packs.*.factor.integer' => 'Isi kemasan harus bilangan bulat lebih dari 1.',
+            'packs.*.factor.min' => 'Isi kemasan harus bilangan bulat lebih dari 1.',
+            'packs.*.factor.max' => 'Isi kemasan terlalu besar.',
+            'packs.*.barcode.max' => 'Barcode maksimal 64 karakter.',
         ]);
 
         return [
@@ -229,6 +257,10 @@ class ProductController
             'track_stock' => $request->boolean('track_stock', true),
             'is_sellable' => $request->boolean('is_sellable', true),
             'barcodes' => $barcodes,
+            // The pack section is applied only when the form sent it (an empty list removes every pack).
+            ...($request->boolean('sync_packs') ? ['packs' => array_map(fn ($k) => [
+                'id' => $k['id'] === null ? null : (int) $k['id'], 'name' => $k['name'], 'factor' => (int) $k['factor'], 'barcode' => $k['barcode'],
+            ], $data['packs'] ?? [])] : []),
             'remove_photo' => $request->boolean('remove_photo'),
             'client_uuid' => $data['client_uuid'] ?? null,
             'version' => $data['version'] ?? null,

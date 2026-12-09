@@ -1,4 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Download, Printer } from 'lucide-react';
 import { useState } from 'react';
 
 import { PageBody, PageHeader } from '@/components/app/page-header';
@@ -13,6 +14,7 @@ import {
     StockTab,
     SummaryTab,
 } from '@/components/reports/report-tabs';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { todayWib } from '@/lib/format';
 import {
@@ -28,7 +30,7 @@ import {
     type Summary,
 } from '@/lib/reports';
 import { cn } from '@/lib/utils';
-import { index } from '@/routes/reports';
+import { exportMethod, index } from '@/routes/reports';
 
 type Tab = keyof ReportData;
 
@@ -103,9 +105,34 @@ export default function ReportsIndex({ tab, period, tabs, summary, report, can }
     return (
         <PageBody width="full">
             <Head title="Laporan" />
-            <PageHeader title="Laporan" context={periodText(period.from, period.to)} />
+            <PageHeader
+                title="Laporan"
+                context={periodText(period.from, period.to)}
+                actions={
+                    <div data-print="hide" className="flex flex-wrap items-center gap-2">
+                        {/* RPT-EXPORT: a plain GET download of the tab, period and outlet on screen. */}
+                        <Button asChild variant="outline">
+                            <a
+                                href={exportMethod.url({ query: { tab, from: period.from, to: period.to } })}
+                                download
+                                data-action="RPT-EXPORT"
+                            >
+                                <Download aria-hidden />
+                                Unduh CSV
+                            </a>
+                        </Button>
+                        <Button type="button" variant="outline" data-action="RPT-PRINT" onClick={() => window.print()}>
+                            <Printer aria-hidden />
+                            Cetak
+                        </Button>
+                    </div>
+                }
+            />
+
+            <p className="mb-3 hidden text-sm font-medium print:block">{REPORT_TAB_LABEL[tab]}</p>
 
             <div
+                data-print="hide"
                 role="group"
                 aria-label="Pilihan periode laporan"
                 className="mb-4 grid gap-3 sm:grid-cols-2 lg:max-w-3xl lg:grid-cols-3"
@@ -170,7 +197,7 @@ export default function ReportsIndex({ tab, period, tabs, summary, report, can }
                 )}
             </div>
 
-            <nav aria-label="Tab laporan" className="mb-4">
+            <nav aria-label="Tab laporan" data-print="hide" className="mb-4">
                 <ul className="flex flex-wrap gap-2">
                     {tabs.map((t) => (
                         <li key={t}>

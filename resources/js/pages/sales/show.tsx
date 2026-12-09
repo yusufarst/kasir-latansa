@@ -25,6 +25,8 @@ type Line = {
     unit: string;
     qtyMilli: number;
     price: number;
+    /** Before the discount (line amount); `amount` is after it and what a return refunds from. */
+    gross: number;
     amount: number;
     returnedMilli: number;
 };
@@ -40,6 +42,7 @@ type Props = {
         cashier: string | null;
         subtotal: number;
         discount: number;
+        discountApprover: string | null;
         total: number;
         tendered: number | null;
         change: number;
@@ -250,7 +253,7 @@ export default function SaleShow({ sale, can: allowed, approvers }: Props) {
                                         </span>
                                     )}
                                 </span>
-                                <span className="tabular shrink-0">{formatMoney(l.amount)}</span>
+                                <span className="tabular shrink-0">{formatMoney(l.gross)}</span>
                             </li>
                         ))}
                     </ul>
@@ -260,7 +263,15 @@ export default function SaleShow({ sale, can: allowed, approvers }: Props) {
                     <Section title="Pembayaran">
                         <dl className="divide-y">
                             <Figure label="Subtotal">{formatMoney(sale.subtotal)}</Figure>
-                            {sale.discount > 0 && <Figure label="Diskon">-{formatMoney(sale.discount)}</Figure>}
+                            {sale.discount > 0 && (
+                                <Figure
+                                    label={
+                                        sale.discountApprover ? `Diskon (disetujui ${sale.discountApprover})` : 'Diskon'
+                                    }
+                                >
+                                    <span data-testid="sale-discount">-{formatMoney(sale.discount)}</span>
+                                </Figure>
+                            )}
                             <Figure label="Total" strong>
                                 <span data-testid="sale-total">{formatMoney(sale.total)}</span>
                             </Figure>
