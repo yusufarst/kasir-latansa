@@ -1,5 +1,5 @@
 import { Head } from '@inertiajs/react';
-import { CircleAlert, CircleCheck, Printer } from 'lucide-react';
+import { CircleAlert, CircleCheck, Download, Printer } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import { Field } from '@/components/app/field';
@@ -10,8 +10,11 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { type DeviceSettings, loadDevice, saveDevice } from '@/lib/device';
 import { printUrl } from '@/lib/print';
+import { promptInstall, useCanInstall } from '@/lib/pwa-install';
 import { IDLE_END_MS, type ScanReport, ScanDiagnostics } from '@/lib/scan-diagnostics';
 import { BURST_GAP_MAX_MS, BURST_GAP_MIN_MS, clampGap, MAX_CODE_LENGTH } from '@/lib/scanner';
+import { markSetupCheck } from '@/lib/setup-checks';
+import { playSound } from '@/lib/sound';
 import { cn } from '@/lib/utils';
 import { testReceipt } from '@/routes/device';
 
@@ -85,6 +88,7 @@ function ScanTest({ gapMs, attached }: { gapMs: number; attached: boolean }) {
             return;
         }
         setReport(next);
+        if (next.verdict === 'ready') markSetupCheck('scanner'); // HOME-SETUP: the scanner test passed on this device
         if (input.current) input.current.value = '';
     };
 
@@ -148,6 +152,7 @@ export default function DevicePage() {
     const [printing, setPrinting] = useState(false);
     const [printFailed, setPrintFailed] = useState(false);
     const receiptUrl = testReceipt.url({ query: { width: settings.paperWidth } });
+    const installable = useCanInstall();
 
     const change = (patch: Partial<DeviceSettings>) => setSettings(saveDevice(patch));
 
@@ -165,7 +170,9 @@ export default function DevicePage() {
 
     const printTest = async () => {
         setPrinting(true);
-        setPrintFailed((await printUrl(receiptUrl)) === 'failed');
+        const result = await printUrl(receiptUrl);
+        setPrintFailed(result === 'failed');
+        if (result === 'printed') markSetupCheck('printer'); // HOME-SETUP: the test receipt reached the print dialog
         setPrinting(false);
     };
 
@@ -256,6 +263,25 @@ export default function DevicePage() {
                             </span>
                         </span>
                     </label>
+
+                    <label data-compact-ok className="flex min-h-11 items-start gap-3 text-sm">
+                        <Checkbox
+                            data-action="DEV-SOUND"
+                            checked={settings.sound}
+                            onCheckedChange={(v) => {
+                                const on = v === true;
+                                change({ sound: on });
+                                if (on) playSound('success'); // the test tone: switching on proves the speaker works
+                            }}
+                            className="mt-0.5 size-5"
+                        />
+                        <span>
+                            <span className="block font-medium">Bunyi saat scan</span>
+                            <span className="text-caption block text-muted-foreground">
+                                Nada singkat setiap scan berhasil atau gagal.
+                            </span>
+                        </span>
+                    </label>
                 </section>
 
                 <section aria-labelledby="test-receipt" className="grid gap-2">
@@ -294,6 +320,29 @@ export default function DevicePage() {
                         utama.
                     </p>
                 </section>
+
+                {installable && (
+                    <section aria-labelledby="install-app" className="grid gap-2">
+                        <h2 id="install-app" className="text-title-section">
+                            Aplikasi
+                        </h2>
+                        <div>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                data-action="DEV-INSTALL"
+                                onClick={() => void promptInstall()}
+                                className="w-full sm:w-auto"
+                            >
+                                <Download aria-hidden />
+                                Pasang aplikasi
+                            </Button>
+                        </div>
+                        <p className="text-caption text-muted-foreground">
+                            Menambahkan ikon di layar utama. Aplikasi tetap butuh koneksi internet.
+                        </p>
+                    </section>
+                )}
             </div>
         </PageBody>
     );

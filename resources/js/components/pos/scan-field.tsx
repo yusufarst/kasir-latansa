@@ -3,7 +3,7 @@ import { type KeyboardEvent, type RefObject, useEffect, useId, useState } from '
 
 import { Input } from '@/components/ui/input';
 import { type CatalogProduct, isOnGrid, searchProducts, unsellableReason } from '@/lib/catalog';
-import { formatMoney } from '@/lib/format';
+import { formatMoney, formatQty } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const SEARCH_PAUSE_MS = 300;
@@ -25,6 +25,11 @@ type Props = {
     onMiss: (text: string) => void;
     onPick: (product: CatalogProduct) => void;
     onTyping: () => void;
+    /** POS-MULTIPLIER (IS-10): the quantity of the next add, in thousandths, while one is pending. */
+    multiplier: number | null;
+    /** Typed text ending in `*`: true when it was a multiplier attempt (set or refused) and must leave the field. */
+    onTypedMultiplier: (text: string) => boolean;
+    onClearMultiplier: () => void;
 };
 
 /**
@@ -43,6 +48,9 @@ export function ScanField({
     onMiss,
     onPick,
     onTyping,
+    multiplier,
+    onTypedMultiplier,
+    onClearMultiplier,
 }: Props) {
     const listId = useId();
     const [text, setText] = useState('');
@@ -85,6 +93,9 @@ export function ScanField({
         } else if (e.key === 'Escape' && (open || text !== '')) {
             e.stopPropagation();
             setClosed(true);
+        } else if (e.key === 'Escape' && multiplier !== null) {
+            e.stopPropagation();
+            onClearMultiplier();
         } else if (e.key === 'Enter') {
             e.preventDefault();
             const typed = text.trim();
@@ -130,7 +141,12 @@ export function ScanField({
                     value={text}
                     disabled={disabled}
                     onChange={(e) => {
-                        setText(e.target.value);
+                        const typed = e.target.value;
+                        if (typed.endsWith('*') && onTypedMultiplier(typed)) {
+                            setText('');
+                            return;
+                        }
+                        setText(typed);
                         onTyping();
                     }}
                     onKeyDown={onKeyDown}
@@ -144,6 +160,19 @@ export function ScanField({
                 />
             </div>
 
+            {multiplier !== null && (
+                <button
+                    type="button"
+                    data-action="POS-MULTIPLIER"
+                    data-testid="multiplier-chip"
+                    aria-label={`Jumlah scan berikutnya ${formatQty(multiplier)}. Ketuk untuk menghapus.`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onClearMultiplier}
+                    className="tabular mt-1.5 inline-flex min-h-8 items-center rounded-full border border-primary bg-secondary px-3 text-sm font-semibold text-primary pointer-coarse:min-h-11"
+                >
+                    x{formatQty(multiplier)}
+                </button>
+            )}
             {disabled && disabledReason && (
                 <p className="text-caption mt-1.5 text-muted-foreground">{disabledReason}</p>
             )}

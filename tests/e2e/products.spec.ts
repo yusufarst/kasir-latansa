@@ -6,8 +6,10 @@ import {
     expectNoDeadControls,
     expectPhoneLayout,
     imageSize,
+    installPrintStub,
     login,
     makeImage,
+    printCalls,
     ROLES,
 } from './helpers';
 
@@ -16,9 +18,14 @@ import {
  * No. column / thumbnails / sort / search / filters) and SCR-CATEGORIES. Each run creates uniquely named
  * records, so phone and desktop projects and reruns never collide.
  *
- * Not built in VS2 and therefore not covered: packs (PF-PACK), print labels (PROD-LABELS, P2) and the
- * "+ Kategori baru" dialog in the form (PF-CATEGORY-NEW). Column sort controls exist only in the table
- * (md and up); phones show the numbered two-line list, so sort is asserted on the desktop project.
+ * VS13 adds the label part of E2E-PROD-01 (PROD-LABELS: Jumlah, Ukuran and Kode, the refusal of a code that
+ * does not fit, the print view through the print stub) and SCR-IMPORT (template download, a file with row
+ * errors that saves nothing, a clean file that creates the products, categories and opening stock).
+ *
+ * VS13 also covers packs (PF-PACK) in the form; the "+ Kategori baru" dialog (PF-CATEGORY-NEW) is not covered. Column
+ * sort controls exist only in the table (md and up); phones show the numbered two-line list, so sort is
+ * asserted on the desktop project.
+ *
  */
 
 const stamp = `${Date.now() % 100000000}`;
@@ -352,6 +359,273 @@ test.describe('VS2 catalog', () => {
         // A filter with no match offers a way back.
         await page.getByRole('combobox', { name: 'Kategori' }).selectOption({ label: 'Kertas' });
         await expect(page.getByText('Menampilkan')).toHaveCount(0);
+    });
+
+    test('E2E-PROD-01 packs: add with a barcode, validation, edit, a used pack keeps its size, remove', async ({
+        page,
+    }, info) => {
+        test.setTimeout(120_000);
+        const project = info.project.name;
+        const name = `Uji Kemasan ${project} ${stamp}`;
+        const packBarcode = `PK${project[0]}${stamp}`;
+        await login(page, ROLES.admin);
+
+        await page.goto('/products/create');
+        await page.getByLabel('Nama produk').fill(name);
+        const toggle = page.getByRole('button', { name: /Kemasan \(opsional\)/ });
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(page.getByTestId('pack-section')).toHaveCount(0);
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await page.getByRole('button', { name: 'Tambah kemasan' }).click();
+        await page.getByLabel('Nama kemasan').fill('Dus');
+        await page.getByLabel('Isi (pcs)').fill('1');
+        const barcode = page.getByLabel('Barcode kemasan (opsional)');
+        await barcode.fill(packBarcode);
+        await barcode.press('Enter'); // a scanner's Enter never submits the form
+        await expect(page).toHaveURL(/\/products\/create$/);
+        await page.getByRole('button', { name: 'Simpan', exact: true }).click();
+        await expect(page.getByText('Isi kemasan harus bilangan bulat lebih dari 1.')).toBeVisible();
+        await expect(page).toHaveURL(/\/products\/create$/);
+        await page.getByLabel('Isi (pcs)').fill('12');
+        await expect(page.getByText('1 Dus = 12 pcs')).toBeVisible();
+        await checkScreen(page, 'product-pack', project);
+        await save(page);
+
+        // The saved pack and its barcode reach the catalog that Terima, Keluarkan and Kasir load.
+        type CatalogProduct = {
+            id: number;
+            name: string;
+            packs: { id: number; factorMilli: number }[];
+            barcodes: { code: string; packId: number | null }[];
+        };
+        const catalogProduct = async (): Promise<CatalogProduct> =>
+            ((await (await page.request.get('/catalog')).json()) as { products: CatalogProduct[] }).products.find(
+                (p) => p.name === name,
+            )!;
+        const saved = await catalogProduct();
+        expect(saved.packs).toHaveLength(1);
+        expect(saved.packs[0].factorMilli).toBe(12_000);
+        expect(saved.barcodes).toEqual([{ code: packBarcode, packId: saved.packs[0].id }]);
+
+        // The edit form opens the section with the saved pack.
+        await openByName(page, name);
+        await expect(page.getByRole('button', { name: /Kemasan \(opsional\)/ })).toHaveAttribute(
+            'aria-expanded',
+            'true',
+        );
+        await expect(page.getByLabel('Nama kemasan')).toHaveValue('Dus');
+        await expect(page.getByLabel('Isi (pcs)')).toHaveValue('12');
+        await expect(page.getByLabel('Barcode kemasan (opsional)')).toHaveValue(packBarcode);
+
+        // A stock document uses the pack: its size is locked from then on, the name stays editable.
+        const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN');
+        const receipt = await page.request.post('/stock/receive', {
+            data: {
+                client_uuid: crypto.randomUUID(),
+                lines: [
+                    { product_id: saved.id, entered_qty_milli: 2_000, unit_cost: 24_000, pack_id: saved.packs[0].id },
+                ],
+            },
+            headers: {
+                'X-XSRF-TOKEN': decodeURIComponent(token?.value ?? ''),
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+        });
+        expect(receipt.ok()).toBe(true);
+        await page.reload();
+        await expect(page.getByLabel('Isi (pcs)')).toBeDisabled();
+        await expect(page.getByText('Isi dikunci karena kemasan ini sudah dipakai dokumen stok.')).toBeVisible();
+        await page.getByLabel('Nama kemasan').fill('Kardus');
+        await save(page);
+        expect((await catalogProduct()).packs).toHaveLength(1);
+
+        // Removing a used pack deactivates it: gone from the catalog and the form, its barcode released.
+        await openByName(page, name);
+        await page.getByRole('button', { name: /^Hapus kemasan/ }).click();
+        await expect(page.getByTestId('pack-row')).toHaveCount(0);
+        await save(page);
+        const after = await catalogProduct();
+        expect(after.packs).toHaveLength(0);
+        expect(after.barcodes).toHaveLength(0);
+        await openByName(page, name);
+        await expect(page.getByTestId('pack-row')).toHaveCount(0);
+    });
+
+    test('E2E-PROD-01 print labels: quantity, size, code, a code that does not fit, the print view', async ({
+        page,
+    }, info) => {
+        test.setTimeout(120_000);
+        const project = info.project.name;
+        const name = `Uji Label ${project} ${stamp}`;
+        // Letters only, so it cannot shrink into the compact digit set: far wider than any label here.
+        const longCode = `LBL${project[0].toUpperCase()}${Number(stamp).toString(36).toUpperCase()}ZQXWVTUSRP`;
+        await installPrintStub(page);
+        await login(page, ROLES.admin);
+
+        await page.goto('/products/create');
+        await page.getByLabel('Nama produk').fill(name);
+        await page.getByLabel('Harga jual').fill('9000');
+        const field = page.getByLabel('Scan atau ketik barcode');
+        await field.fill(longCode);
+        await field.press('Enter');
+        await expect(page.getByRole('list', { name: 'Daftar barcode' }).getByText(longCode)).toBeVisible();
+        // Labels need a saved product: the create form has no Cetak label.
+        await expect(page.getByRole('button', { name: 'Cetak label' })).toHaveCount(0);
+        await save(page);
+        await clearToasts(page);
+
+        await openByName(page, name);
+        const id = /\/products\/(\d+)\/edit$/.exec(page.url())![1];
+        const code = await page.getByLabel('Kode', { exact: true }).inputValue();
+        expect(code).not.toBe('');
+        await page.getByRole('button', { name: 'Cetak label' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Cetak label' });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByLabel('Jumlah')).toHaveValue('1');
+        await expect(dialog.getByLabel('Ukuran')).toHaveValue('58');
+        await expect(dialog.getByLabel('Kode')).toHaveValue(code);
+        await expect(dialog.getByRole('button', { name: 'Cetak 1 label' })).toBeVisible();
+        await checkScreen(page, 'label-dialog', project);
+
+        // The quantity is checked in the dialog, before anything is asked of the server.
+        await dialog.getByLabel('Jumlah').fill('0');
+        await dialog.getByRole('button', { name: 'Cetak label' }).click();
+        await expect(dialog.getByText('Jumlah label 1 sampai 200.')).toBeVisible();
+        expect(await printCalls(page)).toHaveLength(0);
+
+        // Three labels of the internal code on a 58 mm roll.
+        await dialog.getByLabel('Jumlah').fill('3');
+        await dialog.getByRole('button', { name: 'Cetak 3 label' }).click();
+        await expect(dialog).toBeHidden();
+        await expect.poll(async () => (await printCalls(page)).length).toBe(1);
+        const roll = (await printCalls(page))[0];
+        const rollUrl = new URL(roll.url, 'http://localhost');
+        expect(rollUrl.pathname).toBe(`/products/${id}/labels`);
+        expect(rollUrl.searchParams.get('qty')).toBe('3');
+        expect(rollUrl.searchParams.get('size')).toBe('58');
+        expect(rollUrl.searchParams.get('code')).toBe(code);
+        expect(roll.html.match(/class="label"/g)).toHaveLength(3);
+        expect(roll.html).toContain('<svg');
+        expect(roll.html).toContain(name);
+        expect(roll.html).not.toMatch(/Rp\s*9\.000/);
+
+        // A4: 30 labels fill one sheet of 24 and part of a second.
+        await page.getByRole('button', { name: 'Cetak label' }).click();
+        await expect(dialog).toBeVisible();
+        await dialog.getByLabel('Jumlah').fill('30');
+        await dialog.getByLabel('Ukuran').selectOption('a4');
+        await dialog.getByRole('button', { name: 'Cetak 30 label' }).click();
+        await expect(dialog).toBeHidden();
+        await expect.poll(async () => (await printCalls(page)).length).toBe(2);
+        const sheet = (await printCalls(page))[1];
+        expect(new URL(sheet.url, 'http://localhost').searchParams.get('size')).toBe('a4');
+        expect(sheet.html.match(/class="label"/g)).toHaveLength(30);
+        expect(sheet.html.match(/class="sheet"/g)).toHaveLength(2);
+
+        // A barcode of the product that does not fit the roll is refused in the dialog, not printed.
+        await page.getByRole('button', { name: 'Cetak label' }).click();
+        await expect(dialog).toBeVisible();
+        await dialog.getByLabel('Kode').selectOption(longCode);
+        await dialog.getByRole('button', { name: 'Cetak 1 label' }).click();
+        await expect(dialog.getByText('Kode terlalu panjang untuk label ini.')).toBeVisible();
+        await expect(dialog).toBeVisible();
+        expect(await printCalls(page)).toHaveLength(2);
+        await checkScreen(page, 'label-refused', project);
+        // Back to the internal code, which fits.
+        await dialog.getByLabel('Kode').selectOption(code);
+        await dialog.getByRole('button', { name: 'Cetak 1 label' }).click();
+        await expect(dialog).toBeHidden();
+        await expect.poll(async () => (await printCalls(page)).length).toBe(3);
+    });
+
+    test('SCR-IMPORT template, a file with errors saves nothing, a clean file creates products and opening stock', async ({
+        page,
+    }, info) => {
+        test.setTimeout(120_000);
+        const project = info.project.name;
+        const category = `Impor ${project} ${stamp}`;
+        const names = [`Uji Impor ${project} ${stamp} A`, `Uji Impor ${project} ${stamp} B`];
+        const header = 'Nama produk,Kode produk,Barcode,Kategori,Satuan,Harga jual,Stok minimum,Stok awal,Harga beli';
+        const csv = (lines: string[]) => ({
+            name: 'produk.csv',
+            mimeType: 'text/csv',
+            buffer: Buffer.from(`${header}\n${lines.join('\n')}\n`, 'utf8'),
+        });
+        await login(page, ROLES.admin);
+
+        await page.goto('/products');
+        await page.locator('[data-action="PROD-IMPORT"]:visible').first().click();
+        await page.waitForURL(/\/products\/import$/);
+        await expect(page.getByRole('heading', { name: 'Impor produk', level: 1 })).toBeVisible();
+        await checkScreen(page, 'import', project);
+
+        // IMP-TEMPLATE downloads an .xlsx.
+        const download = page.waitForEvent('download');
+        await page.getByRole('link', { name: 'Unduh template' }).click();
+        expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
+
+        // Nothing to check yet.
+        await expect(page.getByRole('button', { name: 'Periksa file' })).toBeDisabled();
+
+        // A wrong type is refused in the page.
+        await page
+            .locator('#import-file')
+            .setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+        await expect(page.getByText('Format file harus .xlsx atau .csv.')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Periksa file' })).toBeDisabled();
+
+        // A file with one bad row: the preview names the row and the commit button asks to fix it first.
+        await page
+            .locator('#import-file')
+            .setInputFiles(
+                csv([
+                    `${names[0]},,,${category},pcs,12500,,12,8000`,
+                    `${names[1]},,,${category},pcs,dua belas ribu,,3,8000`,
+                ]),
+            );
+        await page.getByRole('button', { name: 'Periksa file' }).click();
+        await expect(page.getByTestId('import-totals')).toContainText('2 baris dibaca: 1 siap, 1 perlu diperbaiki.');
+        await expect(
+            page.getByText('Harga jual harus angka rupiah tanpa desimal, mis. 12500.').filter({ visible: true }),
+        ).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Perbaiki 1 baris dulu' })).toBeDisabled();
+        await checkScreen(page, 'import-errors', project);
+
+        // Ganti file clears the preview; the check saved nothing.
+        await page.getByRole('button', { name: 'Ganti file' }).click();
+        await expect(page.getByTestId('import-preview')).toHaveCount(0);
+        await page.goto(`/products?q=${encodeURIComponent(`Uji Impor ${project} ${stamp}`)}`);
+        await expect(page.getByText('Menampilkan')).toHaveCount(0);
+        await page.goto('/products/import');
+
+        // A clean file: two products, one new category, two opening stock lines.
+        await page
+            .locator('#import-file')
+            .setInputFiles(
+                csv([`${names[0]},,,${category},pcs,12500,,12,8000`, `${names[1]},,,${category},pcs,4500,,3,2500`]),
+            );
+        await page.getByRole('button', { name: 'Periksa file' }).click();
+        await expect(page.getByTestId('import-totals')).toContainText('2 baris dibaca: 2 siap.');
+        await expect(page.getByTestId('import-totals')).toContainText('1 kategori baru, 2 produk dengan stok awal.');
+        await expect(page.getByRole('button', { name: 'Impor 2 produk' })).toBeEnabled();
+        await checkScreen(page, 'import-preview', project);
+        await page.getByRole('button', { name: 'Impor 2 produk' }).click();
+        const done = page.getByTestId('import-done');
+        await expect(done).toContainText('Impor selesai: 2 produk, 2 stok awal.');
+        await expect(done).toContainText('1 kategori baru dibuat.');
+        await expect(done).toContainText(/Stok awal tercatat di dokumen TB/);
+        // The sticky bar is gone after the import, so the result is not covered.
+        await expect(page.getByRole('button', { name: 'Impor 2 produk' })).toHaveCount(0);
+        await checkScreen(page, 'import-done', project);
+
+        // The products are in the catalog under the new category.
+        await page.goto(`/products?q=${encodeURIComponent(`Uji Impor ${project} ${stamp}`)}`);
+        await expect(page.getByText('Menampilkan 2 dari 2 produk')).toBeVisible();
+        await expect(
+            page.getByRole('combobox', { name: 'Kategori' }).locator('option', { hasText: category }),
+        ).toHaveCount(1);
     });
 
     test('SCR-CATEGORIES add, rename, deactivate with Urungkan', async ({ page }, info) => {

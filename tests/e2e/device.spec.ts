@@ -14,8 +14,8 @@ import {
 
 /*
  * VS10 SCR-DEVICE, E2E-DEVICE-01: the scanner test box (IS-23), the device settings stored in localStorage
- * `kasir.device.v1`, the paper width and the test receipt. The sound toggle and the install button are P2 and
- * must be absent. Nothing from the scanner test reaches the server.
+ * `kasir.device.v1`, the paper width and the test receipt, the sound toggle (DEV-SOUND) and the install button
+ * (DEV-INSTALL, shown only while the browser offers installation, CAP-58). Nothing from the scanner test reaches the server.
  */
 
 const shot = (name: string, project: string) => ({
@@ -117,9 +117,38 @@ test.describe('VS10 device', () => {
         await page.evaluate(() => window.localStorage.removeItem('kasir.device.v1'));
         await page.reload();
 
-        // P2 controls are absent, not disabled.
-        await expect(page.getByText('Bunyi saat scan')).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Pasang aplikasi' })).toHaveCount(0);
+        // DEV-INSTALL shows only while the browser offers installation: absent here, present after beforeinstallprompt.
+        const install = page.getByRole('button', { name: 'Pasang aplikasi' });
+        await expect(install).toHaveCount(0);
+        await page.evaluate(() => {
+            const w = window as unknown as { installPrompts: number };
+            w.installPrompts = 0;
+            const e = new Event('beforeinstallprompt', { cancelable: true }) as Event & Record<string, unknown>;
+            e.prompt = () => {
+                w.installPrompts++;
+                return Promise.resolve();
+            };
+            e.userChoice = Promise.resolve({ outcome: 'accepted' });
+            window.dispatchEvent(e);
+        });
+        await expect(install).toBeVisible();
+        await install.click();
+        await expect(install).toHaveCount(0); // the saved prompt is single-use
+        expect(await page.evaluate(() => (window as unknown as { installPrompts: number }).installPrompts)).toBe(1);
+
+        // DEV-SOUND: on by default; switching it on plays the test tone, switching it off stores false.
+        const sound = page.getByRole('checkbox', { name: /Bunyi saat scan/ });
+        await expect(sound).toBeChecked();
+        await sound.uncheck();
+        expect(await stored(page)).toMatchObject({ sound: false });
+        await page.evaluate(() => {
+            const w = window as unknown as { tones: string[] };
+            w.tones = [];
+            window.addEventListener('kasir:sound', (e) => w.tones.push((e as CustomEvent<string>).detail));
+        });
+        await sound.check();
+        expect(await stored(page)).toMatchObject({ sound: true });
+        expect(await page.evaluate(() => (window as unknown as { tones: string[] }).tones)).toEqual(['success']);
 
         const attached = page.getByRole('checkbox', { name: /Scanner terpasang/ });
         const auto = page.getByRole('checkbox', { name: /Cetak struk otomatis/ });

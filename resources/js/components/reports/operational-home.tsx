@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { AllDone, OpenShiftRows, QueueRow } from '@/components/reports/home-parts';
 import { Panel, PanelNote } from '@/components/reports/panel';
+import { SetupChecklist } from '@/components/reports/setup-checklist';
 import { Button } from '@/components/ui/button';
 import { formatDate, formatDateTimeCompact } from '@/lib/format';
 import type { OperationalProps } from '@/lib/reports';
@@ -29,6 +30,8 @@ export function OperationalHome({ data }: { data: OperationalProps }) {
     return (
         <PageBody width="full">
             <PageHeader title="Beranda" context={`${outlet.name} · Hari ini, ${formatDate(data.date)}`} />
+
+            <SetupChecklist items={data.setup} />
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
                 <div className="md:col-span-2 lg:col-span-8">

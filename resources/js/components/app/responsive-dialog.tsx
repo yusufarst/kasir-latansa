@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsPhone } from '@/hooks/use-media-query';
+import { cn } from '@/lib/utils';
 
 /**
  * Responsive dialog (COMMON-STANDARD §5.4): a centered 480–560 px dialog from 768 px, a bottom sheet up to
@@ -61,6 +62,11 @@ export function ResponsiveDialog({
                 hideClose={busy}
                 onEscapeKeyDown={(e) => busy && e.preventDefault()}
                 onPointerDownOutside={(e) => busy && e.preventDefault()}
+                // A tall body (a split payment with several rows) scrolls inside the dialog; the header and the actions stay.
+                className={cn(
+                    'max-h-[calc(100dvh-2rem)]',
+                    footer ? 'grid-rows-[auto_minmax(0,1fr)_auto]' : 'grid-rows-[auto_minmax(0,1fr)]',
+                )}
             >
                 <DialogHeader>
                     <DialogTitle>{title}</DialogTitle>
@@ -70,7 +76,7 @@ export function ResponsiveDialog({
                         <DialogDescription className="sr-only">{title}</DialogDescription>
                     )}
                 </DialogHeader>
-                <div>{children}</div>
+                <div className="-mx-1 min-h-0 overflow-y-auto px-1">{children}</div>
                 {footer && <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{footer}</div>}
             </DialogContent>
         </Dialog>

@@ -20,7 +20,7 @@ type Role = 'owner' | 'admin' | 'cashier';
 
 const SUBS_TRANSAKSI = ['Penjualan', 'Shift'];
 const SUBS_STOK = ['Ringkasan stok', 'Terima barang', 'Keluarkan barang', 'Hitung stok', 'Riwayat dokumen'];
-const SUBS_PRODUK = ['Produk', 'Kategori'];
+const SUBS_PRODUK = ['Produk', 'Kategori', 'Impor produk'];
 const SUBS_LAPORAN = ['Ringkasan', 'Produk', 'Pembayaran', 'Kasir & shift', 'Retur & batal', 'Stok'];
 const SUBS_PENGATURAN = ['Outlet & struk', 'Metode pembayaran', 'Satuan', 'Pengguna', 'Log aktivitas'];
 

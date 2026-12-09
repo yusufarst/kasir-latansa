@@ -139,12 +139,7 @@ final class StockCount
             foreach ($lines as $line) {
                 $delta = $deltas[$line->id];
                 $balance = $balances[(int) $line->product_id];
-                $value = 0;
-                if ($delta < 0) {
-                    $value = -Valuation::removal($balance->qty_milli, $balance->value, $balance->last_cost_value, $balance->last_cost_qty_milli, -$delta)[0];
-                } elseif ($delta > 0) {
-                    $value = Valuation::receiving($balance->qty_milli, $balance->value, $balance->last_cost_value, $balance->last_cost_qty_milli, $delta, $delta, null)[0];
-                }
+                $value = CountPosting::valueDelta($balance, $delta); // one valuation rule for every count (BR-15, BR-16)
                 if ($delta !== 0) {
                     StockLedger::move($outlet->id, (int) $line->product_id, $balance, $delta, $value, [
                         'type' => 'COUNT', 'source_type' => 'stock_count_line', 'source_id' => (int) $line->id,

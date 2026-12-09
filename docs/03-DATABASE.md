@@ -461,7 +461,7 @@ Computed totals stay far below the `bigint` range within these limits; intermedi
 |---|---|
 | Sign-in | `auth.login`, `auth.login_failed` (username tried, no password), `auth.logout`, `auth.password_changed`, `auth.two_factor_changed` |
 | Users | `user.created`, `user.updated` (role and outlet changes in `data`), `user.password_reset`, `user.deactivated`, `user.activated`, `user.pin_changed` |
-| Catalog | `product.created`, `product.updated`, `product.price_changed` (old, new), `product.deactivated`, `product.activated`, `product.barcode_added`, `product.barcode_removed`, `product.photo_set`, `product.photo_removed`, `product.quick_registered` (mode), `category.created`, `category.updated`, `category.deactivated`, `category.activated`, `import.completed` |
+| Catalog | `product.created`, `product.updated`, `product.price_changed` (old, new), `product.deactivated`, `product.activated`, `product.barcode_added`, `product.barcode_removed`, `product.pack_added`, `product.pack_updated`, `product.pack_removed` (name, factor, deactivated), `product.photo_set`, `product.photo_removed`, `product.quick_registered` (mode), `category.created`, `category.updated`, `category.deactivated`, `category.activated`, `import.completed` |
 | Selling | `sale.completed`, `sale.discounted` (approver), `sale.voided`, `sale.returned` |
 | Shift and cash | `shift.opened`, `shift.counted`, `shift.recounted`, `shift.resumed`, `shift.closed` (difference), `cash.moved` (direction, reason) |
 | Stock | `stock.received`, `stock.issued`, `stock_count.started`, `stock_count.posted`, `stock_count.cancelled` |

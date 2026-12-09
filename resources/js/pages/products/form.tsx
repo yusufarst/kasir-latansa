@@ -7,6 +7,8 @@ import { Field, focusFirstError } from '@/components/app/field';
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { ProductThumb } from '@/components/app/product-thumb';
 import InputError from '@/components/input-error';
+import { LabelDialog } from '@/components/products/label-dialog';
+import { PackField } from '@/components/products/pack-field';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +18,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useIsPhone } from '@/hooks/use-media-query';
 import { formatMoney } from '@/lib/format';
 import { getJson } from '@/lib/http';
+import { packPayload, type PackRow, packRows, type SavedPack } from '@/lib/packs';
 import { parseMoney } from '@/lib/money';
 import { PHOTO_ACCEPT, PHOTO_FORMAT_ERROR, PhotoError, shrinkPhoto } from '@/lib/photo';
 import { useCan } from '@/lib/permissions';
@@ -39,6 +42,7 @@ type EditableProduct = {
     isActive: boolean;
     photo: { thumb: string; card: string; full: string } | null;
     barcodes: { id: number; code: string }[];
+    packs: SavedPack[];
     version: number;
 };
 type Props = {
@@ -58,6 +62,7 @@ type ProductData = {
     track_stock: boolean;
     is_sellable: boolean;
     barcodes: string[];
+    packs: PackRow[];
 };
 
 const MAX_BARCODES = 20;
@@ -435,6 +440,7 @@ function blank(units: Unit[], defaults: Props['defaults']): ProductData {
         track_stock: true,
         is_sellable: true,
         barcodes: [],
+        packs: [],
     };
 }
 
@@ -450,6 +456,7 @@ function initial(product: EditableProduct | null, units: Unit[], defaults: Props
         track_stock: product.trackStock,
         is_sellable: product.isSellable,
         barcodes: product.barcodes.map((b) => b.code),
+        packs: packRows(product.packs),
     };
 }
 
@@ -561,6 +568,8 @@ function ProductFormBody({ product, defaults, units, categories }: Props) {
             track_stock: data.track_stock,
             is_sellable: data.is_sellable,
             barcodes: data.barcodes,
+            sync_packs: true,
+            packs: packPayload(data.packs),
             ...(newPhoto ? { photo: newPhoto } : {}),
             ...(photo.removed && !newPhoto ? { remove_photo: true } : {}),
             ...(editing ? { version: product.version } : { client_uuid: uuid.current }),
@@ -808,6 +817,13 @@ function ProductFormBody({ product, defaults, units, categories }: Props) {
                 />
                 {pendingBarcode && <InputError message={pendingBarcode} />}
 
+                <PackField
+                    rows={form.data.packs}
+                    unitCode={unit?.code ?? ''}
+                    errors={errors}
+                    onChange={(fn) => form.setData((d) => ({ ...d, packs: fn(d.packs) }))}
+                />
+
                 <ErrorAlert message={formError} />
 
                 <div className="flex flex-col gap-2 sm:flex-row">
@@ -827,6 +843,7 @@ function ProductFormBody({ product, defaults, units, categories }: Props) {
                             Simpan &amp; tambah lagi
                         </Button>
                     )}
+                    {editing && <LabelDialog product={product} />}
                 </div>
             </form>
 

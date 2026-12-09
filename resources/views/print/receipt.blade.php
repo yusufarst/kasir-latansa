@@ -44,6 +44,9 @@
         .item .calc { padding-left: 8px; }
         .total { font-size: 14px; font-weight: 700; }
         .foot { white-space: pre-line; overflow-wrap: anywhere; }
+        .rcode { margin-top: 6px; text-align: center; break-inside: avoid; }
+        .rcode svg { display: block; margin: 0 auto; max-width: none; }
+        .rcode .num { margin-top: 2px; letter-spacing: .04em; }
         .tools { margin-top: 10px; text-align: center; }
         .tools button { font: inherit; min-height: 44px; padding: 0 20px; border: 1px solid #000; background: #fff; border-radius: 6px; }
         @media print { .tools { display: none !important; } }
@@ -89,6 +92,10 @@
     @endif
     <hr>
     <footer class="c foot">{{ filled($outlet->receipt_footer) ? $outlet->receipt_footer : 'Terima kasih atas kunjungan Anda' }}</footer>
+    {{-- PR-02 receipt code (CAP-25): the sale number without dashes as Code 128, module 0.25 mm, bars 10 mm, quiet zones of 10 modules; the number with dashes underneath. --}}
+    @if (filled($code = \App\Support\Barcode\ReceiptCode::svg($sale->number)))
+        <div class="rcode">{!! $code !!}<div class="num">{{ $sale->number }}</div></div>
+    @endif
 
     {{-- PRINT-MANUAL: only when this view is opened on its own (the "Buka struk" fallback), never inside the print iframe. --}}
     <div class="tools" id="tools" hidden>

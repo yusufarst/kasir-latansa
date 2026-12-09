@@ -3,6 +3,11 @@ import { createInertiaApp } from '@inertiajs/react';
 import { AppShell } from '@/components/app/app-shell';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import AuthLayout from '@/layouts/auth-layout';
+import { listenForInstallPrompt } from '@/lib/pwa-install';
+import { listenForShellKeys } from '@/lib/shell-keys';
+
+listenForInstallPrompt();
+listenForShellKeys();
 
 void createInertiaApp({
     // COMMON-STANDARD §6.2: the tab reads "{Halaman} · Kasir Latansa".

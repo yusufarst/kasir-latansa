@@ -23,6 +23,9 @@ type Props = {
     onDec: (productId: number) => void;
     onEdit: (productId: number) => void;
     onRemove: (productId: number) => void;
+    /** Products whose stock flag offers "Koreksi stok" (BR-16): the user may count and post, the outlet blocks negative stock. */
+    correctable?: Set<number>;
+    onCorrect?: (productId: number) => void;
 };
 
 const iconButton =
@@ -40,6 +43,8 @@ export function CartLines({
     onDec,
     onEdit,
     onRemove,
+    correctable,
+    onCorrect,
 }: Props) {
     const refs = useRef(new Map<number, HTMLLIElement>());
 
@@ -132,9 +137,23 @@ export function CartLines({
                             </button>
                         </div>
                         {flag && (
-                            <p role="alert" className="text-caption relative font-medium text-destructive">
-                                {flag}
-                            </p>
+                            <div className="relative flex flex-wrap items-center justify-between gap-2">
+                                <p role="alert" className="text-caption font-medium text-destructive">
+                                    {flag}
+                                </p>
+                                {onCorrect && correctable?.has(product.id) && (
+                                    <button
+                                        type="button"
+                                        data-action="POS-LINE-CORRECT"
+                                        aria-label={`Koreksi stok ${product.name}`}
+                                        disabled={locked}
+                                        onClick={() => onCorrect(product.id)}
+                                        className="inline-flex min-h-11 items-center rounded-md border border-input bg-background px-3 text-sm font-medium transition-[background-color,transform] duration-[var(--dur-fast)] active:scale-[0.98] disabled:opacity-50 md:min-h-9 [@media(hover:hover)]:enabled:hover:bg-accent"
+                                    >
+                                        Koreksi stok
+                                    </button>
+                                )}
+                            </div>
                         )}
                     </li>
                 );

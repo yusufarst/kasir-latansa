@@ -142,6 +142,15 @@ export function parseMultiplier(text: string, allowsDecimal = false): number | n
     return milli >= 1000 && milli <= 9_999_000 ? milli : null;
 }
 
+/**
+ * SHELL-HID-SCAN: the scan router announces every burst it routes on `window` (like the sound event), so tests and
+ * diagnostics can observe it: `handled` went to the screen's scan handler, `blocked` landed in another field, `duplicate`
+ * was a device double read (IS-18). A scan behind a dialog is refused by the screen itself (IS-15).
+ */
+export const SCAN_ROUTE_EVENT = 'kasir:scan-route';
+export const SCAN_ROUTER = { action: 'SHELL-HID-SCAN' } as const;
+export type ScanRoute = 'handled' | 'blocked' | 'duplicate';
+
 export type ScanTarget = 'scan-field' | 'other-input' | 'outside';
 
 /** IS-15 and IS-17: where a burst landed. A scan field takes it, another input is restored, anything else is routed. */

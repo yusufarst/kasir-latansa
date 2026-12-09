@@ -7,29 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 type Action = { id: string; target: string; scr: string };
 
-const NOT_YET_BUILT = [
-    'SHELL-HID-SCAN',
-    'SHELL-KEY-F2',
-    'SHELL-KEY-CTRL-ENTER',
-    'POS-MULTIPLIER',
-    'POS-KEY-F9',
-    'POS-UNKNOWN-REGISTER',
-    'POS-DISCOUNT',
-    'POS-DISCOUNT-REMOVE',
-    'POS-TAKEOVER',
-    'PAY-ADD-METHOD',
-    'PAY-REMOVE-METHOD',
-    'DISC-APPLY',
-    'DISC-BACK',
-    'QREG-BACK',
-    'RCV-REGISTER',
-    'PF-PACK',
-    'IMP-RESET',
-    'RPT-PRINT',
-
-    'DEV-SOUND',
-    'DEV-INSTALL',
-];
+const NOT_YET_BUILT: string[] = [];
 
 const root = new URL('../../', import.meta.url).pathname;
 const contract = JSON.parse(readFileSync(join(root, 'contracts/actions.json'), 'utf8')) as { actions: Action[] };

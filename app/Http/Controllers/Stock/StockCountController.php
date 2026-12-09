@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Stock;
 
+use App\Support\Catalog\QuickRegistration;
 use App\Support\OutletContext;
 use App\Support\Permissions;
 use App\Support\Stock\StockCount;
@@ -108,6 +109,8 @@ class StockCountController
                 ];
             })->all(),
             'focusProduct' => $request->integer('product') ?: null,
+            // COUNT-REGISTER (CAP-11): the lists of the quick registration dialog, for those who may register.
+            'qreg' => $draft && Permissions::has($request->user(), 'products.manage') ? QuickRegistration::options() : null,
             'can' => ['edit' => $draft, 'post' => $draft && Permissions::has($request->user(), 'stock.count_post'), 'cancel' => $draft],
         ]);
     }

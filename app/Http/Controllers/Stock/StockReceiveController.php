@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Stock;
 
+use App\Support\Catalog\QuickRegistration;
 use App\Support\OutletContext;
+use App\Support\Permissions;
 use App\Support\Stock\Receiving;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,12 +19,14 @@ use Inertia\Response;
  */
 class StockReceiveController
 {
-    public function create(OutletContext $outlet): Response
+    public function create(Request $request, OutletContext $outlet): Response
     {
         abort_if($outlet->current() === null, 404);
 
         return Inertia::render('stock/receive', [
             'outlet' => ['id' => $outlet->id(), 'name' => $outlet->current()->name],
+            // RCV-REGISTER (CAP-11): the lists of the quick registration dialog, for those who may register.
+            'qreg' => Permissions::has($request->user(), 'products.manage') ? QuickRegistration::options() : null,
             // Supplier suggestions from earlier receipts of this outlet (BR-17), most recent first.
             'suppliers' => DB::table('stock_documents')
                 ->where('outlet_id', $outlet->id())->where('type', 'TB')->whereNotNull('supplier_name')

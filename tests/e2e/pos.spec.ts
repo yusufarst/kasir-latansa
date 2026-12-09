@@ -19,9 +19,9 @@ import {
 
 /*
  * VS3 first sale: E2E-POS-01 (open shift, scan, edit, undo, quick cash, change, receipt print, next sale),
- * E2E-POS-02 (scanner robustness; the multiplier and F2/F9/Ctrl+Enter are P2 and not built), E2E-POS-04
+ * E2E-POS-02 (scanner robustness; the multiplier, F2 and Ctrl+Enter are in shell-keys.spec.ts, F9 too), E2E-POS-04
  * (lost response, reload during checkout, double click, same-uuid retry) and E2E-POS-06 (catalog grid, chips,
- * cart sheet). Shifts persist across runs, so every test opens one only when none is open; phone uses kasir1
+ * cart sheet), and VS13 E2E-POS-03 (Kasir discount through the approval dialog, split payment). Shifts persist across runs, so every test opens one only when none is open; phone uses kasir1
  * and desktop kasir2 (demo cashiers of LTS1). Sales consume demo stock, so tests sell cheap, plentiful items
  * (never P000005, which has two pieces) and never assert absolute stock.
  */
@@ -210,7 +210,7 @@ test.describe('VS3 first sale', () => {
             '50.000',
         ]);
         await expect(dialog.getByRole('radio', { name: 'QRIS' })).toBeVisible();
-        await expect(dialog.getByRole('button', { name: /Tambah metode/ })).toHaveCount(0);
+        await expect(dialog.getByRole('button', { name: /Tambah metode lain/ })).toBeEnabled();
         await dialog.getByRole('button', { name: '30.000', exact: true }).click();
         await expect(dialog.getByTestId('pay-change')).toHaveText(rupiah(9_500));
         await checkScreen(page, 'pos-pay', project);
@@ -620,7 +620,14 @@ test.describe('VS3 first sale', () => {
         const chips = page.locator('[data-action="POS-CATEGORY"]');
         await expect(chips.first()).toHaveText('Semua');
         await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
-        await expect(chips).toHaveText(['Semua', 'Alat Tulis', 'Kertas', 'Map & Arsip']);
+        // The import test of products.spec adds categories of its own; the seeded ones stay, in order.
+        const names = (await chips.allTextContents()).map((t) => t.trim());
+        expect(names.filter((n) => ['Semua', 'Alat Tulis', 'Kertas', 'Map & Arsip'].includes(n))).toEqual([
+            'Semua',
+            'Alat Tulis',
+            'Kertas',
+            'Map & Arsip',
+        ]);
         await page.getByRole('button', { name: 'Kertas', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Kertas', exact: true })).toHaveAttribute('aria-pressed', 'true');
         await expect(chips.first()).toHaveAttribute('aria-pressed', 'false');
@@ -674,3 +681,492 @@ test.describe('VS3 first sale', () => {
         }
     });
 });
+
+/**
+ * VS13 CAP-22 and CAP-21: a Kasir discount needs an approver's PIN (wrong PIN with the attempts left, the lock message),
+ * shows in the summary with the approver's name, can be removed and undone, survives a reload and is sold; the payment
+ * dialog then splits the total over a QRIS row and the cash row, refuses non-cash above what is due and recomputes after
+ * Hapus metode. The demo approvers are admin1 (Dimas Operasional) and owner1 (Rina Pemilik); only owner1 is locked, so the
+ * other specs that use admin1's PIN are not affected, and a repeated run finds owner1 already locked and says so.
+ */
+test.describe('VS13 discount and split payment', () => {
+    const PIN = process.env.DEMO_PIN ?? '246810';
+    const WRONG = '135791';
+
+    test('E2E-POS-03 Kasir discount through the approval dialog, then split payment add and remove', async ({
+        page,
+    }, info) => {
+        test.setTimeout(180_000);
+        const project = info.project.name;
+        // Start from an empty cart: the earlier tests leave one in the device draft.
+        await page.goto('/pos');
+        await page.evaluate(() =>
+            Object.keys(localStorage)
+                .filter((k) => k.startsWith('kasir.cart.v1.'))
+                .forEach((k) => localStorage.removeItem(k)),
+        );
+        await openRegister(page, project);
+        await hidScan(page, PEN);
+        await hidScan(page, BOOK);
+        await hidScan(page, FOLDER);
+        await expect(total(page)).toHaveText(rupiah(12_000));
+
+        // + Diskon: Rp or %, a live preview, the BR-04 messages.
+        let cart = await cartScope(page, project);
+        await expect(cart.locator('[data-testid=cart-discount]')).toHaveCount(0);
+        await cart.getByRole('button', { name: '+ Diskon', exact: true }).click();
+        const form = page.getByRole('dialog', { name: 'Diskon', exact: true });
+        await expect(form).toBeVisible();
+        await expect(form.getByTestId('disc-subtotal')).toHaveText(rupiah(12_000));
+        await expect(form.getByRole('button', { name: 'Terapkan' })).toBeDisabled();
+        await form.getByLabel('Nilai diskon').fill('20000');
+        await expect(form.getByText('Diskon melebihi subtotal.')).toBeVisible();
+        await expect(form.getByRole('button', { name: 'Terapkan' })).toBeDisabled();
+        await form.getByLabel('Nilai diskon').fill('12000');
+        await expect(form.getByText('Diskon tidak boleh menghabiskan seluruh total.')).toBeVisible();
+        await form.getByLabel('Nilai diskon').fill('1000');
+        await expect(form.getByTestId('disc-preview-amount')).toHaveText(/-Rp\s*1\.000/);
+        await expect(form.getByTestId('disc-preview-total')).toHaveText(rupiah(11_000));
+
+        await form.getByRole('radio', { name: '%' }).click();
+        await form.getByLabel('Nilai diskon').fill('12,345');
+        await expect(form.getByText('Persen paling banyak 100 dengan 2 desimal.')).toBeVisible();
+        await form.getByLabel('Nilai diskon').fill('150');
+        await expect(form.getByText('Diskon melebihi subtotal.')).toBeVisible();
+        await form.getByLabel('Nilai diskon').fill('12,5');
+        await expect(form.getByTestId('disc-preview-amount')).toHaveText(/-Rp\s*1\.500/); // 12,5 % of 12.000
+        await form.getByLabel('Nilai diskon').fill('10');
+        await expect(form.getByTestId('disc-preview-amount')).toHaveText(/-Rp\s*1\.200/);
+        await expect(form.getByTestId('disc-preview-total')).toHaveText(rupiah(10_800));
+        await checkScreen(page, 'pos-discount', project);
+
+        // Kembali closes with nothing applied; + Diskon again, then Terapkan asks a Kasir for an approver.
+        await form.getByRole('button', { name: 'Kembali' }).click();
+        await expect(page.getByRole('dialog', { name: 'Diskon', exact: true })).toHaveCount(0);
+        await expect(total(page)).toHaveText(rupiah(12_000));
+        cart = await cartScope(page, project);
+        await cart.getByRole('button', { name: '+ Diskon', exact: true }).click();
+        await form.getByRole('radio', { name: '%' }).click();
+        await form.getByLabel('Nilai diskon').fill('10');
+        await form.getByRole('button', { name: 'Terapkan' }).click();
+
+        const approval = page.getByRole('dialog', { name: 'Perlu persetujuan' });
+        await expect(approval).toBeVisible();
+        await expect(approval.getByText(/untuk memberi diskon/)).toBeVisible();
+        const pin = approval.getByLabel('PIN penyetuju');
+        // A wrong PIN shows the attempts left and clears the field.
+        await approval.getByRole('radio', { name: /Dimas Operasional/ }).click();
+        await pin.fill(WRONG);
+        await expect(approval.getByText(/PIN salah\. Sisa \d percobaan\./)).toBeVisible();
+        await expect(pin).toHaveValue('');
+        await checkScreen(page, 'pos-discount-approval', project);
+
+        // Five wrong PINs lock one approver: the lock message names the time and the approver is disabled.
+        const owner = approval.getByRole('radio', { name: /Rina Pemilik/ });
+        let lockedNow = false;
+        for (let i = 0; i < 5 && (await owner.isEnabled()); i++) {
+            await owner.click();
+            await pin.fill(WRONG);
+            await expect(pin).toHaveValue(''); // the answer is in: PIN_INVALID or PIN_LOCKED
+            lockedNow = !(await owner.isEnabled());
+        }
+        if (lockedNow) await expect(approval.getByText(/PIN Rina Pemilik terkunci sampai \d{2}:\d{2}\./)).toBeVisible();
+        await expect(owner).toBeDisabled();
+        await expect(owner).toContainText('Terkunci sampai');
+
+        // The right PIN of the other approver applies the discount with the approver's name in the summary.
+        await approval.getByRole('radio', { name: /Dimas Operasional/ }).click();
+        await pin.fill(PIN);
+        await expect(page.getByRole('dialog', { name: 'Perlu persetujuan' })).toHaveCount(0);
+        cart = await cartScope(page, project);
+        await expect(cart.getByTestId('cart-discount-label')).toHaveText('Diskon (disetujui Dimas Operasional)');
+        await expect(cart.getByTestId('cart-discount')).toHaveText(/-Rp\s*1\.200/);
+        await expect(cart.getByTestId('cart-subtotal')).toHaveText(rupiah(12_000));
+        await expect(total(page)).toHaveText(rupiah(10_800));
+        await expect(cart.getByRole('button', { name: '+ Diskon', exact: true })).toHaveCount(0);
+        await checkScreen(page, 'pos-discount-applied', project);
+
+        // Hapus diskon with Urungkan: the discount and its approval come back whole.
+        await cart.getByRole('button', { name: 'Hapus diskon' }).click();
+        await expect(cart.getByTestId('cart-discount')).toHaveCount(0);
+        await expect(total(page)).toHaveText(rupiah(12_000));
+        await expect(cart.getByRole('button', { name: '+ Diskon', exact: true })).toBeVisible();
+        const removed = page.locator('[data-sonner-toast]').filter({ hasText: 'Diskon dihapus' });
+        await expect(removed).toBeVisible();
+        await removed.getByRole('button', { name: 'Urungkan' }).click();
+        await expect(cart.getByTestId('cart-discount-label')).toHaveText('Diskon (disetujui Dimas Operasional)');
+        await expect(total(page)).toHaveText(rupiah(10_800));
+        await closeCart(page, project);
+
+        // The discount is part of the device draft (RC-04).
+        await page.reload();
+        await expect(page.locator('[data-action="POS-CATALOG-ADD"]').first()).toBeVisible();
+        await expect(total(page)).toHaveText(rupiah(10_800));
+
+        // Split payment: the total is the discounted one; cash first, then + Tambah metode lain.
+        await page.getByRole('button', { name: 'Bayar', exact: true }).click();
+        const pay = page.getByRole('dialog', { name: 'Pembayaran' });
+        await expect(pay.getByTestId('pay-total')).toHaveText(rupiah(10_800));
+        await expect(pay.getByTestId('pay-discount')).toHaveText(rupiah(1_200));
+        await expect(pay.getByTestId('pay-remaining')).toHaveCount(0);
+        await expect(pay.getByRole('button', { name: /Hapus metode/ })).toHaveCount(0);
+        await pay.getByRole('button', { name: 'Tambah metode lain' }).click();
+        const row1 = pay.getByRole('group', { name: 'Pembayaran 1' });
+        const row2 = pay.getByRole('group', { name: 'Pembayaran 2' });
+        await expect(row2.getByRole('radio', { name: 'QRIS' })).toHaveAttribute('aria-checked', 'true');
+        await expect(row2.getByRole('radio', { name: 'Tunai' })).toHaveCount(0); // at most one cash row (BR-07)
+        await expect(pay.getByTestId('pay-remaining')).toHaveText(rupiah(10_800));
+        await expect(pay.getByTestId('pay-cash-due')).toHaveText(rupiah(10_800));
+
+        // Non-cash above what is due is refused; the right amount leaves the rest to cash.
+        await row2.getByLabel('Jumlah').fill('20000');
+        await expect(row2.getByText('Jumlah melebihi sisa tagihan.')).toBeVisible();
+        await expect(pay.getByRole('button', { name: 'Selesaikan pembayaran' })).toBeDisabled();
+        await row2.getByLabel('Jumlah').fill('5000');
+        await row2.getByLabel('Nomor referensi (opsional)').fill('QR-0003');
+        await expect(pay.getByTestId('pay-cash-due')).toHaveText(rupiah(5_800));
+        await expect(pay.getByTestId('pay-remaining')).toHaveText(rupiah(5_800));
+        await expect(pay.getByText('Uang kurang Rp 5.800')).toBeVisible();
+        await row1.getByLabel('Uang diterima').fill('10000');
+        await expect(pay.getByTestId('pay-remaining')).toHaveText(rupiah(0));
+        await expect(pay.getByTestId('pay-change')).toHaveText(rupiah(4_200));
+        await expect(pay.getByRole('button', { name: 'Selesaikan pembayaran' })).toBeEnabled();
+        await checkScreen(page, 'pos-pay-split', project);
+
+        // Hapus metode recomputes: cash alone owes the whole total again.
+        await pay.getByRole('button', { name: 'Hapus metode pembayaran 2' }).click();
+        await expect(pay.getByTestId('pay-remaining')).toHaveCount(0);
+        await expect(pay.getByText('Uang kurang Rp 800')).toBeVisible();
+        await expect(pay.getByRole('button', { name: 'Selesaikan pembayaran' })).toBeDisabled();
+
+        // Add it back and sell: QRIS 5.000 + cash tendered 10.000 → cash applied 5.800, change 4.200 (BR-07).
+        await pay.getByRole('button', { name: 'Tambah metode lain' }).click();
+        await pay.getByRole('group', { name: 'Pembayaran 2' }).getByLabel('Jumlah').fill('5000');
+        await pay.getByRole('group', { name: 'Pembayaran 2' }).getByLabel('Nomor referensi (opsional)').fill('QR-0003');
+        await expect(pay.getByTestId('pay-change')).toHaveText(rupiah(4_200));
+        await pay.getByRole('button', { name: 'Selesaikan pembayaran' }).click();
+
+        await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
+        const number = (await page.getByTestId('sale-number').textContent())!.trim();
+        expect(number).toMatch(/^LTS1-\d{6}-\d{4}$/);
+        await expect(page.getByTestId('sale-change')).toHaveText(rupiah(4_200));
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+
+        // The sale: the discount line with the approver, both payments, the receipt.
+        await page.goto(`/sales/${number}`);
+        await expect(page.getByText('Diskon (disetujui Dimas Operasional)')).toBeVisible();
+        await expect(page.getByTestId('sale-discount')).toHaveText(/-Rp\s*1\.200/);
+        await expect(page.getByTestId('sale-total')).toHaveText(rupiah(10_800));
+        await expect(page.getByText('QRIS (QR-0003)')).toBeVisible();
+        await expect(page.getByText('Uang diterima')).toBeVisible();
+        const receipt = await page.request.get(`/sales/${number}/receipt`);
+        const html = await receipt.text();
+        expect(html).toContain('Diskon');
+        expect(html).toContain('-1.200');
+        expect(html).toContain('10.800');
+        expect(html).toContain('Ref QR-0003');
+    });
+});
+
+/*
+ * VS13 quick registration (CAP-11, SCR-QREG, IS-11, IS-12, POS-OPEN-RECEIPT, POS-LINE-CORRECT). A Kasir registers an unknown
+ * code through the approval dialog (admin1's PIN; the owner may be locked by E2E-POS-03) and the opening count of "Jumlah di toko
+ * sekarang" shows as the stock and as a posted count in Riwayat dokumen. An Admin registers directly, from Terima with no price,
+ * fills that price on Kasir, attaches a code to a product, corrects a flagged line, keeps a code in the list after Kembali and
+ * dismisses it, and opens a receipt from a scan of its number. Everything the demo seed owns stays as it is: the specs create their own
+ * products with codes unique to the run and the project (the database outlives a run), and never price Lakban (P000011).
+ */
+test.describe('VS13 quick registration', () => {
+    const PIN = process.env.DEMO_PIN ?? '246810';
+    const stamp = String(Date.now()).slice(-8);
+    // 13 digits: 899 + run + project + purpose.
+    const codeOf = (project: string, n: number) => `899${stamp}${project === 'phone' ? 1 : 2}${n}`;
+    const made = new Map<string, { name: string; code: string; number: string }>();
+
+    test('E2E-POS-05 Kasir registers an unknown code through the approval dialog, with its opening count', async ({
+        page,
+        browser,
+    }, info) => {
+        test.setTimeout(240_000);
+        const project = info.project.name;
+        const barcode = codeOf(project, 1);
+        const name = `Penghapus ${stamp} ${project}`;
+        await page.goto('/pos');
+        await page.evaluate(() =>
+            Object.keys(localStorage)
+                .filter((k) => k.startsWith('kasir.cart.v1.'))
+                .forEach((k) => localStorage.removeItem(k)),
+        );
+        await openRegister(page, project);
+
+        // IS-11: the unknown code is listed with Daftarkan and Cari manual.
+        await hidScan(page, barcode);
+        await expect(page.getByText(`Barcode ${barcode} belum terdaftar.`)).toBeVisible();
+        await expect(page.getByRole('button', { name: '1 barang belum terdaftar' })).toBeVisible();
+        await page.getByRole('button', { name: `Daftarkan ${barcode}` }).click();
+        const dialog = page.getByRole('dialog', { name: 'Daftarkan barcode' });
+        await expect(dialog.getByText(`Barcode ${barcode} belum terdaftar`)).toBeVisible();
+
+        // The Kasir form: price and Jumlah di toko sekarang are required, the button asks for an approval.
+        const save = dialog.getByRole('button', { name: 'Simpan (perlu persetujuan)' });
+        await expect(dialog.getByRole('radio', { name: 'Produk baru' })).toHaveAttribute('aria-checked', 'true');
+        await expect(save).toBeDisabled();
+        await expect(dialog.getByLabel('Jumlah di toko sekarang')).toHaveValue('1');
+        await expect(
+            dialog.getByText('Hitung barang ini di rak dan yang dibawa pelanggan; menjadi stok awal produk.'),
+        ).toBeVisible();
+        await dialog.getByLabel('Nama produk').fill(name);
+        await expect(save).toBeDisabled();
+        await dialog.getByLabel('Harga jual').fill('2500');
+        await dialog.getByLabel('Jumlah di toko sekarang').fill('0');
+        await expect(save).toBeEnabled();
+        await save.click();
+        await expect(dialog.getByText('Jumlah di toko minimal 1.')).toBeVisible();
+        await expect(page.getByRole('dialog', { name: 'Perlu persetujuan' })).toHaveCount(0);
+        await dialog.getByLabel('Jumlah di toko sekarang').fill('6');
+        await checkScreen(page, 'qreg-new-kasir', project);
+
+        // Enter never saves (the Enter suffix of a scanner must not submit a half-typed product).
+        await dialog.getByLabel('Nama produk').press('Enter');
+        await expect(page.getByRole('dialog', { name: 'Perlu persetujuan' })).toHaveCount(0);
+
+        // Simpan asks for an approver; the PIN of the right one sends the same commit with the token.
+        await save.click();
+        const approval = page.getByRole('dialog', { name: 'Perlu persetujuan' });
+        await expect(approval.getByText(/untuk mendaftarkan barang atau mengisi harga/)).toBeVisible();
+        await approval.getByRole('radio', { name: /Dimas Operasional/ }).click();
+        const answered = page.waitForResponse(
+            (r) => r.url().endsWith('/products/quick') && r.request().method() === 'POST' && r.status() === 200,
+        );
+        await approval.getByLabel('PIN penyetuju').fill(PIN);
+        const reply = (await (await answered).json()) as {
+            mode: string;
+            product_code: string;
+            number: string;
+            barcode: string;
+        };
+        expect(reply.mode).toBe('new');
+        expect(reply.barcode).toBe(barcode);
+        expect(reply.number).toMatch(/^SO-LTS1-\d{6}-\d{4}$/);
+        made.set(project, { name, code: reply.product_code, number: reply.number });
+
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Produk didaftarkan.' })).toBeVisible();
+        await expect(total(page)).toHaveText(rupiah(2_500));
+        await expect(page.getByRole('button', { name: /barang belum terdaftar/ })).toHaveCount(0);
+        // The opening count is the stock (BR-32): six in the shop.
+        expect(await stockOf(page, reply.product_code)).toBe(6_000);
+
+        // Seven against six is flagged; a Kasir cannot count and post, so there is no Koreksi stok (BR-16).
+        let cart = await cartScope(page, project);
+        await line(cart, name)
+            .getByRole('button', { name: /^Ubah jumlah/ })
+            .click();
+        const editor = page.getByRole('dialog', { name: 'Ubah jumlah' });
+        await editor.getByLabel(/^Jumlah/).fill('7');
+        await editor.getByRole('button', { name: 'Simpan' }).click();
+        await expect(editor).toHaveCount(0);
+        cart = await cartScope(page, project);
+        await expect(cart.getByText('Stok tidak cukup (tersedia 6 pcs)')).toBeVisible();
+        await expect(cart.getByRole('button', { name: /^Koreksi stok/ })).toHaveCount(0);
+        await line(cart, name)
+            .getByRole('button', { name: /^Ubah jumlah/ })
+            .click();
+        await editor.getByLabel(/^Jumlah/).fill('1');
+        await editor.getByRole('button', { name: 'Simpan' }).click();
+        await expect(editor).toHaveCount(0);
+        await closeCart(page, project);
+
+        // Sell it: 2.500 cash, and the stock is five.
+        await payCash(page, 'pas');
+        await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
+        const sold = (await page.getByTestId('sale-number').textContent())!.trim();
+        expect(await stockOf(page, reply.product_code)).toBe(5_000);
+
+        // POS-OPEN-RECEIPT: the number of that sale, scanned without its dashes, offers Buka transaksi (IS-11).
+        await hidScan(page, sold.replaceAll('-', ''));
+        await expect(page.getByRole('button', { name: /^Daftarkan LTS1/ })).toHaveCount(0);
+        await checkScreen(page, 'pos-open-receipt', project);
+        await page.getByRole('link', { name: `Buka transaksi ${sold}` }).click();
+        await page.waitForURL(`**/sales/${sold}`);
+        await expect(page.getByText(name).first()).toBeVisible();
+
+        // The Kasir has no access to Riwayat dokumen; an Admin sees the opening count as a posted count (SO).
+        const use = info.project.use;
+        const adminContext = await browser.newContext({
+            baseURL: use.baseURL,
+            locale: 'id-ID',
+            timezoneId: 'Asia/Jakarta',
+            reducedMotion: 'reduce',
+            viewport: use.viewport,
+            isMobile: use.isMobile,
+            hasTouch: use.hasTouch,
+        });
+        const admin = await adminContext.newPage();
+        await login(admin, 'admin1', DEMO_PASSWORD);
+        await admin.goto('/stock/documents?type=SO');
+        await expect(admin.getByText(reply.number).filter({ visible: true }).first()).toBeVisible();
+        await admin.goto(`/stock/documents/${reply.number}`);
+        await expect(admin.getByText(name).filter({ visible: true }).first()).toBeVisible();
+        await expect(admin.getByText('Hitung stok').filter({ visible: true }).first()).toBeVisible();
+        await adminContext.close();
+    });
+
+    test('E2E-POS-05 Admin registers directly, from Terima, attaches, fills a price, corrects stock and dismisses', async ({
+        browser,
+    }, info) => {
+        test.setTimeout(360_000);
+        const project = info.project.name;
+        const use = info.project.use;
+        const earlier = made.get(project);
+        expect(earlier, 'the Kasir test registered a product first').toBeDefined();
+        const context = await browser.newContext({
+            baseURL: use.baseURL,
+            locale: 'id-ID',
+            timezoneId: 'Asia/Jakarta',
+            reducedMotion: 'reduce',
+            viewport: use.viewport,
+            isMobile: use.isMobile,
+            hasTouch: use.hasTouch,
+        });
+        const page = await context.newPage();
+        await installSoundSpy(page);
+        await login(page, 'admin1', DEMO_PASSWORD);
+
+        // RCV-REGISTER: Terima registers an unknown code with no price (R6); nothing is received here.
+        const unpriced = codeOf(project, 2);
+        const unpricedName = `Isolasi ${stamp} ${project}`;
+        await page.goto('/stock/receive');
+        const receiveField = page.getByRole('combobox', { name: 'Scan atau cari produk' });
+        await expect(receiveField).toBeVisible();
+        await receiveField.fill(unpriced);
+        await receiveField.press('Enter');
+        await expect(page.getByText(`Barcode ${unpriced} belum terdaftar.`)).toBeVisible();
+        await page.getByRole('button', { name: `Daftarkan ${unpriced}` }).click();
+        const rq = page.getByRole('dialog', { name: 'Daftarkan barcode' });
+        await expect(rq.getByLabel('Jumlah di toko sekarang')).toHaveCount(0);
+        await expect(rq.getByText('Kosongkan bila harga jual belum diketahui.')).toBeVisible();
+        await rq.getByLabel('Nama produk').fill(unpricedName);
+        await expect(rq.getByRole('button', { name: 'Simpan & tambahkan' })).toBeEnabled();
+        await checkScreen(page, 'qreg-new-receive', project);
+        await rq.getByRole('button', { name: 'Simpan & tambahkan' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByTestId('receive-line').filter({ hasText: unpricedName })).toBeVisible();
+
+        // Kasir screen, direct: the button has no approval note and no approver is asked.
+        await page.goto('/pos');
+        await page.evaluate(() =>
+            Object.keys(localStorage)
+                .filter((k) => k.startsWith('kasir.cart.v1.'))
+                .forEach((k) => localStorage.removeItem(k)),
+        );
+        await openRegister(page, project);
+        const direct = codeOf(project, 3);
+        const directName = `Stabilo ${stamp} ${project}`;
+        await hidScan(page, direct);
+        await page.getByRole('button', { name: `Daftarkan ${direct}` }).click();
+        const dialog = page.getByRole('dialog', { name: 'Daftarkan barcode' });
+        await expect(dialog.getByRole('button', { name: 'Simpan & tambahkan' })).toBeDisabled();
+        await dialog.getByLabel('Nama produk').fill(directName);
+        await dialog.getByLabel('Harga jual').fill('4000');
+        await dialog.getByLabel('Jumlah di toko sekarang').fill('3');
+        await dialog.getByRole('button', { name: 'Simpan & tambahkan' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByRole('dialog', { name: 'Perlu persetujuan' })).toHaveCount(0);
+        await expect(total(page)).toHaveText(rupiah(4_000));
+        await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Produk didaftarkan.' })).toBeVisible();
+
+        // POS-LINE-CORRECT (BR-16): five against three is flagged; Koreksi stok reviews and posts a count of ten.
+        let cart = await cartScope(page, project);
+        await line(cart, directName)
+            .getByRole('button', { name: /^Ubah jumlah/ })
+            .click();
+        const editor = page.getByRole('dialog', { name: 'Ubah jumlah' });
+        await editor.getByLabel(/^Jumlah/).fill('5');
+        await editor.getByRole('button', { name: 'Simpan' }).click();
+        await expect(editor).toHaveCount(0);
+        cart = await cartScope(page, project);
+        await expect(cart.getByText('Stok tidak cukup (tersedia 3 pcs)')).toBeVisible();
+        await cart.getByRole('button', { name: /^Koreksi stok/ }).click();
+        const correct = page.getByRole('dialog', { name: 'Koreksi stok' });
+        await expect(correct.getByText(/Stok di sistem 3\s*pcs/)).toBeVisible();
+        await expect(correct.getByRole('button', { name: 'Tinjau koreksi' })).toBeDisabled();
+        await correct.getByLabel(/^Jumlah di toko sekarang/).fill('1,5');
+        await correct.getByRole('button', { name: 'Tinjau koreksi' }).click();
+        await expect(correct.getByText('Jumlah tidak valid.')).toBeVisible();
+        await correct.getByLabel(/^Jumlah di toko sekarang/).fill('10');
+        await correct.getByRole('button', { name: 'Tinjau koreksi' }).click();
+        await expect(correct.getByTestId('correction-review')).toContainText('Stok sistem 3');
+        await expect(correct.getByTestId('correction-review')).toContainText('+7');
+        await checkScreen(page, 'pos-line-correct', project);
+        const posted = page.waitForResponse(
+            (r) => r.url().endsWith('/stock/corrections') && r.request().method() === 'POST' && r.status() === 200,
+        );
+        await correct.getByRole('button', { name: 'Koreksi stok' }).click();
+        const corrected = (await (await posted).json()) as { number: string; system_qty_milli: number };
+        expect(corrected.system_qty_milli).toBe(3_000);
+        await expect(page.getByRole('dialog', { name: 'Koreksi stok' })).toHaveCount(0);
+        await expect(
+            page.locator('[data-sonner-toast]').filter({ hasText: `Stok ${directName} dikoreksi.` }),
+        ).toBeVisible();
+        cart = await cartScope(page, project);
+        await expect(cart.getByText('Stok tidak cukup')).toHaveCount(0);
+        await closeCart(page, project);
+        expect(await stockOf(page, (await catalogCode(page, directName))!)).toBe(10_000);
+
+        // QREG-ATTACH: another code becomes a barcode of the product the Kasir registered; a scan then adds it.
+        const attach = codeOf(project, 4);
+        await hidScan(page, attach);
+        await page.getByRole('button', { name: `Daftarkan ${attach}` }).click();
+        const second = page.getByRole('dialog', { name: 'Daftarkan barcode' });
+        await second.getByRole('radio', { name: 'Tambahkan ke produk lain' }).click();
+        await expect(second.getByRole('button', { name: 'Tambahkan barcode' })).toBeDisabled();
+        await second.getByLabel('Cari produk').fill(earlier!.name);
+        await checkScreen(page, 'qreg-attach', project);
+        await second.getByRole('button', { name: new RegExp(earlier!.name) }).click();
+        await expect(second.getByText(earlier!.code)).toBeVisible();
+        await second.getByRole('button', { name: 'Tambahkan barcode' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Barcode ditambahkan.' })).toBeVisible();
+        await expect(total(page)).toHaveText(rupiah(20_000 + 2_500)); // five Stabilo at 4.000 stay in the cart
+        await hidScan(page, attach);
+        await expect(total(page)).toHaveText(rupiah(20_000 + 2_500 + 2_500));
+
+        // IS-12 and QREG-PRICE: the product Terima saved without a price offers Isi harga; the price makes it sellable.
+        await hidScan(page, unpriced);
+        await expect(page.getByText(`${unpricedName} belum punya harga jual.`)).toBeVisible();
+        await page.getByRole('button', { name: `Isi harga ${unpricedName}` }).click();
+        const priceDialog = page.getByRole('dialog', { name: 'Isi harga' });
+        await expect(priceDialog.getByRole('button', { name: 'Simpan harga' })).toBeDisabled();
+        await priceDialog.getByLabel('Harga jual').fill('6500');
+        await checkScreen(page, 'qreg-price', project);
+        await priceDialog.getByRole('button', { name: 'Simpan harga' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(total(page)).toHaveText(rupiah(20_000 + 2_500 + 2_500 + 6_500));
+
+        // QREG-BACK: Kembali keeps the code in the list; Tutup removes it (POS-UNKNOWN-DISMISS).
+        const kept = codeOf(project, 5);
+        await hidScan(page, kept);
+        await expect(page.getByRole('button', { name: '1 barang belum terdaftar' })).toBeVisible();
+        await page.getByRole('button', { name: `Daftarkan ${kept}` }).click();
+        await page.getByRole('dialog', { name: 'Daftarkan barcode' }).getByRole('button', { name: 'Kembali' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: '1 barang belum terdaftar' })).toBeVisible();
+        await page.getByRole('button', { name: `Tutup ${kept}` }).click();
+        await expect(page.getByRole('button', { name: /barang belum terdaftar/ })).toHaveCount(0);
+
+        // POS-OPEN-RECEIPT, no such sale: the number-shaped code leads to "Struk tidak ditemukan.".
+        await hidScan(page, 'LTS1-200101-0001');
+        await page.getByRole('link', { name: 'Buka transaksi LTS1-200101-0001' }).click();
+        await page.waitForURL(/\/sales\?q=/);
+        await expect(page.getByText('Struk tidak ditemukan.')).toBeVisible();
+        await context.close();
+    });
+});
+
+/** The internal code of the catalog product with this name (the Kasir screen shows names, the stock check needs codes). */
+async function catalogCode(page: Page, name: string): Promise<string | null> {
+    const res = await page.request.get('/catalog');
+    const data = (await res.json()) as { products: { code: string; name: string }[] };
+    return data.products.find((p) => p.name === name)?.code ?? null;
+}

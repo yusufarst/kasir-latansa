@@ -8,7 +8,7 @@ import { DEMO_PASSWORD, expectAccessible, expectNoDeadControls, expectPhoneLayou
  * operational Beranda W-12A). The suite shares one database with the other specs, so every check relates
  * two screens of the same run (Beranda against Laporan, a queue against its list) and never assumes absolute
  * totals. Today's activity is created through the real commit routes (sales, a void, a shift closed 5.000
- * short) by owner1, whose shift no other spec uses. The print and CSV controls of Laporan are P2 and absent.
+ * short) by owner1, whose shift no other spec uses. The print and CSV controls of Laporan (RPT-PRINT, RPT-EXPORT, P2) are covered in the Laporan test.
  */
 
 const authFile = (role: string, project: string) => `test-results/.auth/reports-${role}-${project}.json`;
@@ -495,8 +495,8 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
             'Laba kotor',
         ]);
         await expect(page.getByLabel('Periode', { exact: true })).toHaveValue('today');
-        // Export and print are P2: absent, not disabled.
-        await expect(page.getByRole('button', { name: /Cetak|Unduh CSV/ })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Unduh CSV' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Cetak', exact: true })).toBeVisible();
 
         // Ringkasan: the figures of BR-30, the per-day table and its total (= Penjualan bersih).
         const net = int(await figure(page, 'fig-net').locator('dd').textContent());
@@ -509,6 +509,36 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         await expectHref(dayLink, '/sales', { from: today(), to: today() });
         await expect(page.getByTestId('voided-note')).toContainText('transaksi dibatalkan');
         await checkScreen(page, 'laporan-ringkasan', project);
+
+        // Unduh CSV (RPT-EXPORT): the file of the screen's tab and period, UTF-8 with BOM, ';' separated, same net sales.
+        const [download] = await Promise.all([
+            page.waitForEvent('download'),
+            page.getByRole('link', { name: 'Unduh CSV' }).click(),
+        ]);
+        expect(download.suggestedFilename()).toBe(`laporan-summary-${today()}_${today()}.csv`);
+        const csv = readFileSync((await download.path())!);
+        expect([...csv.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+        const lines = csv.subarray(3).toString('utf8').split('\r\n');
+        expect(lines[1]).toBe(`Periode;${today()};${today()}`);
+        expect(lines).toContain(`Penjualan bersih (Rp);${net}`);
+        expect(lines).toContain(`Total;${net}`);
+
+        // Cetak (RPT-PRINT): calls the browser print; the print stylesheet keeps the report and drops the chrome.
+        await page.evaluate(() => {
+            (window as unknown as { printed: number }).printed = 0;
+            window.print = () => {
+                (window as unknown as { printed: number }).printed++;
+            };
+        });
+        await page.getByRole('button', { name: 'Cetak', exact: true }).click();
+        expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+        await page.emulateMedia({ media: 'print' });
+        await expect(page.getByTestId('report-body')).toBeVisible();
+        await expect(page.getByRole('navigation', { name: 'Tab laporan' })).toBeHidden();
+        await expect(page.getByRole('link', { name: 'Unduh CSV' })).toBeHidden();
+        await expect(page.getByLabel('Periode', { exact: true })).toBeHidden();
+        await expect(page.locator('aside')).toBeHidden();
+        await page.emulateMedia({ media: 'screen' });
 
         // Produk: rows add up to the total; the categories add up to it as well.
         await openTab(page, tabs, 'Produk', 'products');

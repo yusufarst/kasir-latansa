@@ -4,6 +4,7 @@ namespace App\Support\Catalog;
 
 use App\Models\Product;
 use App\Models\ProductBarcode;
+use App\Models\ProductPack;
 use App\Models\User;
 use App\Support\ApiError;
 use App\Support\Audit;
@@ -39,10 +40,14 @@ final class ProductWriter
     }
 
     /**
+     * `$bump = false` leaves the catalog version to the caller, which bumps it last (step f of the lock
+     * order, docs/03 §5) after locks of an earlier step, as quick registration does (C-16).
+     *
      * @param  array{name: string, code: ?string, category_id: ?int, unit_id: int, price: ?int, min_stock_milli: int,
-     *               track_stock: bool, is_sellable: bool, barcodes: list<string>, photo_sha256: ?string, remove_photo: bool}  $data
+     *               track_stock: bool, is_sellable: bool, barcodes: list<string>, photo_sha256: ?string, remove_photo: bool,
+     *               packs?: list<array{id: ?int, name: string, factor: int, barcode: ?string}>}  $data  `packs` absent leaves the packs alone
      */
-    public static function create(User $user, array $data): Product
+    public static function create(User $user, array $data, bool $bump = true): Product
     {
         self::guardPrice($user, $data['price'] ?? null, 0);
         self::guardUnit((int) $data['unit_id'], (int) $data['min_stock_milli']);
@@ -66,6 +71,9 @@ final class ProductWriter
         foreach ($barcodes as $barcode) {
             self::persist(fn () => ProductBarcode::query()->create(['product_id' => $product->id, 'code' => $barcode, 'created_by' => $user->id]), $barcode);
         }
+        if (array_key_exists('packs', $data)) {
+            self::syncPacks($user, $product, $data['packs'], $barcodes);
+        }
 
         Audit::record('product.created', $product, [
             'code' => $product->code, 'name' => $product->name, 'price' => $product->price, 'barcodes' => $barcodes,
@@ -73,9 +81,26 @@ final class ProductWriter
         if ($product->photo_sha256) {
             Audit::record('product.photo_set', $product, [], $product->code);
         }
-        CatalogVersion::bump();
+        if ($bump) {
+            CatalogVersion::bump();
+        }
 
         return $product;
+    }
+
+    /**
+     * Adds one barcode, or a pack's barcode, to a product the caller holds FOR NO KEY UPDATE (BR-19;
+     * quick registration "attach"). The barcode may be neither another barcode nor another product's code;
+     * a concurrent duplicate loses on the unique index with the same BARCODE_TAKEN. No version bump and no
+     * catalog bump here: the caller does both, last.
+     */
+    public static function attachBarcode(User $user, Product $locked, string $barcode, ?int $packId = null): void
+    {
+        self::guardBarcodes([$barcode], $locked->id);
+        self::persist(fn () => ProductBarcode::query()->create([
+            'product_id' => $locked->id, 'pack_id' => $packId, 'code' => $barcode, 'created_by' => $user->id,
+        ]), $barcode);
+        Audit::record('product.barcode_added', $locked, ['code' => $barcode, 'pack_id' => $packId], $locked->code);
     }
 
     /** @param  array<string, mixed>  $data  as create, plus version */
@@ -122,14 +147,19 @@ final class ProductWriter
             Audit::record('product.price_changed', $locked, ['old' => $oldPrice, 'new' => $locked->price], $locked->code);
         }
 
-        $existing = $locked->barcodes()->pluck('code')->all();
+        // Pack barcodes belong to their pack and are synced with the packs below, never with this list.
+        $existing = $locked->barcodes()->whereNull('pack_id')->pluck('code')->all();
         foreach (array_diff($existing, $barcodes) as $removed) {
-            ProductBarcode::query()->where('product_id', $locked->id)->where('code', $removed)->delete();
+            ProductBarcode::query()->where('product_id', $locked->id)->whereNull('pack_id')->where('code', $removed)->delete();
             Audit::record('product.barcode_removed', $locked, ['code' => $removed], $locked->code);
         }
         foreach (array_diff($barcodes, $existing) as $added) {
             self::persist(fn () => ProductBarcode::query()->create(['product_id' => $locked->id, 'code' => $added, 'created_by' => $user->id]), $added);
             Audit::record('product.barcode_added', $locked, ['code' => $added], $locked->code);
+        }
+
+        if (array_key_exists('packs', $data)) {
+            self::syncPacks($user, $locked, $data['packs'], $barcodes);
         }
 
         if ($newPhoto !== $oldPhoto) {
@@ -149,6 +179,132 @@ final class ProductWriter
         CatalogVersion::bump();
 
         return $locked;
+    }
+
+    /** Packs per product (CAP-09): enough for a dus, a lusin and a karton. */
+    public const MAX_PACKS = 5;
+
+    /**
+     * Saves the pack section of the product form (PF-PACK, BR-02, BR-19) in the product's transaction.
+     *
+     * Packs are matched by id. Documents keep a snapshot of the pack name and factor, so a rename is always safe.
+     * The factor of a pack that any stock document line references is locked: changing it would silently change
+     * the meaning of open drafts and of "= n pcs" on history. Removing such a pack deactivates it (the row stays
+     * for the FK, its barcodes are released); an unused pack is deleted. Adding a name that an inactive pack
+     * already has reactivates that pack when the factor is the same. Removals run first so a name can be re-added.
+     *
+     * @param  list<array{id: ?int, name: string, factor: int, barcode: ?string}>  $packs
+     * @param  list<string>  $plainBarcodes  the product's own barcodes of this save
+     */
+    private static function syncPacks(User $user, Product $product, array $packs, array $plainBarcodes): void
+    {
+        $existing = ProductPack::query()->where('product_id', $product->id)->lockForUpdate()->orderBy('id')->get()->keyBy('id');
+        $used = DB::table('stock_document_lines')->whereIn('pack_id', $existing->keys()->all())->distinct()->pluck('pack_id')->flip();
+
+        $names = [];
+        $codes = $plainBarcodes;
+        foreach ($packs as $i => $row) {
+            $key = mb_strtolower($row['name']);
+            if (isset($names[$key])) {
+                throw ValidationException::withMessages(["packs.$i.name" => 'Nama kemasan ini sudah ada di daftar.']);
+            }
+            $names[$key] = true;
+            if (($row['barcode'] ?? null) !== null && in_array($row['barcode'], $codes, true)) {
+                throw ValidationException::withMessages(["packs.$i.barcode" => 'Barcode ini sudah ada di daftar.']);
+            }
+            $codes[] = $row['barcode'] ?? null;
+        }
+
+        $kept = collect($packs)->pluck('id')->filter()->map(fn ($id) => (int) $id)->all();
+        foreach ($existing as $pack) {
+            if (! $pack->is_active || in_array($pack->id, $kept, true)) {
+                continue;
+            }
+            ProductBarcode::query()->where('pack_id', $pack->id)->delete();
+            if ($used->has($pack->id)) {
+                $pack->forceFill(['is_active' => false])->save();
+            } else {
+                $pack->delete();
+            }
+            Audit::record('product.pack_removed', $product, ['name' => $pack->name, 'factor_milli' => $pack->factor_milli, 'deactivated' => $used->has($pack->id)], $product->code);
+        }
+
+        foreach ($packs as $i => $row) {
+            $factor = $row['factor'] * 1000;
+            $pack = isset($row['id']) ? $existing->get((int) $row['id']) : null;
+            if (isset($row['id']) && ($pack === null || ! $pack->is_active)) {
+                throw ValidationException::withMessages(["packs.$i.name" => 'Kemasan ini sudah tidak ada. Muat ulang halaman.']);
+            }
+            $sameName = $existing->first(fn (ProductPack $k) => $k->id !== $pack?->id && mb_strtolower($k->name) === mb_strtolower($row['name']));
+            if ($sameName !== null && ($sameName->is_active || $pack !== null)) {
+                throw ValidationException::withMessages(["packs.$i.name" => 'Nama kemasan ini sudah dipakai kemasan lain.']);
+            }
+            if ($pack === null && $sameName !== null) {
+                $pack = $sameName; // an inactive pack of the same name comes back
+                $pack->forceFill(['is_active' => true]);
+                Audit::record('product.pack_added', $product, ['name' => $pack->name, 'factor_milli' => $pack->factor_milli, 'reactivated' => true], $product->code);
+            }
+
+            if ($pack === null) {
+                $pack = self::persistPack(fn () => ProductPack::query()->create(['product_id' => $product->id, 'name' => $row['name'], 'factor_milli' => $factor]), $i);
+                Audit::record('product.pack_added', $product, ['name' => $pack->name, 'factor_milli' => $factor], $product->code);
+            } else {
+                if ((int) $pack->factor_milli !== $factor && $used->has($pack->id)) {
+                    throw ValidationException::withMessages(["packs.$i.factor" => "Isi kemasan {$pack->name} tidak bisa diubah karena sudah dipakai dokumen stok. Hapus kemasan ini lalu buat yang baru."]);
+                }
+                $changes = [];
+                foreach (['name' => $row['name'], 'factor_milli' => $factor] as $field => $new) {
+                    if ($pack->{$field} !== $new) {
+                        $changes[$field] = [$pack->{$field}, $new];
+                        $pack->{$field} = $new;
+                    }
+                }
+                self::persistPack(fn () => $pack->save(), $i);
+                if ($changes !== []) {
+                    Audit::record('product.pack_updated', $product, $changes + ['pack' => $pack->name], $product->code);
+                }
+            }
+            self::syncPackBarcode($user, $product, $pack, $row['barcode'] ?? null, $i);
+        }
+    }
+
+    /** The pack barcode of the form is the pack's first barcode; others added elsewhere (quick registration) stay. BR-19. */
+    private static function syncPackBarcode(User $user, Product $product, ProductPack $pack, ?string $barcode, int $i): void
+    {
+        $current = ProductBarcode::query()->where('pack_id', $pack->id)->orderBy('id')->first();
+        if ($current?->code === $barcode) {
+            return;
+        }
+        if ($barcode !== null) {
+            $field = "packs.$i.barcode";
+            if (! preg_match(self::BARCODE_PATTERN, $barcode)) {
+                throw ValidationException::withMessages([$field => 'Barcode 1–64 karakter tanpa spasi di awal atau akhir.']);
+            }
+            $owner = ProductBarcode::query()->join('products', 'products.id', '=', 'product_barcodes.product_id')
+                ->where('product_barcodes.code', $barcode)->where(fn ($q) => $q->whereNull('product_barcodes.pack_id')->orWhere('product_barcodes.pack_id', '<>', $pack->id))
+                ->value('products.name') ?? Product::query()->whereRaw('lower(code) = lower(?)', [$barcode])->value('name');
+            if ($owner !== null) {
+                throw new ApiError('BARCODE_TAKEN', ['produk' => $owner], fields: [$field => ApiError::message('BARCODE_TAKEN', ['produk' => $owner])]);
+            }
+        }
+        if ($current !== null) {
+            $current->delete();
+            Audit::record('product.barcode_removed', $product, ['code' => $current->code, 'pack_id' => $pack->id], $product->code);
+        }
+        if ($barcode !== null) {
+            self::persist(fn () => ProductBarcode::query()->create(['product_id' => $product->id, 'pack_id' => $pack->id, 'code' => $barcode, 'created_by' => $user->id]), $barcode);
+            Audit::record('product.barcode_added', $product, ['code' => $barcode, 'pack_id' => $pack->id], $product->code);
+        }
+    }
+
+    /** A name taken by a concurrent save loses on the unique index with the same field error. */
+    private static function persistPack(\Closure $write, int $i): mixed
+    {
+        try {
+            return Tx::run($write);
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(["packs.$i.name" => 'Nama kemasan ini sudah dipakai kemasan lain.']);
+        }
     }
 
     /** 'P' + 6 digits from product_code_seq, skipping a code someone typed by hand (BR-19); every value drawn is registered (docs/09 §8). */

@@ -7,11 +7,12 @@ use App\Support\Sales\Checkout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 /**
  * pos.checkout and pos.checkout.status: the JSON command endpoint of useCommit() (docs/02, CS-05,
- * RC-01). Only the fields below are read; anything else in the request (prices, totals, costs,
- * user, outlet, status) is ignored, because the server computes it.
+ * RC-01). Only the fields below are read; anything else in the request (prices, totals, costs, the
+ * discount amount, user, outlet, status) is ignored, because the server computes it.
  */
 class CheckoutController
 {
@@ -31,9 +32,16 @@ class CheckoutController
             'payments.*.amount' => ['nullable', 'integer', 'min:1', 'max:999999999'],
             'payments.*.tendered' => ['nullable', 'integer', 'min:1', 'max:999999999'],
             'payments.*.reference' => ['nullable', 'string', 'max:60'],
+            // CAP-22: a transaction discount, `percent` in basis points (1250 = 12,5 %); the amount is the server's.
+            'discount' => ['nullable', 'array'],
+            'discount.type' => ['required_with:discount.value', Rule::in(['amount', 'percent'])],
+            'discount.value' => ['required_with:discount.type', 'integer', 'min:1', 'max:999999999'],
+            'approval_token' => ['nullable', 'string', 'max:128'],
         ], [
             'lines.required' => 'Keranjang masih kosong.',
             'lines.*.qty_milli.*' => 'Jumlah tidak valid.',
+            'discount.type.*' => 'Jenis diskon tidak valid.',
+            'discount.value.*' => 'Nilai diskon tidak valid.',
         ]);
 
         $result = Checkout::run($request->user(), $outlet, $input);

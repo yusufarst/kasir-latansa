@@ -226,3 +226,43 @@
         animation: none !important;
     }
 }
+
+/*
+ * RPT-PRINT print stylesheet (CAP-52): only the page body prints; the shell chrome, controls and
+ * toasts are hidden and the clipped app frame opens up so a long report spans pages.
+ */
+@media print {
+    @page {
+        margin: 12mm;
+    }
+
+    html,
+    body {
+        background: var(--background) !important;
+        color: black !important;
+    }
+
+    body > div,
+    body > div > div,
+    main {
+        display: block !important;
+        height: auto !important;
+        overflow: visible !important;
+        border: 0 !important;
+        padding-bottom: 0 !important;
+    }
+
+    aside,
+    header,
+    nav[data-bottom-nav],
+    [data-sonner-toaster],
+    [data-slot='sheet-overlay'],
+    [data-print='hide'],
+    a[href='#main'] {
+        display: none !important;
+    }
+
+    .animate-page-in {
+        animation: none !important;
+    }
+}

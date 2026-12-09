@@ -11,6 +11,7 @@ use App\Support\Stock\Receiving;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -187,7 +188,7 @@ describe('FT-RPT-02', function () {
             ->and($page['openShifts'])->toHaveCount(1)->and($page['openShifts'][0]['expectedCash'])->toBe(18_000 + 5_000 + 10_000 + 7_000 - 5_000);
 
         $items = collect($page['attention'])->keyBy('id');
-        expect($items->keys()->all())->toBe(['HOME-ATTN-CASH', 'HOME-ATTN-VOIDS', 'HOME-ATTN-LOW'])
+        expect($items->keys()->all())->toBe(['HOME-ATTN-CASH', 'HOME-ATTN-VOIDS', 'HOME-ATTN-LOW', 'HOME-ATTN-NOPIN'])
             ->and($items['HOME-ATTN-CASH']['route'])->toBe('shifts.show')
             ->and($items['HOME-ATTN-VOIDS']['count'])->toBe(1);
         $low = $this->actingAs($this->owner)->getJson('/stock?filter=low')->json('total');
@@ -198,7 +199,7 @@ describe('FT-RPT-02', function () {
         atWib('2026-12-05 15:00');
         $this->actingAs($this->owner)->get('/dashboard')->assertInertia(fn (Assert $p) => $p
             ->where('summary.transactions', 0)->where('kpis.net', ['value' => 0, 'baseline' => null])->where('top', [])
-            ->where('attention', fn ($items) => collect($items)->pluck('id')->all() === ['HOME-ATTN-LOW'])); // Buku tulis: 0 of minimum 5
+            ->where('attention', fn ($items) => collect($items)->pluck('id')->all() === ['HOME-ATTN-LOW', 'HOME-ATTN-NOPIN'])); // Buku tulis: 0 of minimum 5; the owner and the admin have no PIN yet
 
         DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 99_000, 'unit_cost' => 2_000]]));
         reportShift($this->admin, 0);
@@ -236,5 +237,123 @@ describe('FT-RPT-02', function () {
             $total = $this->actingAs($this->admin)->getJson('/products?'.http_build_query($queues[$id]['params']))->json('total');
             expect($queues[$id]['count'])->toBe($total, $id);
         }
+    });
+});
+
+describe('FT-RPT-01 CSV export (RPT-EXPORT, CAP-52)', function () {
+    /** @return list<list<string>> the parsed rows of a downloaded file, the BOM removed */
+    function csvRows(string $body): array
+    {
+        expect(str_starts_with($body, "\xEF\xBB\xBF"))->toBeTrue('UTF-8 BOM');
+        $handle = fopen('php://memory', 'r+');
+        fwrite($handle, substr($body, 3));
+        rewind($handle);
+        $rows = [];
+        while (($row = fgetcsv($handle, null, ';', '"', '')) !== false) {
+            $rows[] = $row;
+        }
+
+        return $rows;
+    }
+
+    it('downloads the screen as UTF-8 CSV with BOM and semicolons, totals equal the screen', function () {
+        reportDataset();
+        $res = $this->actingAs($this->owner)->get('/reports/export?tab=payments')->assertOk();
+        expect($res->headers->get('Content-Type'))->toContain('text/csv')->toContain('charset=UTF-8')
+            ->and($res->headers->get('Content-Disposition'))->toContain('laporan-payments-2026-12-05_2026-12-05.csv');
+        $body = $res->streamedContent();
+        expect($body)->toContain("Metode pembayaran;Jenis;Jumlah setelah retur (Rp)\r\n")->toContain("Tunai;Tunai;12000\r\n")->toContain("QRIS;Non-tunai;18000\r\n")->toContain("Total;;30000\r\n");
+        $rows = csvRows($body);
+        expect($rows[0])->toBe(['Laporan', 'Pembayaran'])->and($rows[1])->toBe(['Periode', '2026-12-05', '2026-12-05'])->and($rows[2])->toBe(['Outlet', 'Latansa Satu']);
+
+        $summary = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=summary&from=2026-12-04&to=2026-12-05')->streamedContent());
+        expect($summary)->toContain(['Penjualan bersih (Rp)', '53000'])->toContain(['2026-12-04', '23000'])->toContain(['Total', '53000']);
+
+        $products = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=products')->streamedContent());
+        expect($products[4])->toBe(['Kode', 'Produk', 'Satuan', 'Terjual', 'Penjualan bersih (Rp)'])->and($products)->toContain(['Total', '', '', '', '30000']);
+        $returns = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=returns')->streamedContent());
+        expect($returns)->toContain(['Total retur', '', '', '', '', '', '5000'])->toContain(['Total dibatalkan', '', '', '', '5000']);
+        $stock = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=stock')->streamedContent());
+        expect($stock)->toContain(['Nilai stok (Rp)', '106000'])->toContain(['Stok menipis', '1']);
+        $profit = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=profit')->streamedContent());
+        expect($profit)->toContain(['Total', '', '', '', '30000', '10000', '20000', '']);
+        $shifts = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=shifts')->streamedContent());
+        expect($shifts[4])->toBe(['Shift', 'Kasir', 'Status', 'Buka (WIB)', 'Tutup (WIB)', 'Transaksi', 'Penjualan (Rp)', 'Kas seharusnya (Rp)', 'Kas dihitung (Rp)', 'Selisih (Rp)']);
+    });
+
+    it('applies the validation, the costing rule and the permission of the screen', function () {
+        reportDataset();
+        $this->actingAs($this->admin)->get('/reports/export?tab=profit')->assertForbidden();
+        $this->actingAs($this->admin)->get('/reports/export?tab=stock')->assertOk();
+        $this->actingAs($this->kasir)->get('/reports/export')->assertForbidden();
+        $this->actingAs($this->owner)->get('/reports/export?tab=nope')->assertSessionHasErrors('tab');
+        $this->actingAs($this->owner)->get('/reports/export?from=2025-01-01&to=2026-12-05')->assertSessionHasErrors(['to' => 'Rentang tanggal paling lama 366 hari.']);
+        expect(csvRows($this->actingAs($this->admin)->get('/reports/export?tab=stock')->streamedContent())[4])->toBe(['Kode', 'Produk', 'Satuan', 'Stok', 'Minimum', 'Status']);
+    });
+
+    it('requires sign-in', function () {
+        $this->get('/reports/export')->assertRedirect('/login');
+    });
+
+    it('never includes another outlet (R1)', function () {
+        reportDataset();
+        $other = Outlet::factory()->create(['code' => 'LTS2', 'name' => 'Latansa Dua']);
+        $manager = userWithRole('admin', [$other], ['name' => 'Admin Dua']);
+        $rows = csvRows($this->actingAs($manager)->get('/reports/export?tab=payments')->streamedContent());
+        expect($rows[2])->toBe(['Outlet', 'Latansa Dua'])->and($rows)->toContain(['Total', '', '0']);
+    });
+
+    it('prefixes text cells starting with = + - @ but leaves numbers raw, and quotes separators', function () {
+        reportDataset();
+        $this->pulpen->update(['name' => '=HYPERLINK("x";"y")']);
+        $this->buku->update(['name' => '-1+2; "baru"']);
+        $this->jasa->update(['name' => '@SUM(1)']);
+        $body = $this->actingAs($this->owner)->get('/reports/export?tab=products')->streamedContent();
+        expect($body)->toContain("'=HYPERLINK")->toContain("'-1+2")->toContain("'@SUM(1)")->not->toContain(';=HYPERLINK');
+        $rows = csvRows($body);
+        $names = array_column(array_slice($rows, 5), 1);
+        expect($names)->toContain('\'=HYPERLINK("x";"y")')->toContain('\'-1+2; "baru"');
+        // A negative figure stays a number: shift difference.
+        $shifts = $this->actingAs($this->owner)->get('/reports/export?tab=shifts')->streamedContent();
+        expect($shifts)->toContain(';-10000')->not->toContain("'-10000");
+    });
+});
+
+describe('HOME-SETUP and HOME-ATTN-NOPIN (CAP-49)', function () {
+    it('builds the setup checklist from real data, only with the steps the role can do', function () {
+        $page = fn ($user) => $this->actingAs($user)->get('/dashboard')->assertOk()->viewData('page')['props']['setup'];
+        $keys = fn (array $items) => array_column($items, 'key');
+        $done = fn (array $items) => array_column($items, 'done', 'key');
+
+        $owner = $page($this->owner);
+        expect($keys($owner))->toBe(['outlet', 'users', 'products', 'stock', 'device'])
+            ->and($done($owner))->toBe(['outlet' => false, 'users' => true, 'products' => true, 'stock' => false, 'device' => null])
+            ->and($owner[0]['href'])->toBe('/admin/outlet')->and($owner[4]['href'])->toBe('/settings/device');
+
+        $this->outlet->update(['address' => 'Jl. Malioboro 1']);
+        atWib('2026-12-05 09:00');
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 5_000, 'unit_cost' => 2_000]]));
+        $this->kasir->update(['is_active' => false]);
+        $this->pulpen->update(['price' => 0]);
+        $this->buku->update(['price' => 0]);
+        $this->jasa->update(['price' => 0]);
+        $after = $page($this->owner);
+        expect($done($after))->toBe(['outlet' => true, 'users' => false, 'products' => false, 'stock' => true, 'device' => null]);
+
+        $admin = $page($this->admin);
+        expect($keys($admin))->toBe(['products', 'stock', 'device']);
+    });
+
+    it('lists approvers without a PIN for the Owner only and opens the filtered users list', function () {
+        $attention = fn ($user) => collect($this->actingAs($user)->get('/dashboard')->viewData('page')['props'][$user->role === 'owner' ? 'attention' : 'queues'])->firstWhere('id', 'HOME-ATTN-NOPIN');
+        expect($attention($this->admin))->toBeNull();
+        $item = $attention($this->owner);
+        expect($item)->toMatchArray(['id' => 'HOME-ATTN-NOPIN', 'count' => 2, 'route' => 'admin.users.index', 'params' => ['nopin' => 1]]);
+
+        $this->admin->forceFill(['pin_hash' => Hash::make('246810')])->save();
+        $this->owner->forceFill(['pin_hash' => Hash::make('246810')])->save();
+        expect($attention($this->owner))->toBeNull();
+        $this->admin->forceFill(['pin_hash' => null, 'is_active' => false])->save(); // inactive approvers are not counted
+        expect($attention($this->owner))->toBeNull();
     });
 });
