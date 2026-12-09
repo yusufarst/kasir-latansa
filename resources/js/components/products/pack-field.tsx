@@ -132,7 +132,7 @@ export function PackField({
                                         variant="ghost"
                                         size="sm"
                                         data-action="PF-PACK"
-                                        aria-label={`Hapus kemasan ${row.name || i + 1}`}
+                                        aria-label={`${row.used ? 'Nonaktifkan' : 'Hapus'} kemasan ${row.name || i + 1}`}
                                         onClick={() => onChange((current) => current.filter((_, n) => n !== i))}
                                         className="text-destructive"
                                     >

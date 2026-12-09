@@ -195,13 +195,24 @@ export default function StockDocuments({ documents, filters }: Props) {
                             {
                                 key: 'number',
                                 label: 'Nomor',
-                                cell: (d) => <span className="tabular">{d.number}</span>,
+                                cell: (d) => <span className="tabular whitespace-nowrap">{d.number}</span>,
                             },
                             { key: 'type', label: 'Jenis', cell: (d) => TYPE_LABEL[d.type] },
-                            { key: 'date', label: 'Tanggal', cell: (d) => formatDateCompact(d.date) },
+                            {
+                                key: 'date',
+                                label: 'Tanggal',
+                                className: 'whitespace-nowrap',
+                                cell: (d) => formatDateCompact(d.date),
+                            },
                             { key: 'party', label: 'Pemasok / alasan', cell: (d) => d.supplier ?? partyOf(d) ?? '—' },
-                            { key: 'lines', label: 'Baris', align: 'right', cell: (d) => d.lines },
-                            { key: 'user', label: 'Pengguna', cell: (d) => d.user },
+                            {
+                                key: 'lines',
+                                label: 'Baris',
+                                align: 'right',
+                                className: 'hidden lg:table-cell',
+                                cell: (d) => d.lines,
+                            },
+                            { key: 'user', label: 'Pengguna', className: 'hidden lg:table-cell', cell: (d) => d.user },
                             { key: 'status', label: 'Status', cell: (d) => <Status status={d.status} type={d.type} /> },
                         ]}
                         phoneRow={(d) => ({

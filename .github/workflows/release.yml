@@ -119,19 +119,37 @@ jobs:
             range="$GITHUB_SHA"; since="(first release: latest 30 commits)"
           fi
           commits=$(git log --no-merges --format='- %h %s' -n 30 "$range")
-          if git diff --quiet "${range%%..*}" "$GITHUB_SHA" -- database/migrations 2>/dev/null && [ -n "$prev" ]; then
+          # Migrations this release adds over production, and the hash kasir:migrate --expect checks
+          # (PendingMigrations::hash: names without .php, byte-sorted, joined by a line feed).
+          list_migrations() { git ls-tree --name-only "$1" database/migrations/ | sed -nE 's#^database/migrations/(.+)\.php$#\1#p' | LC_ALL=C sort; }
+          if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
+            new_migrations=$(LC_ALL=C comm -13 <(list_migrations "$prev") <(list_migrations "$GITHUB_SHA"))
+          else
+            new_migrations=$(list_migrations "$GITHUB_SHA")
+          fi
+          if [ -z "$new_migrations" ]; then
             migrations="No"
           else
-            migrations="**Yes** (or first release): run **Back up now** for \`kasir-db\` first and release outside opening hours (docs/07 §5)."
+            hash=$(printf '%s' "$new_migrations" | sha256sum | cut -d' ' -f1)
+            names=$(printf '%s\n' "$new_migrations" | sed 's/^/  - `/; s/$/`/')
+            migrations="**Yes**, $(printf '%s\n' "$new_migrations" | wc -l) pending, hash \`$hash\`. Needs the owner's separate migration authorization and the kasir:migrate steps of docs/07 §5; release outside opening hours."$'\n'"$names"
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$RELEASE_BRANCH" "$GITHUB_SHA"
-          mkdir -p deploy
+          mkdir -p deploy/ops
           printf 'FROM %s\n' "$REF" > deploy/Dockerfile
-          git add deploy/Dockerfile
-          git commit -m "Release ${GITHUB_SHA:0:12}" -m "Pins deploy/Dockerfile to $REF."
+          # The ops worker (docs/09 §3) runs the same image without the web server: its own command, a
+          # graceful stop on SIGTERM and a process health check in place of the image's HTTP one.
+          {
+            printf 'FROM %s\n' "$REF"
+            printf 'STOPSIGNAL SIGTERM\n'
+            printf 'HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD pgrep -f "artisan kasir:ops" > /dev/null || exit 1\n'
+            printf 'CMD ["php", "artisan", "kasir:ops"]\n'
+          } > deploy/ops/Dockerfile
+          git add deploy/Dockerfile deploy/ops/Dockerfile
+          git commit -m "Release ${GITHUB_SHA:0:12}" -m "Pins deploy/Dockerfile and deploy/ops/Dockerfile to $REF."
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$RELEASE_BRANCH"
           head_sha=$(git rev-parse HEAD)
 
@@ -141,9 +159,10 @@ jobs:
           - **Image:** \`$REF\`
           - **Version** (\`/version\` after deploy): \`$GITHUB_SHA\`
           - **Migrations:** $migrations
+          - **Release notes** (scope, P2 cuts, known limits; G-05): [docs/RELEASE-NOTES.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/RELEASE-NOTES.md)
           - **Gates on this commit:** ci \`gate\` green (checks, e2e, secrets); image smoke passed (migrations from empty, \`/up\`, \`/version\`, \`kasir:integrity\`, non-root, no \`.env\`/tests/docs); E2E-POS-01 passed against the image. [Run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
 
-          **Merging this pull request deploys production.** Merge only on the owner's authorization (D-08), after the checks of docs/07 §5: no deployment queued or running for either app, Latansa Jogja answers on \`/up\`, the latest backup is less than 26 hours old.
+          **Merging this pull request deploys production.** Merge only on the owner's authorization (D-08), after the checks of docs/07 §5: no deployment queued or running for either app, Latansa Jogja answers on \`/up\`, a verified backup less than 26 hours old (60 minutes when the release has migrations).
 
           ### Commits $since
           $commits

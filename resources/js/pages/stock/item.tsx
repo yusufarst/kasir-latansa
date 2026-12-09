@@ -258,43 +258,43 @@ export default function StockItem({ product, ledger, can: allowed, outletName }:
                                 <tr>
                                     <th
                                         scope="col"
-                                        className="h-10 w-12 px-3 text-right text-xs font-medium text-muted-foreground"
+                                        className="h-10 w-12 px-2 text-right text-xs font-medium text-muted-foreground lg:px-3"
                                     >
                                         No.
                                     </th>
                                     <th
                                         scope="col"
-                                        className="h-10 px-3 text-left text-xs font-medium text-muted-foreground"
+                                        className="h-10 px-2 text-left text-xs font-medium text-muted-foreground lg:px-3"
                                     >
                                         Waktu
                                     </th>
                                     <th
                                         scope="col"
-                                        className="h-10 px-3 text-left text-xs font-medium text-muted-foreground"
+                                        className="h-10 px-2 text-left text-xs font-medium text-muted-foreground lg:px-3"
                                     >
                                         Jenis
                                     </th>
                                     <th
                                         scope="col"
-                                        className="h-10 px-3 text-right text-xs font-medium text-muted-foreground"
+                                        className="h-10 px-2 text-right text-xs font-medium text-muted-foreground lg:px-3"
                                     >
                                         Jumlah
                                     </th>
                                     <th
                                         scope="col"
-                                        className="h-10 px-3 text-right text-xs font-medium text-muted-foreground"
+                                        className="h-10 px-2 text-right text-xs font-medium text-muted-foreground lg:px-3"
                                     >
                                         Saldo
                                     </th>
                                     <th
                                         scope="col"
-                                        className="h-10 px-3 text-left text-xs font-medium text-muted-foreground"
+                                        className="h-10 px-2 text-left text-xs font-medium text-muted-foreground lg:px-3"
                                     >
                                         Dokumen
                                     </th>
                                     <th
                                         scope="col"
-                                        className="h-10 px-3 text-left text-xs font-medium text-muted-foreground"
+                                        className="h-10 px-2 text-left text-xs font-medium text-muted-foreground lg:px-3"
                                     >
                                         Pengguna
                                     </th>
@@ -303,26 +303,28 @@ export default function StockItem({ product, ledger, can: allowed, outletName }:
                             <tbody>
                                 {rows.map((r, i) => (
                                     <tr key={r.id} className="border-b last:border-b-0" data-testid="ledger-row">
-                                        <td className="tabular h-10 px-3 text-right text-muted-foreground">
+                                        <td className="tabular h-10 px-2 text-right text-muted-foreground lg:px-3">
                                             {ledger.from + i}
                                         </td>
-                                        <td className="px-3 py-2 whitespace-nowrap">{formatDateTimeCompact(r.at)}</td>
-                                        <td className="px-3 py-2">{TYPE_LABEL[r.type] ?? r.type}</td>
+                                        <td className="px-2 py-2 whitespace-nowrap lg:px-3">
+                                            {formatDateTimeCompact(r.at)}
+                                        </td>
+                                        <td className="px-2 py-2 lg:px-3">{TYPE_LABEL[r.type] ?? r.type}</td>
                                         <td
                                             className={cn(
-                                                'tabular px-3 py-2 text-right',
+                                                'tabular px-2 py-2 text-right lg:px-3',
                                                 r.qtyMilli < 0 && 'text-destructive',
                                             )}
                                         >
                                             {signed(r.qtyMilli, product.unit)}
                                         </td>
-                                        <td className="tabular px-3 py-2 text-right">
+                                        <td className="tabular px-2 py-2 text-right lg:px-3">
                                             {formatQtyUnit(r.afterMilli, product.unit)}
                                         </td>
-                                        <td className="px-3 py-2">
+                                        <td className="px-2 py-2 lg:px-3">
                                             <DocCell row={r} />
                                         </td>
-                                        <td className="px-3 py-2">{r.user}</td>
+                                        <td className="px-2 py-2 lg:px-3">{r.user}</td>
                                     </tr>
                                 ))}
                             </tbody>

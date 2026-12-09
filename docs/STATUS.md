@@ -2,7 +2,7 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-09 17:00 WIB
+**Terakhir diperbarui:** 2026-12-10 03:00 WIB
 
 ## 1. Ringkasan
 
@@ -10,12 +10,12 @@ Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalu
 |---|---|
 | Status eksekusi | **SEDANG DIKERJAKAN** |
 | Slice | 15 total (VS0–VS14). VS12 baru: perlindungan data production, backup dan pemulihan, wajib sebelum rilis pertama |
-| Merged ke `main` dan CI hijau | 13: VS0–VS12 |
-| Dikerjakan, belum merged | VS13 (dalam PR ini) |
-| Belum dikerjakan | VS14 (hardening, review visual akhir, setup server, go-live) |
-| Progres aktual | **87%** (13/15 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
-| Tugas sekarang | VS13: P2 (diskon, split payment, registrasi cepat, koreksi stok, label, kode struk, impor, ekspor laporan, checklist persiapan, kemasan, pintasan, PWA) |
-| Tugas berikutnya | VS14: regresi penuh, review visual akhir per peran, gate G-01…G-12, dokumen setup server; berhenti di MENUNGGU OTORISASI DEPLOYMENT |
+| Merged ke `main` dan CI hijau | 14: VS0–VS13 |
+| Dikerjakan, belum merged | VS14 (dalam PR ini) |
+| Belum dikerjakan | – (setelah VS14: setup server, rilis pertama dan go-live, semuanya atas otorisasi pemilik) |
+| Progres aktual | **93%** (14/15 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
+| Tugas sekarang | VS14: review visual akhir per peran, gate G-01…G-12, catatan rilis, dokumen setup server dan worker ops |
+| Tugas berikutnya | Setelah PR ini merged: MENUNGGU OTORISASI DEPLOYMENT (tindakan pemilik §7) |
 | Biaya tambahan | Rp0 |
 | Kesiapan production | Belum. Syarat: uji penerimaan VS12, review visual akhir (VS14), otorisasi rilis pemilik (D-08) |
 
@@ -33,15 +33,15 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | VS10 | Merged, CI hijau | [#11](https://github.com/yusufarst/kasir-latansa/pull/11) | Outlet dan struk, metode bayar, satuan, log aktivitas, perangkat ini, pencarian Penjualan dan Dokumen stok |
 | VS11 | Merged, CI hijau | [#12](https://github.com/yusufarst/kasir-latansa/pull/12) | Image rilis (start-up tanpa migrasi), smoke image, workflow rilis dan smoke, `kasir:numbering-floor` |
 | VS12 | Merged, CI hijau | [#13](https://github.com/yusufarst/kasir-latansa/pull/13) | Perlindungan data, backup dan pemulihan; lihat §4 |
-| VS13 | PR ini | – | Semua P2 dibangun kecuali pengganti outlet (CAP-06) dan filter outlet laporan: dipotong sesuai default D-02 (satu outlet) |
-| VS14 | Belum | – | Regresi penuh, review visual akhir, gate G-01…G-12, setup server, rilis pertama atas otorisasi, go-live |
+| VS13 | Merged, CI hijau | [#14](https://github.com/yusufarst/kasir-latansa/pull/14) | Semua P2 dibangun kecuali pengganti outlet (CAP-06) dan filter outlet laporan: dipotong sesuai default D-02 (satu outlet) |
+| VS14 | PR ini | – | Review visual akhir, gate G-01…G-12, catatan rilis (`docs/RELEASE-NOTES.md`), setup server dan worker ops (docs/07), PR rilis memaku image worker dan mencantumkan hash migrasi |
 
 ## 3. Isu
 
 | ID | Tingkat | Status | Fungsi | Ringkasan |
 |---|---|---|---|---|
 | KSR-02 | Sedang | OPEN (dipantau) | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri di CI |
-| KSR-05 | Sedang | FIXED (PR ini) | HPP dan laba kotor | Stok yang masuk hanya lewat hitung stok (termasuk stok awal registrasi cepat), tanpa harga beli, terjual dengan HPP 0 tanpa tanda "HPP belum lengkap". Sekarang ditandai (cost_missing), sehingga laba kotor tidak terlalu tinggi dan muncul di perhatian Beranda |
+| KSR-05 | Sedang | FIXED (#14) | HPP dan laba kotor | Stok yang masuk hanya lewat hitung stok (termasuk stok awal registrasi cepat), tanpa harga beli, terjual dengan HPP 0 tanpa tanda "HPP belum lengkap". Sekarang ditandai (cost_missing), sehingga laba kotor tidak terlalu tinggi dan muncul di perhatian Beranda |
 
 ### KSR-02 — Menu chip shift tertutup sendiri (phone, CI)
 
@@ -69,7 +69,8 @@ Rancangan: `docs/09-DATA-PROTECTION.md`. Aturan permanen: AGENTS.md dan COMMON-S
 | Keterbatasan backup eksternal | Browser tidak bisa memastikan lokasi simpan adalah drive USB; aplikasi memeriksa SHA-256 berkas yang tertulis dan pemilik mengonfirmasi lokasinya |
 | Uji pemulihan terakhir | Otomatis di CI (lokal). Di production: belum ada, dijalankan pemilik setelah deploy pertama |
 | Hostinger / Coolify | Pemeriksaan hanya-baca: ruang VPS longgar (CPU ±5%, RAM ±1,9/16 GB, disk ±10/200 GB), backup VPS mingguan dari penyedia, tanpa snapshot. Versi Coolify belum terbaca |
-| CI/CD | PR rilis memaku digest, deploy lewat webhook GitHub App Coolify; tidak ada token deploy di GitHub atau sesi agent; perubahan dokumen tidak memicu deploy |
+| CI/CD | PR rilis memaku digest untuk web dan worker ops (`deploy/Dockerfile`, `deploy/ops/Dockerfile`), deploy lewat webhook GitHub App Coolify; tidak ada token deploy di GitHub atau sesi agent; perubahan dokumen tidak memicu deploy |
+| Uji tata letak production (lokal, VS14) | Database sekali pakai dengan identitas terpisah: SQL role dari `kasir:db-roles-sql`, `kasir:migrate` dari kosong sebagai migrator, `kasir:install` sebagai `kasir_app`, image worker (perintah `kasir:ops`, health check proses, berhenti rapi dengan SIGTERM) sebagai `kasir_ops` dengan path host: 3 backup VERIFIED, `kasir:integrity` PASS. Hash migrasi di PR rilis sama dengan hash `kasir:migrate` |
 | Kesehatan deploy | Belum ada deploy |
 
 ## 5. Kepatuhan desain
@@ -78,23 +79,30 @@ Arti kolom: **Dok** = tertulis di repo; **Impl** = dibangun; **Runtime** = diuji
 
 | Persyaratan | Dok | Impl | Runtime | Visual | Pemilik |
 |---|---|---|---|---|---|
-| Mobile first 360×800, lalu tablet dan desktop | Ya (COMMON §5) | Ya | Ya (Playwright phone + desktop) | Sebagian, per slice | Ya, di review akhir |
+| Mobile first 360×800, lalu tablet dan desktop | Ya (COMMON §5) | Ya | Ya (Playwright phone + desktop) | Ya (review VS14, 3 ukuran) | Ya, di review akhir |
 | Identitas Warm Bronze, Inter, ikon Lucide, shadcn/ui | Ya (COMMON §6) | Ya | Ya (UT-TOKENS-01) | Sebagian | Ya |
 | Sidebar, rail ikon, navigasi bawah phone, Pencarian Cepat | Ya (04 §5) | Ya | Ya (E2E-UI-01, E2E-CMDK-01) | Sebagian | Ya |
 | Kolom No., thumbnail produk | Ya (COMMON §5.4) | Ya | Ya (FT-LIST-01) | Sebagian | – |
 | Beranda Owner dan Admin | Ya (W-12, W-12A) | Ya (VS9) | Ya (E2E-RPT-01, E2E-OPS-01) | Sebagian | Ya |
 | Dialog, drawer, action bar sticky, toast tidak menutup aksi utama | Ya (COMMON §5.4) | Ya | Ya | Sebagian | – |
 | Status loading, kosong, error, sukses | Ya | Ya | Ya | Sebagian | – |
-| Motion dan `prefers-reduced-motion` | Ya (COMMON §7) | Ya (`app.css`) | Sebagian | Belum (review akhir) | Ya |
+| Motion dan `prefers-reduced-motion` | Ya (COMMON §7) | Ya (`app.css`) | Sebagian | Gambar diam saja; gerak dinilai di perangkat nyata (UXV) | Ya |
 | Scanner tidak terganggu animasi dan overlay | Ya (COMMON §8) | Ya | Ya (KSR-01 selesai) | – | Perangkat nyata (HW-01) |
-| Layar Backup & Pemulihan (Owner), halaman status pemulihan | Ya (09 §9, 04) | Ya (VS12) | Ya (E2E-BACKUP-01, BackupScreenTest) | Belum (review akhir) | Ya |
-| Review visual akhir per peran di phone, tablet, desktop | Ya (directive pemilik) | – | – | Belum, dijadwalkan sebelum CODING SELESAI (VS14) | Ya |
+| Layar Backup & Pemulihan (Owner), halaman status pemulihan | Ya (09 §9, 04) | Ya (VS12) | Ya (E2E-BACKUP-01, BackupScreenTest) | Ya (review VS14) | Ya |
+| Review visual akhir per peran di phone, tablet, desktop | Ya (directive pemilik) | Ya (VS14) | Ya (`tests/e2e/visual-review.spec.ts`, pemeriksaan otomatis) | Ya: 364 layar, 513 screenshot, dinilai lead | Ya, di perangkat nyata |
 
 **Alat dan referensi:**
 - **Tersedia di sesi cloud ini:** Playwright dan Chromium (CI dan lokal lewat Docker), skill `ui-design-review` (review, polish, compare; data UXKIN tidak terjangkau dari jaringan sesi), `frontend-design`, aturan desain di repo (COMMON-STANDARD §5–§8, docs/04).
 - **Tidak terpasang di sesi ini:** UI UX Pro Max, UX/UI Principles, Design Taste Frontend, Review UX/UI, UX Copy, Modern Web Guidance, Ponytail, Addy Osmani Agent Skills, DesainPakeAI, Vercel Agent Browser. Prinsipnya diterapkan lewat spesifikasi repo; tidak ada klaim bahwa skill itu aktif. COMMON-STANDARD §13.1 menyetujui (B) shadcn skill, Ponytail, dua skill Addy Osmani dan Vercel Agent Browser untuk sesi build; pemasangannya dievaluasi sebelum review visual akhir, hanya bila menambah nilai di atas Playwright yang sudah ada.
 - **Referensi privat yang tidak ada di sesi ini:** pratinjau interaktif `KASIR-LATANSA-INTERACTIVE-PREVIEW.html` dan logo (D-10). Wireframe dan aturan di docs/04 cukup untuk implementasi. Aset privat tidak pernah dimasukkan ke repo publik.
-- **Cacat desain yang ditemukan dan diperbaiki:** dicatat per slice di PR; review terpadu di VS14.
+- **Review visual terpadu (VS14):** Owner, Admin Operasional, Kasir dan tamu (login, 403, 404, 429), di 360×800, 768×1024 dan 1280×800, pada data sintetis. Pemeriksaan otomatis per layar: overflow horizontal, target sentuh < 44 px di phone, teks terpotong, axe serius/kritis, toast menutupi action bar, kontrol tanpa `data-action`. Sebelum: 136 temuan (sebagian positif palsu alat). Sesudah: 0.
+- **Cacat yang diperbaiki di VS14:**
+  - menu drawer phone 34 → 44 px;
+  - tautan Shift di detail penjualan diperlebar ke 44 px;
+  - tabel dokumen stok dan riwayat stok tidak lagi keluar dari panel di tablet: nomor tidak dipotong, kolom Baris dan Pengguna mulai dari 1024 px;
+  - Beranda tablet: Komposisi penjualan dan Produk terlaris jadi satu kolom penuh sampai 1024 px, sehingga nama produk tidak terpotong;
+  - label tombol kemasan terpakai disamakan dengan teksnya ("Nonaktifkan", axe).
+- **Dinilai dan dibiarkan (sesuai spesifikasi):** checklist Persiapan outlet tetap di atas angka sampai selesai (W-12, UXD-16); kolom scan tetap terlihat di layar Transaksi selesai, supaya barang berikutnya bisa langsung di-scan.
 
 ## 6. Alat pendukung agent
 
@@ -106,16 +114,35 @@ Arti kolom: **Dok** = tertulis di repo; **Impl** = dibangun; **Runtime** = diuji
 
 ## 7. Tindakan pemilik
 
-1. **Sebelum rilis pertama (bisa kapan saja, tidak menghambat VS12–VS13):**
-   - **G1:** GitHub → Settings → Actions → General → izinkan GitHub Actions membuat pull request (docs/07 §3 G1). Tanpa ini workflow rilis berhenti dengan HTTP 403 dan PR rilis tidak terbuat.
-   - **G3:** image pertama sudah ada di GHCR; set package `kasir-latansa` menjadi **Public** dan tautkan ke repository (docs/07 §3 G3).
-2. Saran keamanan: batasi Hostinger Connector di sesi coding (connector membuka operasi destruktif VPS); sesi ini hanya memakai operasi baca.
-3. Di setup server (VS14), lewat Coolify oleh pemilik atau Hostinger Agent: variabel ops worker termasuk `OPS_DB_*` dan `RECOVERY_DB_USERNAME`/`RECOVERY_DB_PASSWORD` (docs/07 §4). Agent tidak memegang nilainya.
-4. Di VS14: atur kunci backup (kode pemulihan ditulis di kertas), konfirmasi salinan eksternal pertama, dan otorisasi rilis (D-08). PR rilis tidak di-merge oleh agent.
+Urutan lengkap: `docs/07-DEPLOYMENT.md` §3 (setup sekali) dan §5 (setiap rilis). Agent coding tidak memegang akses server, kata sandi database, atau kode pemulihan.
 
-## 8. Rilis
+1. **GitHub (kapan saja):**
+   - **G1:** Settings → Actions → General → izinkan GitHub Actions membuat pull request. Tanpa ini workflow rilis berhenti dengan HTTP 403 dan PR rilis tidak terbuat.
+   - **G3:** set package GHCR `kasir-latansa` menjadi **Public** dan tautkan ke repository.
+2. **Setup server lewat Hostinger Agent** (prompt siap salin: docs/07 §12), setiap langkah dengan persetujuan Anda: jaringan, project, database `kasir-db`, folder host `/srv/latansa/kasir/*`, dua aplikasi (`kasir-latansa` web dan `kasir-latansa-ops` worker), variabel, DNS, Concurrent builds = 1.
+3. **Otorisasi rilis pertama (D-08):** merge PR rilis atau minta agent merge. Lalu bersama operator: buat role database (Anda mengetik kata sandi superuser dan kata sandi migrator; simpan kata sandi migrator di password manager), jalankan `kasir:migrate`, `kasir:install`.
+4. **Setelah deploy pertama, di Pengaturan → Backup & Pemulihan:** atur kunci backup (kode pemulihan ditulis di kertas), buat backup sampai VERIFIED, simpan ke drive eksternal dan konfirmasi, jalankan **Uji pemulihan** (G-10).
+5. **Sebelum go-live:** uji perangkat nyata HW-01…HW-06 dan validasi UX (G-11), lalu keputusan go-live.
+6. Saran keamanan: batasi Hostinger Connector di sesi coding (connector membuka operasi destruktif VPS); sesi ini hanya memakai operasi baca.
 
-Belum ada. Rilis pertama menunggu VS12 dan VS14. Digest image, rollback dan bukti backup dicantumkan di sini saat PR rilis pertama dibuat.
+## 8. Rilis dan gate
+
+Belum ada rilis. Catatan rilis pertama: `docs/RELEASE-NOTES.md`. Digest image dan hasil smoke dicantumkan di PR rilis.
+
+| Gate | Status | Bukti / yang tersisa |
+|---|---|---|
+| G-01 lint, tipe, Vitest, Pest, build | Lulus di CI setiap PR | Job `checks` |
+| G-02 Playwright phone + desktop, E2E-POS-01 pada image | Lulus | Job `e2e`; workflow rilis main (image smoke + E2E-POS-01) |
+| G-03 audit dependensi | Lulus | `composer audit`, `npm audit` di CI |
+| G-04 Gitleaks | Lulus | Job `secrets` (riwayat penuh) dan pemindaian lokal sebelum setiap push |
+| G-05 kontrak dan potongan P2 di catatan rilis | Lulus | FT-CONTRACT-01; potongan CAP-06 di `docs/RELEASE-NOTES.md` |
+| G-06 migrasi expand-only, backup sebelum migrasi | Lulus di kode | Guard migrasi di CI; `kasir:migrate` menolak tanpa backup < 60 menit; PR rilis mencantumkan hash migrasi |
+| G-07 smoke setelah deploy | Menunggu deploy | Workflow `smoke.yml` |
+| G-08 Latansa Jogja tetap normal | Menunggu deploy | Smoke dan cek operator sebelum merge |
+| G-09 tanpa port database publik, limit, Concurrent builds = 1 | Menunggu setup server | docs/07 §3 |
+| G-10 backup < 26 jam, uji pemulihan | Menunggu deploy | Pemilik di Backup & Pemulihan |
+| G-11 perangkat nyata, UXV, performa | Menunggu pemilik | docs/06 §6–§7 |
+| G-12 PR rilis hanya atas otorisasi pemilik | Dijaga | Agent tidak me-merge PR rilis |
 
 ## 9. Pertanyaan untuk review kedua
 

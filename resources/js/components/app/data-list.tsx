@@ -55,7 +55,7 @@ export function DataList<T>({
                         <tr>
                             <th
                                 scope="col"
-                                className="h-10 w-12 px-3 text-right text-xs font-medium text-muted-foreground"
+                                className="h-10 w-12 px-2 text-right text-xs font-medium text-muted-foreground lg:px-3"
                             >
                                 No.
                             </th>
@@ -71,7 +71,7 @@ export function DataList<T>({
                                             : undefined
                                     }
                                     className={cn(
-                                        'h-10 px-3 text-xs font-medium whitespace-nowrap text-muted-foreground',
+                                        'h-10 px-2 text-xs font-medium whitespace-nowrap text-muted-foreground lg:px-3',
                                         c.align === 'right' ? 'text-right' : 'text-left',
                                         c.className,
                                     )}
@@ -108,12 +108,14 @@ export function DataList<T>({
                                 key={rowKey(row)}
                                 className="border-b last:border-b-0 [@media(hover:hover)]:hover:bg-accent/60"
                             >
-                                <td className="tabular h-10 px-3 text-right text-muted-foreground">{from + i}</td>
+                                <td className="tabular h-10 px-2 text-right text-muted-foreground lg:px-3">
+                                    {from + i}
+                                </td>
                                 {columns.map((c, ci) => (
                                     <td
                                         key={c.key}
                                         className={cn(
-                                            'px-3 py-2',
+                                            'px-2 py-2 lg:px-3',
                                             c.align === 'right' && 'tabular text-right',
                                             c.className,
                                         )}

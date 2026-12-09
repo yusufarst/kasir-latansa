@@ -121,7 +121,7 @@ function PrintButton({
                         target="_blank"
                         rel="noreferrer"
                         data-action={action}
-                        className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 md:min-h-0"
+                        className="inline-flex min-h-11 min-w-11 items-center font-medium underline underline-offset-4 md:min-h-0 md:min-w-0"
                     >
                         Buka struk
                     </a>
@@ -292,7 +292,7 @@ export default function SaleShow({ sale, can: allowed, approvers }: Props) {
                                 <Link
                                     href={shiftShow.url({ shift: sale.shiftId })}
                                     data-action="SALE-SHIFT"
-                                    className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 md:min-h-0"
+                                    className="inline-flex min-h-11 min-w-11 items-center font-medium underline underline-offset-4 md:min-h-0 md:min-w-0"
                                 >
                                     Shift {sale.shiftId}
                                 </Link>
