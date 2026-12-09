@@ -443,7 +443,7 @@ test.describe('VS2 catalog', () => {
 
         // Removing a used pack deactivates it: gone from the catalog and the form, its barcode released.
         await openByName(page, name);
-        await page.getByRole('button', { name: /^Hapus kemasan/ }).click();
+        await page.getByRole('button', { name: /^Nonaktifkan kemasan/ }).click();
         await expect(page.getByTestId('pack-row')).toHaveCount(0);
         await save(page);
         const after = await catalogProduct();

@@ -147,10 +147,10 @@ Material failures block the release; deadline pressure never waives G-01 to G-10
 | G-03 | `composer audit` and `npm audit --audit-level=high` clean, or each finding assessed in the release PR | CI |
 | G-04 | Gitleaks on the change and full history (also before the first publication) | CI |
 | G-05 | FT-CONTRACT-01 green; no P1 action missing; P2 cuts listed in the release notes | CI + release PR |
-| G-06 | Migrations are expand-only; backup taken just before a release with migrations; `kasir:integrity --snapshot` equal before and after a data-changing migration | Release PR checklist |
+| G-06 | Migrations are expand-only (migration guard in CI); a VERIFIED backup less than 60 minutes old before `kasir:migrate`, which refuses otherwise; the migration hash on the release PR equals the one `kasir:migrate` prints; `kasir:integrity --snapshot` equal before and after a data-changing migration | CI, release PR and [07 §5](07-DEPLOYMENT.md#5-release-procedure) |
 | G-07 | After deploy: `/version` = release SHA, `/up` 200, sign-in page renders, TLS ≥ 14 days, redirect and cookie flags, `kasir:integrity` passed in the deploy log | Smoke workflow + deploy log |
 | G-08 | Latansa Jogja responds as at baseline before and after the release | Smoke workflow; checked by the operator before merging |
 | G-09 | No database port reachable from the internet; resource limits set; Coolify Concurrent builds = 1 | Setup checklist ([07](07-DEPLOYMENT.md)), re-checked when settings change |
-| G-10 | Latest database and file backups < 26 h old; restore drill of both into isolated temporary locations passed, including the photo-file check (before go-live, then monthly) | Operator with evidence |
+| G-10 | Latest VERIFIED backup package (database and files) < 26 h old; **Uji pemulihan** passed into a temporary database and folder, including the photo-file check (before go-live, then monthly); an external copy confirmed within 7 days | Owner, on Backup & Pemulihan ([09 §9.1](09-DATA-PROTECTION.md#91-restore-drill-uji-pemulihan)) |
 | G-11 | Go-live only: HW-01…HW-06 passed on the real devices; UXV done or triaged; performance targets of [COMMON-STANDARD §3.8](../COMMON-STANDARD.md#38-performance) checked by hand | Go-live checklist |
 | G-12 | Release PR merged only on owner authorization (the owner merges it or tells the agent to), after the notes and gate results are read | GitHub |

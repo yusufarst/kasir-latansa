@@ -27,11 +27,11 @@ The single home for how Kasir Latansa protects production data: who can reach th
 | `kasir_app` | Yes | `CONNECT`; schema `USAGE`; `SELECT, INSERT, UPDATE` on tables; `DELETE` only on the working tables of §2.1; sequence `USAGE, SELECT`; no `TRUNCATE`, `REFERENCES`, `TRIGGER`, `CREATE`; not the owner; no superuser, `CREATEDB` or `CREATEROLE` | The web application's Coolify variables |
 | `kasir_ops` | Yes | `pg_read_all_data`; `INSERT, UPDATE` on `backup_runs`, `recovery_requests`, `ops_events`, `ops_status` only, with `USAGE` on their sequences | The ops worker's Coolify variables |
 | `kasir_recovery` | Yes | `CREATEDB`; member of `kasir_owner`; `pg_signal_backend`; owner of the `kasir` database object (not its tables) so it can rename it | The ops worker's Coolify variables. The worker runs only the fixed steps of §9 |
-| Coolify's database superuser | Yes | Created by Coolify | Coolify only. Used once by the operator to create the roles above with `deploy/sql/roles.sql` |
+| Coolify's database superuser | Yes | Created by Coolify | Coolify only. Used once by the operator to create the roles above with the SQL printed by `php artisan kasir:db-roles-sql` ([07 §3](07-DEPLOYMENT.md#3-one-time-setup)) |
 | CI and Cloud databases | Disposable | Anything | Generated per run; synthetic data |
 
 ### 2.1 Delete rights
-`kasir_app` may delete only from working tables whose rows are temporary by nature: `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `password_reset_tokens`, `idempotency_keys` (expired), cart drafts, receiving drafts, count lines of a draft count, product barcodes and product photos replaced by an edit, and user outlet assignments. The exact list is `deploy/sql/roles.sql` and FT-DB-01 checks it against the code. Business records (sales, payments, returns, shifts, cash movements, stock documents and lines, stock ledger, balances, document sequences, audit, users, outlets, products) are never deleted by the app; their corrections are new records.
+`kasir_app` may delete only from working tables whose rows are temporary by nature: `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `password_reset_tokens`, `idempotency_keys` (expired), cart drafts, receiving drafts, count lines of a draft count, product barcodes and product photos replaced by an edit, and user outlet assignments. The exact list is `config('kasir.db.app_delete_tables')`, applied by `kasir:db-roles-sql` and after every migration by `kasir:migrate`; FT-DB-01 checks it against the code. Business records (sales, payments, returns, shifts, cash movements, stock documents and lines, stock ledger, balances, document sequences, audit, users, outlets, products) are never deleted by the app; their corrections are new records.
 
 ### 2.2 Network and secrets
 - The PostgreSQL resource has public access off and sits only on the app's Coolify network.
@@ -80,15 +80,16 @@ The web container never holds backup or recovery credentials. The worker never s
 3. The pull request documents the change, its risk and its forward-recovery step. Migrations are never reversed in production; a defect is fixed by a new migration.
 4. The release pull request flags it ("Migrasi: ya") and lists the pending migration names and their hash.
 5. The owner authorizes the migration explicitly, separately from an ordinary release.
-6. The ops worker makes a verified pre-migration backup (§6).
-7. The operator runs `php artisan kasir:migrate --expect=<hash>` in a one-off container of the **new** image on the app's network (the running containers do not contain the new migrations), and types the migrator password when asked. The command:
+6. The ops worker makes a verified pre-migration backup (§6): **Buat backup sekarang**, status VERIFIED.
+7. The release pull request is merged. Both applications redeploy: the worker comes up on the new image at once (its health check does not depend on the schema); the new web container stays unhealthy (`/up` 503, step 9) and the previous one keeps serving.
+8. Within 60 minutes of the backup, the operator runs `php artisan kasir:migrate` as a one-off command in the terminal of the **new** worker container (a container of the new image), checks that the printed hash equals the one on the release pull request, runs it again with `--expect=<hash>`, and the owner types the migrator password when asked. The command:
    - connects as `kasir_migrator` and runs as `kasir_owner`;
    - refuses unless the pending migrations hash to `<hash>`;
    - refuses unless a verified backup newer than 60 minutes exists;
    - refuses a destructive migration (§5.1);
    - holds the shared `ops.lock` (§6.3), so no backup or recovery runs at the same time;
    - runs the migrations with a lock and records `schema.migrated` in the audit log.
-8. Only then is the release pull request merged. `/up` answers 503 while the image has migrations the database lacks, so a release merged too early never becomes healthy and the previous container keeps serving.
+9. The web application becomes healthy. `/up` answers 503 while the image has migrations the database lacks, so the new web container never takes traffic before the migration; if its deployment gave up waiting, the operator redeploys the web application in Coolify. The expand-only rule of step 1 keeps the previous container working on the migrated schema in between.
 
 A release that needs an unapproved migration is blocked and reported.
 
@@ -265,7 +266,7 @@ The same steps 1–3 and 8–10 with the owner's code, into a temporary database
 
 **Steps:**
 1. Provision a server, or use the existing one, and Coolify (operator, [07 §3](07-DEPLOYMENT.md#3-one-time-setup)).
-2. Create the PostgreSQL 18 resource and the roles (`deploy/sql/roles.sql`).
+2. Create the PostgreSQL 18 resource and the roles (`kasir:db-roles-sql`, [07 §3](07-DEPLOYMENT.md#3-one-time-setup)).
 3. Deploy the last good release by digest with the same `APP_KEY`, then run `kasir:install` with a temporary owner.
 4. Sign in, open Backup & Pemulihan, set the backup key to the **same recovery code**, upload the package, and run §9. A fresh install has no sales, so another `instance_id` is accepted.
 5. **Numbering:** the register on the old server is lost, so the restored database is `numbering_blocked`. The operator sets the floors from the last printed receipts and documents (§8), then unblocks.

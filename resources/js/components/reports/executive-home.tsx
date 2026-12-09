@@ -296,7 +296,7 @@ export function ExecutiveHome({ data }: { data: ExecutiveProps }) {
                     </div>
 
                     {!empty && (
-                        <div className="min-[1440px]:col-span-4 md:col-span-1 lg:order-5 lg:col-span-6">
+                        <div className="min-[1440px]:col-span-4 md:col-span-2 lg:order-5 lg:col-span-6">
                             <Panel
                                 title="Komposisi penjualan"
                                 testId="mix"
@@ -354,7 +354,7 @@ export function ExecutiveHome({ data }: { data: ExecutiveProps }) {
                     )}
 
                     {!empty && (
-                        <div className="min-[1440px]:col-span-4 md:col-span-1 lg:order-4 lg:col-span-6">
+                        <div className="min-[1440px]:col-span-4 md:col-span-2 lg:order-4 lg:col-span-6">
                             <Panel
                                 title="Produk terlaris"
                                 testId="top"

@@ -385,7 +385,7 @@ function SidebarItem({ entry, path, search }: { entry: NavEntry; path: string; s
     const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s, search));
     const [open, setOpen] = useState(active);
     const rowBase =
-        'flex h-[34px] w-full items-center gap-2 rounded-md px-2 text-sm transition-[background-color,color] duration-[var(--dur-fast)]';
+        'flex h-11 w-full items-center gap-2 rounded-md px-2 text-sm md:h-[34px] transition-[background-color,color] duration-[var(--dur-fast)]';
 
     if (subs.length === 0) {
         return (
@@ -447,7 +447,7 @@ function SidebarItem({ entry, path, search }: { entry: NavEntry; path: string; s
                                     data-action="SHELL-NAV-SUB"
                                     aria-current={subActive ? 'page' : undefined}
                                     className={cn(
-                                        'mt-0.5 flex h-8 items-center rounded-md pr-2 pl-8 text-sm transition-[background-color,color] duration-[var(--dur-fast)]',
+                                        'mt-0.5 flex h-11 items-center rounded-md pr-2 pl-8 text-sm transition-[background-color,color] duration-[var(--dur-fast)] md:h-8',
                                         subActive
                                             ? 'bg-sidebar-primary font-medium text-sidebar-primary-foreground'
                                             : 'text-foreground [@media(hover:hover)]:hover:bg-sidebar-accent',
