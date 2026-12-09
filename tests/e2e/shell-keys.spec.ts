@@ -12,11 +12,23 @@ const PEN = '8991234500031'; // P000003 Pulpen gel hitam 0,5 mm, Rp 4.500
 const cashier = (project: string) => (project === 'phone' ? 'kasir1' : 'kasir2');
 const scanField = (page: Page) => page.getByRole('combobox', { name: 'Scan barcode atau cari produk' });
 
+// One sign-in per project for the whole file (as pos.spec.ts does): the login limiter allows five a minute.
+const sessions = new Map<string, Awaited<ReturnType<ReturnType<Page['context']>['cookies']>>>();
+async function signIn(page: Page, project: string): Promise<void> {
+    const saved = sessions.get(project);
+    if (saved) {
+        await page.context().addCookies(saved);
+        return;
+    }
+    await login(page, cashier(project), DEMO_PASSWORD);
+    sessions.set(project, await page.context().cookies());
+}
+
 test('E2E-POS-02 F2 focuses the scan field and Ctrl+Enter presses the commit button of the dialog', async ({
     page,
 }, info) => {
     test.setTimeout(90_000);
-    await login(page, cashier(info.project.name), DEMO_PASSWORD);
+    await signIn(page, info.project.name);
     await page.goto('/pos');
     const open = page.getByRole('button', { name: 'Buka shift' });
     await expect(scanField(page).or(open)).toBeVisible();
@@ -52,7 +64,7 @@ test('E2E-POS-02 F2 focuses the scan field and Ctrl+Enter presses the commit but
 
 /** The register of the project's cashier with the catalog loaded; opens a shift only when none is open. */
 async function openRegister(page: Page, project: string): Promise<void> {
-    await login(page, cashier(project), DEMO_PASSWORD);
+    await signIn(page, project);
     await page.goto('/pos');
     const open = page.getByRole('button', { name: 'Buka shift' });
     await expect(scanField(page).or(open)).toBeVisible();

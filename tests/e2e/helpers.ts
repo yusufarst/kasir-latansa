@@ -12,10 +12,26 @@ const contract = JSON.parse(readFileSync(new URL('../../contracts/actions.json',
 export const ACTION_IDS = new Set(contract.actions.map((a) => a.id));
 
 export async function login(page: Page, username: string, password = DEMO_PASSWORD): Promise<void> {
-    await page.goto('/login');
-    await page.getByLabel('Username').fill(username);
-    await page.getByLabel('Kata sandi', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'Masuk' }).click();
+    // The login limiter (5 a minute per username and IP, FortifyServiceProvider) stays on in E2E. The
+    // whole suite signs the same demo users in more often than that, so a throttled attempt waits the
+    // time the 429 page states and tries again, as a person would.
+    const throttled = page.getByRole('heading', { name: 'Terlalu banyak percobaan.' });
+    for (let attempt = 1; attempt <= 4; attempt++) {
+        await page.goto('/login');
+        await page.getByLabel('Username').fill(username);
+        await page.getByLabel('Kata sandi', { exact: true }).fill(password);
+        await page.getByRole('button', { name: 'Masuk' }).click();
+        // The losing wait is settled quietly so it never surfaces as an unhandled rejection later.
+        await Promise.race([
+            page.waitForURL((url) => !url.pathname.startsWith('/login')).catch(() => undefined),
+            throttled.waitFor().catch(() => undefined),
+        ]);
+        if (!(await throttled.isVisible())) {
+            break;
+        }
+        const wait = await page.getByText(/Coba lagi dalam \d+ detik/).textContent();
+        await page.waitForTimeout((Number(wait?.match(/\d+/)?.[0] ?? 60) + 1) * 1000);
+    }
     await page.waitForURL((url) => !url.pathname.startsWith('/login'));
 }
 
