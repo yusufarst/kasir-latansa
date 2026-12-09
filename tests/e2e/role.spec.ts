@@ -301,6 +301,8 @@ test.describe('E2E-ROLE-01 roles and shell', () => {
             // The account menu opens from the keyboard and lists what the role may open.
             const menu = project === 'phone' ? await openDrawer(page) : page;
             const trigger = menu.locator('[data-action="SHELL-ACCOUNT-MENU"]:visible').first();
+            // Keyboard only: a pointer left over a spot where a menu item opens would move the focus to it.
+            await page.mouse.move(0, 0);
             await trigger.focus();
             await page.keyboard.press('Enter');
             const items = page.getByRole('menuitem');

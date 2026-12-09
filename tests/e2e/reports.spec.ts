@@ -727,13 +727,21 @@ test.describe('E2E-OPS-01 Beranda operasional', () => {
         await expect(figure(page, 'shifts')).toBeVisible();
         const shifts = figure(page, 'open-shifts');
         if (await shifts.count()) {
-            const first = shifts.getByRole('listitem').first();
-            const shown = (await first.getByTestId('shift-expected').textContent())!;
-            await first.getByRole('link').click();
-            await expect(page).toHaveURL(/\/shifts\/\d+$/);
-            expect(shown).toContain('Rp');
-            expect(int(await page.getByTestId('expected-cash').textContent())).toBe(int(shown));
-            await page.goBack();
+            // The Admin's own shift (left open by E2E-POS-05) keeps its expected cash hidden until counted
+            // (blind count); another user's shift shows it.
+            const own = shifts.getByRole('listitem').filter({ hasText: 'setelah Anda menghitung kas' });
+            for (const row of await own.all()) await expect(row.getByTestId('shift-expected')).not.toContainText('Rp');
+            const others = shifts.getByRole('listitem').filter({ hasText: /Kas seharusnya Rp/ });
+            // Every row is one or the other: no shift shows a figure without the rupiah amount.
+            expect((await own.count()) + (await others.count())).toBe(await shifts.getByRole('listitem').count());
+            if (await others.count()) {
+                const first = others.first();
+                const shown = (await first.getByTestId('shift-expected').textContent())!;
+                await first.getByRole('link').click();
+                await expect(page).toHaveURL(/\/shifts\/\d+$/);
+                expect(int(await page.getByTestId('expected-cash').textContent())).toBe(int(shown));
+                await page.goBack();
+            }
         } else await expect(figure(page, 'shifts')).toContainText('Tidak ada shift berjalan.');
         await expect(figure(page, 'shifts').getByRole('link', { name: 'Shift', exact: true })).toHaveAttribute(
             'href',
