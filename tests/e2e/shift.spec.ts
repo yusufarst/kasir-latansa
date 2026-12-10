@@ -269,6 +269,49 @@ test.describe('E2E-SHIFT-01', () => {
         }
     });
 
+    // KSR-02 (VS15), the cause recorded in CI: the chip was pressed while the menu that had just navigated was
+    // still playing its closing animation; that press opened the menu and, reaching the closing menu's
+    // outside-press listener, closed it at once. The closing animation is stretched here so the press always
+    // lands in that window. On the phone the header chip keeps its menu across the page visit, so the recorded
+    // sequence is replayed (link, then a press while closing); on the desktop the menu of the page left behind
+    // goes with that page, so the menu is closed with Escape on the same page instead. Without the fix in
+    // components/ui/dropdown-menu.tsx the phone sequence fails every round.
+    test('KSR-02: a press on the chip while its menu is still closing opens the menu, and it stays open', async ({
+        page,
+    }, info) => {
+        const phone = info.project.name === 'phone';
+        await ensureOpenShift(page);
+        const menu = page.getByRole('menu');
+        const closing = page.locator('[data-slot=dropdown-menu-content][data-state=closed]');
+        for (let round = 1; round <= 3; round++) {
+            await page.goto('/pos');
+            await page.addStyleTag({
+                content:
+                    '[data-slot=dropdown-menu-content][data-state=closed] { animation-duration: 1500ms !important; }',
+            });
+            await expect(page.getByRole('combobox', { name: 'Scan barcode atau cari produk' })).toBeVisible();
+            await chip(page).click();
+            await expect(menu).toBeVisible();
+            if (phone) {
+                await menu.getByRole('menuitem', { name: 'Ringkasan shift', exact: true }).click();
+                await page.waitForURL(/\/shifts\/\d+$/);
+                // CSS, not the role: the closing menu still hides the page from the accessibility tree.
+                await expect(page.locator('h1', { hasText: /^Shift \d+$/ })).toBeVisible();
+            } else {
+                await page.keyboard.press('Escape');
+            }
+            await expect(closing).toHaveCount(1);
+            await chip(page).click();
+            await page.waitForTimeout(600);
+            const open = await menu.isVisible();
+            if (!open)
+                await reportChipEvents(page, `menu closed by itself after a press while closing, round ${round}`);
+            expect(open, `KSR-02: a press while the menu was closing did not keep it open (round ${round})`).toBe(true);
+            await page.keyboard.press('Escape');
+            await expect(menu).toHaveCount(0);
+        }
+    });
+
     test('cash in and out, blind count with denominations, difference note, recap print, new shift', async ({
         page,
     }, info) => {

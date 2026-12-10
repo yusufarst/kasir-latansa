@@ -45,7 +45,7 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | B1–B4 | Tinggi | VERIFYING | Pemulihan: pindah database dan berkas | Rollback berkas dan database belum terbukti aman di semua jalur gagal; sekarang dijurnal, diverifikasi, dan tidak menghapus apa pun saat ragu (§3a) |
 | C1–C2 | Tinggi | VERIFYING | Pemulihan: crash worker, transaksi berjalan | Fase belum tahan restart; transaksi yang sedang berjalan tidak dikuras sebelum pindah (§3a) |
 | D1 | Sedang | VERIFYING | Impor produk | File yang sama bisa diimpor dua kali (produk dan stok awal ganda); keputusan pemilik D-11: tolak (§3a) |
-| KSR-02 (E1) | Sedang | OPEN (instrumentasi terpasang) | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri di CI (VS6); belum tereproduksi, retry penyembunyi dihapus (§3a) |
+| KSR-02 (E1) | Sedang | VERIFYING | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri; **tereproduksi di CI VS15 dengan rekaman event**, penyebab terbukti, perbaikan di `components/ui/dropdown-menu.tsx`, uji deterministik ditambahkan (§3a) |
 | F1 | Rendah | VERIFYING | Pipeline rilis | PR rilis buatan bot berstatus ACTION_REQUIRED; komentar dan dokumen workflow keliru (§3a) |
 | KSR-05 | Sedang | FIXED (#14) | HPP dan laba kotor | Stok yang masuk hanya lewat hitung stok (termasuk stok awal registrasi cepat), tanpa harga beli, terjual dengan HPP 0 tanpa tanda "HPP belum lengkap". Sekarang ditandai (cost_missing), sehingga laba kotor tidak terlalu tinggi dan muncul di perhatian Beranda |
 
@@ -73,11 +73,13 @@ Bukti utama: CI di PR [#18](https://github.com/yusufarst/kasir-latansa/pull/18) 
 - **Perbaikan (keputusan pemilik D-11: tolak):** sidik jari isi yang dinormalisasi (`product_imports`, unik di database) ditolak di pratinjau dan di commit; commit impor diserialkan dengan advisory lock lalu diperiksa ulang; baris tanpa kode/barcode yang namanya sudah ada atau berulang di file ditolak dengan nomor baris dan petunjuk. Produk bernama sama dengan kode/barcode berbeda tetap boleh (BR-19).
 - **Verifikasi:** FT-IMPORT-DUP (6 uji fitur + 1 uji balapan tiga token pratinjau: tepat satu commit, dua ditolak, stok awal tidak berlipat, satu dokumen dan satu kunci idempoten). Lulus di CI run `232c76b`.
 
-**KSR-02 / E1 — menu chip shift tertutup sendiri (Sedang, OPEN)**
-- **Bukti:** 3 run CI VS6 berturut-turut gagal di langkah yang sama: menu chip dibuka di halaman Ringkasan shift tepat setelah sampai lewat tautan menu chip dari layar Kasir; item menu ditemukan "tidak stabil" lalu "terlepas dari DOM", dan chip berakhir terfokus. Sejak itu 0 kejadian di ±22 run CI (dicari di log semua run). Khusus phone: chip header adalah instance Radix yang sama sebelum dan sesudah navigasi; di desktop instance-nya berbeda.
-- **Penyebab:** **belum terbukti.** Diuji dengan reproduksi lokal minimal (Radix 2.2.2, Chromium, emulasi phone): hipotesis "listener klik-luar dari menu yang sedang animasi tutup masih aktif" tidak terpicu lewat alur uji (0/20, juga dengan animasi tutup diperlebar ke 1 detik), karena halaman tersembunyi untuk aksesibilitas sampai menu lama hilang. Tidak ada perbaikan aplikasi yang diklaim.
-- **Tindakan:** retry yang membuka ulang menu dihapus (tidak lagi menyembunyikan masalah); menu yang tertutup sendiri sekarang menggagalkan uji dengan rekaman event (pointer, fokus, Escape, status menu, navigasi Inertia, viewport) yang dilampirkan dan dicetak di log CI. Uji baru mengulang urutan yang dulu gagal 12× di phone dan 4× di desktop pada setiap run CI.
-- **Status tetap OPEN** sampai kejadian berikutnya memberi rekaman, atau sejumlah run berturut-turut tanpa kejadian disepakati di review kedua.
+**KSR-02 / E1 — menu chip shift tertutup sendiri (Sedang, VERIFYING)**
+- **Bukti lama:** 3 run CI VS6 berturut-turut gagal di langkah yang sama (menu chip dibuka di Ringkasan shift tepat setelah sampai lewat tautan menu chip dari layar Kasir, phone), lalu 0 kejadian di ±22 run.
+- **Reproduksi VS15:** uji berulang yang baru gagal di run CI [48458558141](https://github.com/yusufarst/kasir-latansa/actions/runs/48458558141) (commit `9d76dac`, phone, putaran 1) dan rekaman event tercetak di log. Urutannya: tautan Ringkasan shift diklik (396: menu mulai menutup, konten masih terpasang untuk animasi tutup); halaman berganti (445); chip ditekan (474); menu terbuka (476); menu tertutup lagi (480) sebelum jari/mouse dilepas (481); konten lama baru dilepas (490).
+- **Penyebab (terbukti):** Radix (`dismissable-layer` 1.2.2, `dropdown-menu` 2.2.2) membiarkan konten menu terpasang selama animasi tutup, dan pendengar "tekan di luar menu" tetap aktif sampai konten dilepas. Pemicu menu membuka pada `pointerdown`; tekanan yang sama lalu sampai ke pendengar itu sebagai tekanan di luar menu dan menutupnya. Hanya di phone karena chip di header phone memakai satu menu yang sama lintas halaman; di desktop menu halaman lama ikut hilang bersama halamannya. Ini bug nyata bagi pengguna yang mengetuk chip cepat setelah pindah halaman, bukan hanya artefak uji.
+- **Bukti mekanisme lokal:** reproduksi minimal dengan Radix yang sama (Chromium, emulasi phone, animasi tutup diperpanjang): tanpa perbaikan menu tertutup sendiri 10/10, dengan perbaikan 0/10.
+- **Perbaikan:** `DropdownMenuContent` tidak menganggap tekanan pada pemicunya sendiri sebagai tekanan di luar menu (pemicu sudah membuka/menutup menu sendiri). Tanpa retry, jeda buatan, atau asersi yang dilemahkan.
+- **Verifikasi:** uji deterministik baru (animasi tutup diperpanjang agar tekanan selalu jatuh di jendela itu; phone mengulang urutan yang terekam, desktop menutup dengan Escape) dan uji berulang 12× phone / 4× desktop. Status menjadi SOLVED hanya setelah keduanya lulus di CI.
 
 **F1 — PR rilis ACTION_REQUIRED (Rendah, VERIFYING)**
 - **Bukti:** run `ci` untuk PR #16 dibuat GitHub (event `pull_request`, aktor `github-actions[bot]`) dan ditahan dengan kesimpulan `action_required`. Komentar workflow dan docs/07 menyatakan PR dari token workflow tidak memicu workflow: keliru.
@@ -179,7 +181,7 @@ Belum ada rilis. Catatan rilis pertama: `docs/RELEASE-NOTES.md`. Digest image da
 
 ## 9. Pertanyaan untuk review kedua
 
-1. **KSR-02:** dengan Radix DropdownMenu (modal) dan layout Inertia yang persisten (chip header phone tetap satu instance saat navigasi), apa penyebab yang masuk akal untuk menu yang tertutup segera setelah dibuka, khusus di runner CI? Hipotesis listener klik-luar dari animasi tutup sudah diuji dan tidak terpicu (§3a).
+1. **KSR-02:** penyebabnya terekam di CI VS15 (§3a): tekanan pada pemicu saat konten menu lama masih dalam animasi tutup. Apakah perbaikan di `DropdownMenuContent` (tekanan pada pemicu menu itu sendiri tidak dianggap di luar menu) aman untuk semua pemakaian menu di aplikasi, atau lebih baik diperbaiki di tingkat pemicu?
 2. **Backup:** apakah enkripsi libsodium (Argon2id dari kode 120-bit → X25519, `crypto_box_seal` untuk kunci berkas, secretstream XChaCha20-Poly1305 per 1 MiB dengan hash header sebagai additional data) cukup, dibanding memakai `age`?
 3. **Pemulihan:** apakah cutover dengan `ALTER DATABASE … RENAME` (database lama disimpan) aman bagi koneksi PHP-FPM yang masih terbuka?
 

@@ -29,15 +29,47 @@ function DropdownMenuTrigger({
   )
 }
 
+/**
+ * KSR-02 (VS15). Radix keeps the content mounted while it plays its closing animation, and the content's
+ * outside-press listener stays active until it unmounts. A press on the trigger in that window opens the
+ * menu again (the trigger toggles on pointerdown), and the same press then reaches that listener as a
+ * press outside the menu, which closes it at once. This happened on the phone, where the header's shift
+ * chip keeps one menu across page visits: its menu was opened again right after one of its links had
+ * navigated. A press on the menu's own trigger is never outside it: the trigger already toggles the menu.
+ */
+function isOwnTriggerPress(content: HTMLElement | null, target: EventTarget | null): boolean {
+  const triggerId = content?.getAttribute("aria-labelledby")
+  const trigger = triggerId ? content?.ownerDocument.getElementById(triggerId) : null
+
+  return trigger != null && target instanceof Node && trigger.contains(target)
+}
+
 function DropdownMenuContent({
   className,
   sideOffset = 4,
+  ref,
+  onPointerDownOutside,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const contentRef = React.useRef<HTMLDivElement | null>(null)
+  const setRefs = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      contentRef.current = node
+      if (typeof ref === "function") ref(node)
+      else if (ref) ref.current = node
+    },
+    [ref]
+  )
+
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
+        ref={setRefs}
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event)
+          if (isOwnTriggerPress(contentRef.current, event.detail.originalEvent.target)) event.preventDefault()
+        }}
         sideOffset={sideOffset}
         className={cn(
           "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[8rem] overflow-hidden rounded-md border p-1 shadow-md",
