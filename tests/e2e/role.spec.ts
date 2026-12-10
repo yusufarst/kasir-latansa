@@ -309,7 +309,14 @@ test.describe('E2E-ROLE-01 roles and shell', () => {
             await expect(items.first()).toBeVisible();
             expect(await items.evaluateAll(text)).toEqual(ROLES[role].account);
             await expectNoDeadControls(page);
+            // Opened from the keyboard, the menu focuses its first item. Radix moves the focus of an arrow key
+            // in a later task (setTimeout), so a key pressed right after an arrow can still act on the item
+            // before it: each step waits for the focus to land (KSR-07).
+            await expect(items.first()).toBeFocused();
             await page.keyboard.press('ArrowDown');
+            await expect(items.nth(1)).toBeFocused();
+            await page.keyboard.press('ArrowUp');
+            await expect(items.first()).toBeFocused();
             await page.keyboard.press('Enter');
             await page.waitForURL(/\/settings\/profile$/);
             await expect(page.getByRole('heading', { name: 'Akun saya' })).toBeVisible();
