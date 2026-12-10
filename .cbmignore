@@ -16,3 +16,7 @@ playwright-report/
 test-results/
 .codebase-memory/
 private/
+# Generated Wayfinder routes (php artisan wayfinder:generate)
+resources/js/actions/
+resources/js/routes/
+resources/js/wayfinder/
