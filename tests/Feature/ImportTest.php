@@ -9,6 +9,8 @@ use App\Support\Catalog\CatalogVersion;
 use App\Support\Catalog\Import\ImportReader;
 use App\Support\Catalog\ReferenceData;
 use App\Support\IssuanceRegister;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -457,5 +459,130 @@ describe('FT-IMPORT-01 commit', function () {
 
         expect(Product::query()->whereIn('name', ['A', 'B', 'C', 'D'])->orderBy('name')->pluck('code', 'name')->all())
             ->toBe(['A' => 'P000001', 'B' => 'P000004', 'C' => 'P000005', 'D' => 'P000006']);
+    });
+});
+
+/*
+ * FT-IMPORT-DUP (D1, owner decision 2026-12-10): before VS15 the same file imported twice added every product
+ * without a code or barcode a second time, with a new generated code and its opening stock again; two preview
+ * tokens of one file could both be committed. A repeat of content already imported is refused as a whole, a
+ * row with neither a code nor a barcode is refused when its name is a product's or is in another row, and
+ * products of the same name told apart by a code or a barcode stay allowed (BR-19 has no name uniqueness).
+ */
+
+/** One row with a code, one with a barcode only, one with neither. */
+function dupRows(): array
+{
+    return [
+        prow('Sabun Mandi Sereh', 'SB-1', '', 'Perawatan', 'pcs', 5000, '', 10, 3000),
+        prow('Sampo Lidah Buaya', '', '8990000111222', 'Perawatan', 'pcs', 12000, '', 4, 9000),
+        prow('Sikat Gigi Lembut', '', '', '', 'pcs', 7000, '', 6, 4000),
+    ];
+}
+
+describe('FT-IMPORT-DUP repeated and ambiguous imports', function () {
+    it('refuses a file whose content was imported already, whatever its row order, spacing, case or format, and writes nothing', function () {
+        $first = commitImport(previewImport(importCsv(dupRows()))->assertOk()->json('token'))->assertOk();
+        $document = $first->json('document');
+        expect($document)->toStartWith('TB-')->and(DB::table('product_imports')->count())->toBe(1);
+        $before = importFootprint();
+        $stock = DB::table('stock_balances')->sum('qty_milli');
+
+        // The same content: other row order, extra spaces, other case, as XLSX instead of CSV.
+        $rows = dupRows();
+        $again = previewImport(importXlsx([
+            prow('  sikat   gigi lembut ', '', '', '', 'PCS', 7000, '', 6, 4000),
+            $rows[1],
+            prow('SABUN MANDI SEREH', 'sb-1', '', 'perawatan', 'pcs', 5000, '', 10, 3000),
+        ]))->assertStatus(422);
+        $message = $again->json('error.fields.file.0');
+        expect($message)->toStartWith('Isi file ini sama dengan impor yang sudah berhasil pada ')
+            ->and($message)->toContain("(stok awal {$document}), jadi tidak diimpor lagi")
+            ->and($message)->toEndWith('Bila ingin menambah produk, buat file yang hanya berisi produk baru.');
+        expect(importFootprint())->toBe($before)
+            ->and((int) DB::table('stock_balances')->sum('qty_milli'))->toBe((int) $stock)
+            ->and(Product::query()->where('name', 'Sikat Gigi Lembut')->count())->toBe(1);
+
+        // Other content is not a repeat: a changed price is checked row by row, and the name is a product's now.
+        $changed = previewImport(importCsv([prow('Sikat Gigi Lembut', '', '', '', 'pcs', 7500, '', 6, 4000)]))->assertOk();
+        expect($changed->json('token'))->toBeNull()
+            ->and($changed->json('rows.0.errors.0'))->toStartWith('Nama Sikat Gigi Lembut sudah dipakai produk Sikat Gigi Lembut');
+    });
+
+    it('commits only the first of two preview tokens of one file and refuses the second with the reason', function () {
+        $first = previewImport(importCsv(dupRows()))->assertOk()->json('token');
+        $second = previewImport(importCsv(array_reverse(dupRows())))->assertOk()->json('token');
+        expect($first)->not->toBe($second);
+
+        commitImport($first)->assertOk()->assertJsonPath('products', 3);
+        $before = importFootprint();
+        $refused = commitImport($second)->assertStatus(422);
+        expect($refused->json('error.fields.file.0'))->toStartWith('Isi file ini sama dengan impor yang sudah berhasil pada ');
+        expect(importFootprint())->toBe($before)
+            ->and(DB::table('idempotency_keys')->where('key', $second)->exists())->toBeFalse()
+            ->and(DB::table('product_imports')->count())->toBe(1)
+            ->and(Product::query()->count())->toBe(3)
+            ->and(DB::table('stock_movements')->count())->toBe(3);
+        // The first token still replays its own result.
+        commitImport($first)->assertOk()->assertJsonPath('replayed', true)->assertJsonPath('products', 3);
+    });
+
+    it('refuses rows without a code or barcode whose name is already a product or is in another row, with row numbers and what to do', function () {
+        Product::factory()->create(['code' => 'LB-1', 'name' => 'Lip Balm Stroberi', 'unit_id' => $this->pcs]);
+        Product::factory()->create(['code' => 'BD-1', 'name' => 'Bedak Lama', 'unit_id' => $this->pcs, 'is_active' => false]);
+        $before = importFootprint();
+
+        $response = previewImport(importCsv([
+            prow('lip balm  stroberi', '', '', '', 'pcs', 1000),            // 2: a product of that name exists
+            prow('BEDAK LAMA', '', '', '', 'pcs', 1000),                    // 3: also an inactive one
+            prow('Masker Wajah', '', '', '', 'pcs', 1000),                  // 4: same name in rows 5 and 6
+            prow('masker wajah', '', '', '', 'pcs', 1000),                  // 5
+            prow('Masker Wajah', 'MW-2', '', '', 'pcs', 1000),              // 6: has a code, so it is told apart
+            prow('Lip Balm Stroberi', '', '8990000333444', '', 'pcs', 1000), // 7: has a barcode, so it is told apart
+            prow('Toner Mawar', '', '', '', 'pcs', 1000),                   // 8: a new name
+        ]))->assertOk();
+        $errors = collect($response->json('rows'))->keyBy('row')->map(fn ($r) => $r['errors']);
+
+        expect($response->json('token'))->toBeNull()
+            ->and($response->json('totals.invalid'))->toBe(4)->and($response->json('totals.valid'))->toBe(3)
+            ->and($errors[2])->toBe(['Nama lip balm stroberi sudah dipakai produk Lip Balm Stroberi, dan baris ini tidak punya kode atau barcode, jadi tidak jelas apakah ini produk yang sama. Bila produknya sudah ada, hapus baris ini; bila produk lain, isi Kode produk atau Barcode yang membedakannya.'])
+            ->and($errors[3])->toBe(['Nama BEDAK LAMA sudah dipakai produk Bedak Lama, dan baris ini tidak punya kode atau barcode, jadi tidak jelas apakah ini produk yang sama. Bila produknya sudah ada, hapus baris ini; bila produk lain, isi Kode produk atau Barcode yang membedakannya.'])
+            ->and($errors[4])->toBe(['Nama Masker Wajah juga ada di baris 5 dan 6, dan baris ini tidak punya kode atau barcode. Gabungkan menjadi satu baris, atau isi Kode produk atau Barcode yang membedakannya.'])
+            ->and($errors[5])->toBe(['Nama masker wajah juga ada di baris 4 dan 6, dan baris ini tidak punya kode atau barcode. Gabungkan menjadi satu baris, atau isi Kode produk atau Barcode yang membedakannya.'])
+            ->and($errors[6])->toBe([])->and($errors[7])->toBe([])->and($errors[8])->toBe([]);
+        expect(importFootprint())->toBe($before);
+    });
+
+    it('still imports products of one name that a code or a barcode tells apart (BR-19)', function () {
+        Product::factory()->create(['code' => 'PN-1', 'name' => 'Pensil 2B', 'unit_id' => $this->pcs]);
+        $token = previewImport(importCsv([
+            prow('Pensil 2B', 'PN-2', '', '', 'pcs', 3000, '', 5, 1500),
+            prow('Pensil 2B', '', '8990000555666', '', 'pcs', 3000, '', 5, 1500),
+        ]))->assertOk()->json('token');
+        commitImport($token)->assertOk()->assertJsonPath('products', 2)->assertJsonPath('stock_lines', 2);
+
+        expect(Product::query()->where('name', 'Pensil 2B')->count())->toBe(3)
+            ->and((int) DB::table('stock_movements')->sum('qty_milli'))->toBe(10_000);
+    });
+
+    it('checks the names again at commit time', function () {
+        $token = previewImport(importCsv([prow('Kapas Wajah', '', '', '', 'pcs', 2000, '', 3, 1000)]))->assertOk()->json('token');
+        Product::factory()->create(['code' => 'KP-1', 'name' => 'kapas wajah', 'unit_id' => $this->pcs]);
+        $before = importFootprint();
+
+        commitImport($token)->assertStatus(422)->assertJsonPath('error.fields.file.0', '1 baris tidak lolos pemeriksaan ulang karena data berubah sejak pratinjau. Periksa file lagi.');
+        expect(importFootprint())->toBe($before)->and(DB::table('product_imports')->count())->toBe(0);
+    });
+
+    it('keeps one import per fingerprint in the database, also past the application checks', function () {
+        commitImport(previewImport(importCsv(dupRows()))->assertOk()->json('token'))->assertOk();
+        $row = (array) DB::table('product_imports')->first();
+        unset($row['id']);
+
+        // Each insert in its own savepoint, so the failure of one does not abort the test's transaction.
+        expect(fn () => DB::transaction(fn () => DB::table('product_imports')->insert($row)))->toThrow(UniqueConstraintViolationException::class);
+        expect(fn () => DB::transaction(fn () => DB::table('product_imports')->insert(array_merge($row, ['fingerprint' => str_repeat('Z', 64)]))))
+            ->toThrow(QueryException::class, 'product_imports_fingerprint_ck');
+        expect(DB::table('product_imports')->count())->toBe(1);
     });
 });

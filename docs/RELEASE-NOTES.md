@@ -1,6 +1,6 @@
 # Release notes — Kasir Latansa 1.0 (first release)
 
-The first production release, built in slices VS0–VS14 ([08 §8](08-EXECUTION.md#8-progress-log)). The release pull request (`release/next`) carries the image digest, commits, gate results and the migration flag; this file carries what a release pull request cannot: scope, cuts and known limits (G-05).
+The first production release, built in slices VS0–VS15 ([08 §8](08-EXECUTION.md#8-progress-log)). The release pull request (`release/next`) carries the image digest, commits, gate results and the migration flag; this file carries what a release pull request cannot: scope, cuts and known limits (G-05).
 
 ## Scope
 
@@ -23,9 +23,9 @@ No other P2 item was cut. FT-CONTRACT-01 lists the same cut (`tests/Feature/Cont
 
 ## Known limits
 
-- **Import:** a row without a product code always creates a new product, so re-importing the same file without codes makes duplicates. A 5,000-row file takes about 11 seconds.
-- **Numbering after a restore:** an outlet re-created with the same code can repeat numbers printed before the restore ([09 §8](09-DATA-PROTECTION.md#8-issuance-register-and-numbering-after-a-restore)).
-- **Untested failure paths of recovery:** listed in [09 §8](09-DATA-PROTECTION.md) and the VS12 pull request.
+- **Import:** a 5,000-row file takes about 11 seconds. Since VS15 a file whose content was imported before, and a row without a code or barcode whose name already exists or repeats in the file, are refused with the row numbers (D-11); such rows need a code or barcode, or must be removed.
+- **Numbering after a restore:** resolved in VS15. Floors are kept per printed prefix, so an outlet re-created with the same code or with a changed code never prints a number again; when the evidence is incomplete numbering stays blocked until the operator raises the floors from paper ([09 §8](09-DATA-PROTECTION.md#8-issuance-register-and-numbering-after-a-restore)).
+- **Recovery:** every failure path listed after VS12 is tested since VS15, with a crash at every phase; a recovery that cannot prove its state keeps maintenance on and keeps every copy for the operator ([09 §9](09-DATA-PROTECTION.md)).
 - **Shift chip menu on phones (KSR-02):** in CI the menu has closed itself while rendering; never reproduced on a device. Monitored ([STATUS](STATUS.md)).
 
 ## Before go-live (not done by coding agents)

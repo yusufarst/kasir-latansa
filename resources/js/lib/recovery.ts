@@ -47,7 +47,7 @@ export type Check = { id: string; ok: boolean; detail: string };
 
 export type NumberingResult = {
     blocked: boolean;
-    register: 'ok' | 'missing' | 'unreadable' | 'older';
+    register: 'ok' | 'missing' | 'unreadable' | 'older' | 'unmapped';
     raised: number;
 };
 
@@ -214,6 +214,8 @@ export const NUMBERING_NOTE: Record<NumberingResult['register'], string> = {
     unreadable:
         'Catatan nomor di server tidak terbaca, jadi penomoran dikunci sampai operator menyelesaikan rekonsiliasi nomor dari kertas.',
     older: 'Catatan nomor di server lebih lama dari backup, jadi penomoran dikunci sampai operator menyelesaikan rekonsiliasi nomor dari kertas.',
+    unmapped:
+        'Catatan nomor menyebut outlet yang tidak ada di backup tanpa kode outletnya, jadi penomoran dikunci sampai operator menyelesaikan rekonsiliasi nomor dari kertas.',
 };
 
 /** The one sentence at the top of SCR-RECOVERY for the request's state. */

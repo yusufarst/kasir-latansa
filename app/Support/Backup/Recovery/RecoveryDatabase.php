@@ -99,13 +99,59 @@ final class RecoveryDatabase
         $this->adminDb()->unprepared('ALTER DATABASE '.$this->quote($from).' RENAME TO '.$this->quote($to));
     }
 
-    /** Ends every other session on a database; returns how many were signalled. */
-    public function terminateSessions(string $name): int
+    /**
+     * Ends every other login session on a database, except the given backends (the recovery's own); returns
+     * how many were signalled. A superuser's session cannot be ended by this role and is left alone (the
+     * caller sees it in sessionCount()); autovacuum has no login and is ended by the rename itself.
+     *
+     * @param  list<int>  $except
+     */
+    public function terminateSessions(string $name, array $except = []): int
     {
         return count($this->adminDb()->select(
-            'SELECT pg_terminate_backend(pid) AS ended FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()',
-            [$this->name($name)],
+            'SELECT pg_terminate_backend(a.pid) AS ended FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
+             WHERE a.datname = ? AND a.pid <> pg_backend_pid() AND NOT r.rolsuper AND a.pid <> ALL (?::int[])',
+            [$this->name($name), self::intArray($except)],
         ));
+    }
+
+    /**
+     * Login sessions still connected to a database, except the given backends.
+     *
+     * @param  list<int>  $except
+     */
+    public function sessionCount(string $name, array $except = []): int
+    {
+        return (int) $this->adminDb()->selectOne(
+            'SELECT count(*) AS n FROM pg_stat_activity WHERE datname = ? AND usesysid IS NOT NULL AND pid <> pg_backend_pid() AND pid <> ALL (?::int[])',
+            [$this->name($name), self::intArray($except)],
+        )->n;
+    }
+
+    /**
+     * Transactions open on a database in sessions of the given login roles, except the given backends.
+     * A transaction holds the lock on its own virtual transaction id from its first statement to its end,
+     * and pg_locks and the database and user of pg_stat_activity are readable by every role, so this sees
+     * the app's transactions without the right to read their queries.
+     *
+     * @param  list<string>  $roles
+     * @param  list<int>  $except
+     */
+    public function openTransactions(string $name, array $roles, array $except = []): int
+    {
+        return (int) $this->adminDb()->selectOne(<<<'SQL'
+            SELECT count(DISTINCT a.pid) AS n FROM pg_stat_activity a
+            JOIN pg_locks l ON l.pid = a.pid AND l.locktype = 'virtualxid' AND l.granted
+            WHERE a.datname = ? AND a.usename = ANY (?::text[]) AND a.pid <> ALL (?::int[])
+            SQL, [$this->name($name), '{'.implode(',', array_map($this->name(...), $roles)).'}', self::intArray($except)])->n;
+    }
+
+    /** The oid of a database, which a rename keeps: it tells two databases apart whatever their names are. */
+    public function oid(string $name): ?int
+    {
+        $row = $this->adminDb()->selectOne('SELECT oid::bigint AS oid FROM pg_database WHERE datname = ?', [$this->name($name)]);
+
+        return $row === null ? null : (int) $row->oid;
     }
 
     /** Drops a temporary database of a recovery, and nothing else. */
@@ -189,6 +235,12 @@ final class RecoveryDatabase
     private function quote(string $name): string
     {
         return '"'.$this->name($name).'"';
+    }
+
+    /** @param  list<int>  $values */
+    private static function intArray(array $values): string
+    {
+        return '{'.implode(',', array_map('intval', $values)).'}';
     }
 
     private function literal(string $value): string

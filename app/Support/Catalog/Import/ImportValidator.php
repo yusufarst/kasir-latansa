@@ -26,8 +26,11 @@ final class ImportValidator
     private const BARCODES_PER_PRODUCT = 20;
 
     /**
+     * The fingerprint (D1) is of the content when every row reads cleanly, taken before codes and names are
+     * checked against the catalog and each other; null when a row has an error of its own.
+     *
      * @param  list<array{row: int, cells: array<string, string>}>  $rawRows
-     * @return array{rows: list<array<string, mixed>>, errorRows: int, newCategories: list<string>, stockLines: int}
+     * @return array{rows: list<array<string, mixed>>, errorRows: int, newCategories: list<string>, stockLines: int, fingerprint: ?string}
      */
     public static function validate(array $rawRows, User $user): array
     {
@@ -53,7 +56,14 @@ final class ImportValidator
             $rows[] = $row;
         }
 
+        $readable = true;
+        foreach ($rows as $row) {
+            $readable = $readable && $row['errors'] === [];
+        }
+        $fingerprint = $readable && $rows !== [] ? self::fingerprint($rows) : null;
+
         self::checkCodes($rows);
+        self::checkNames($rows);
 
         $errorRows = 0;
         $stockLines = 0;
@@ -62,7 +72,7 @@ final class ImportValidator
             $stockLines += $row['errors'] === [] && $row['stock_milli'] > 0 ? 1 : 0;
         }
 
-        return ['rows' => $rows, 'errorRows' => $errorRows, 'newCategories' => array_values($newCategories), 'stockLines' => $stockLines];
+        return ['rows' => $rows, 'errorRows' => $errorRows, 'newCategories' => array_values($newCategories), 'stockLines' => $stockLines, 'fingerprint' => $fingerprint];
     }
 
     /**
@@ -260,6 +270,102 @@ final class ImportValidator
             }
         }
         unset($row);
+    }
+
+    /**
+     * D1 (owner decision 2026-12-10): a row with neither a code nor a barcode can only be told apart from other
+     * products by its name, so it is refused when that name, normalized, is already a product's (active or not)
+     * or is in another row of the file: importing it could add a second copy of a product, and its opening
+     * stock with it. Rows with a code or a barcode are not affected, so products of the same name stay allowed
+     * when an identifier tells them apart (BR-19 has no name uniqueness).
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private static function checkNames(array &$rows): void
+    {
+        $rowsByName = [];
+        $loose = [];
+        foreach ($rows as $row) {
+            if ($row['name'] === '') {
+                continue;
+            }
+            $key = self::nameKey($row['name']);
+            $rowsByName[$key][] = $row['row'];
+            if ($row['code'] === null && $row['barcodes'] === []) {
+                $loose[$key] = true;
+            }
+        }
+        if ($loose === []) {
+            return;
+        }
+        // Compared in PHP with nameKey(), not in SQL, so a stored name in another Unicode form or spacing matches.
+        $existing = [];
+        foreach (DB::table('products')->orderBy('id')->lazy(2000) as $product) {
+            $key = self::nameKey($product->name);
+            if (isset($loose[$key])) {
+                $existing[$key] ??= $product->name;
+            }
+        }
+        foreach ($rows as &$row) {
+            if ($row['name'] === '' || $row['code'] !== null || $row['barcodes'] !== []) {
+                continue;
+            }
+            $key = self::nameKey($row['name']);
+            $others = array_values(array_diff($rowsByName[$key], [$row['row']]));
+            if (isset($existing[$key])) {
+                $row['errors'][] = "Nama {$row['name']} sudah dipakai produk {$existing[$key]}, dan baris ini tidak punya kode atau barcode, jadi tidak jelas apakah ini produk yang sama. Bila produknya sudah ada, hapus baris ini; bila produk lain, isi Kode produk atau Barcode yang membedakannya.";
+            } elseif ($others !== []) {
+                $row['errors'][] = "Nama {$row['name']} juga ada di baris ".self::rowList($others).', dan baris ini tidak punya kode atau barcode. Gabungkan menjadi satu baris, atau isi Kode produk atau Barcode yang membedakannya.';
+            }
+        }
+        unset($row);
+    }
+
+    /** How names are compared: Unicode NFC, spaces collapsed, case ignored. */
+    public static function nameKey(string $name): string
+    {
+        if (class_exists(\Normalizer::class)) {
+            $name = \Normalizer::normalize($name, \Normalizer::FORM_C) ?: $name;
+        }
+
+        return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $name) ?? $name));
+    }
+
+    /**
+     * SHA-256 of what a file imports, after the row rules: the same products, codes, barcodes, categories,
+     * units, prices and stock give the same fingerprint whatever the row order, spacing, case of names, codes
+     * and categories, or Unicode form. Barcodes keep their case (BR-19 compares them exactly).
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    public static function fingerprint(array $rows): string
+    {
+        $lines = [];
+        foreach ($rows as $row) {
+            $barcodes = $row['barcodes'];
+            sort($barcodes, SORT_STRING);
+            $lines[] = json_encode([
+                self::nameKey((string) $row['name']), $row['code'] === null ? null : mb_strtolower((string) $row['code']), $barcodes,
+                $row['category'] === null ? null : self::nameKey((string) $row['category']), $row['unit'], $row['price'],
+                $row['min_stock_milli'], $row['stock_milli'], $row['unit_cost'],
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+        sort($lines, SORT_STRING);
+
+        return hash('sha256', implode("\n", $lines));
+    }
+
+    /** @param  list<int>  $rows  "3, 7 dan 9", at most five numbers */
+    private static function rowList(array $rows): string
+    {
+        $shown = array_slice($rows, 0, 5);
+        $more = count($rows) - count($shown);
+        if ($more > 0) {
+            return implode(', ', $shown)." dan {$more} baris lain";
+        }
+        $last = array_pop($shown);
+
+        return $shown === [] ? (string) $last : implode(', ', $shown).' dan '.$last;
     }
 
     /** Whole rupiah from text, or null when it is not an amount in 0 to Rp 999.999.999. */

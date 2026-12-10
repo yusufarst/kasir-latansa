@@ -64,7 +64,10 @@ flowchart LR
 4. Opens or updates the single release pull request:
    - it changes `deploy/Dockerfile` to `FROM ghcr.io/yusufarst/kasir-latansa@sha256:…`, and `deploy/ops/Dockerfile` to the same digest with the worker's command (`php artisan kasir:ops`), `STOPSIGNAL SIGTERM` and a process health check;
    - its body lists the commits, the gate results and a migration flag with the names of the migrations added since the release in production and their `kasir:migrate --expect` hash;
-   - it posts the `gate` commit status on the release pull request. A pull request opened with the workflow token does not start other workflows.
+   - the release commit may differ from the released `main` commit only in those two files; the job checks this before it pushes;
+   - it posts the `gate` commit status on the release commit, only after everything above passed: the `ci` `gate` of the released `main` commit, the image smoke and E2E-POS-01 against the image, and the push by digest. The status is tied to that exact commit, so any later push to `release/next` needs a new release run.
+
+   GitHub does create a `ci` run for the release pull request, but because the workflow token (`github-actions[bot]`) pushed the commit, it holds that run with the conclusion `action_required` until a maintainer approves it (observed on #16, VS15 F1). The posted `gate` status does not depend on that run. Approving it is optional: it repeats the full `ci` on the release commit, whose source is the already verified `main` commit. Never mark it successful by hand or skip it in its place.
 
 Implementation notes (VS11):
 - The image smoke is `.github/release/image-smoke.sh` with `.github/release/compose.smoke.yaml`; it runs the same in CI and in a Cloud session. The smoke stack uses `APP_ENV=staging` only so that `DemoSeeder` can seed the fictional users of E2E-POS-01; every other setting is production's.

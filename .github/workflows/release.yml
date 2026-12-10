@@ -150,6 +150,11 @@ jobs:
           } > deploy/ops/Dockerfile
           git add deploy/Dockerfile deploy/ops/Dockerfile
           git commit -m "Release ${GITHUB_SHA:0:12}" -m "Pins deploy/Dockerfile and deploy/ops/Dockerfile to $REF."
+          # The gate status below vouches for the released source, so the release commit may change nothing else.
+          unexpected=$(git diff --name-only "$GITHUB_SHA" HEAD | grep -vxE 'deploy/Dockerfile|deploy/ops/Dockerfile' || true)
+          if [ -n "$unexpected" ]; then
+            echo "::error::the release commit changes more than the deploy pins: $unexpected"; exit 1
+          fi
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$RELEASE_BRANCH"
           head_sha=$(git rev-parse HEAD)
 
@@ -178,9 +183,12 @@ jobs:
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="Release ${GITHUB_SHA:0:12}" -f body="$body" > /dev/null
           fi
 
-          # A pull request pushed with the workflow token starts no workflows, so the gate result of
-          # the released commit is posted on the release commit (docs/07 §2).
+          # GitHub creates a ci run for this pull request but holds it as action_required, because the
+          # workflow token pushed it (docs/07 §2, VS15 F1). The gate result is therefore posted here, on the
+          # exact release commit, and only after every step above passed: the ci gate of the released main
+          # commit, the image smoke and E2E-POS-01 against the image, the push by digest and the check
+          # that the release commit changes only the two deploy pins.
           gh api "repos/$GITHUB_REPOSITORY/statuses/$head_sha" -f state=success -f context=gate \
-            -f description="ci gate and image smoke passed on ${GITHUB_SHA:0:12}" \
+            -f description="ci gate, image smoke and E2E-POS-01 passed on ${GITHUB_SHA:0:12}" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
           echo "Release pull request #$number updated to $REF"

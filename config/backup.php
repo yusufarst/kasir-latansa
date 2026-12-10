@@ -91,5 +91,10 @@ return [
         'status_keep_minutes' => 60,
         // The switch retries ending the live sessions this many times before it gives up (and undoes itself).
         'switch_attempts' => 5,
+        // How long the recovery waits for the transactions in flight before it gives up with DRAIN_TIMEOUT
+        // (docs/09 §9 step 6a). Below the database's statement_timeout (30 s), which bounds the wait too.
+        'drain_seconds' => 20,
+        // An undo after a failed switch retries its renames this many times before it keeps maintenance on.
+        'undo_attempts' => 3,
     ],
 ];

@@ -45,7 +45,117 @@ test.beforeEach(async ({ context, page }, info) => {
     };
     await context.addCookies(state.cookies);
     await installPrintStub(page);
+    await installChipRecorder(page);
 });
+
+/**
+ * KSR-02 evidence: a page-side record (the last 300 entries, in window.__ksr02) of what happens around the shift
+ * chip menu: pointer, mouse, touch, click, focus and Escape events with their targets, the menu appearing,
+ * changing state and disappearing, Inertia navigation events and viewport resizes, with milliseconds since load.
+ */
+async function installChipRecorder(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+        const w = window as unknown as { __ksr02: string[] };
+        w.__ksr02 = [];
+        const t0 = performance.now();
+        const push = (entry: string) => {
+            w.__ksr02.push(`${(performance.now() - t0).toFixed(0).padStart(6)} ${entry}`);
+            if (w.__ksr02.length > 300) w.__ksr02.shift();
+        };
+        const describe = (node: EventTarget | null): string => {
+            if (!(node instanceof Element))
+                return node === document ? 'document' : node === window ? 'window' : String(node);
+            const role = node.getAttribute('role');
+            const id = node.getAttribute('data-testid') ?? node.getAttribute('data-action');
+            const state = node.getAttribute('data-state');
+            return `${node.tagName.toLowerCase()}${role ? `[${role}]` : ''}${id ? `#${id}` : ''}${state ? `(${state})` : ''}`;
+        };
+        const types = [
+            'pointerdown',
+            'pointerup',
+            'pointercancel',
+            'mousedown',
+            'mouseup',
+            'click',
+            'touchstart',
+            'touchend',
+            'focusin',
+            'focusout',
+        ];
+        for (const type of types) {
+            document.addEventListener(
+                type,
+                (e) => {
+                    const pointer = 'pointerType' in e ? `(${(e as PointerEvent).pointerType})` : '';
+                    const related =
+                        'relatedTarget' in e && e.relatedTarget
+                            ? ` <- ${describe((e as FocusEvent).relatedTarget)}`
+                            : '';
+                    push(`${type}${pointer} ${describe(e.target)}${related}${e.isTrusted ? '' : ' untrusted'}`);
+                },
+                true,
+            );
+        }
+        document.addEventListener(
+            'keydown',
+            (e) => e.key === 'Escape' && push(`keydown Escape ${describe(e.target)}`),
+            true,
+        );
+        for (const name of ['start', 'navigate', 'finish', 'success', 'before', 'prefetching', 'flash'])
+            document.addEventListener(`inertia:${name}`, () => push(`inertia:${name} ${location.pathname}`));
+        window.visualViewport?.addEventListener('resize', () =>
+            push(`visualViewport ${window.visualViewport?.width}x${window.visualViewport?.height}`),
+        );
+        const watch = () =>
+            new MutationObserver((mutations) => {
+                for (const m of mutations) {
+                    if (m.type === 'attributes' && m.target instanceof Element) {
+                        const role = m.target.getAttribute('role');
+                        if (role === 'menu' || m.target.getAttribute('data-testid') === 'shift-chip')
+                            push(
+                                `${describe(m.target)} ${m.attributeName}=${m.target.getAttribute(m.attributeName ?? '')}`,
+                            );
+                        continue;
+                    }
+                    for (const n of m.addedNodes)
+                        if (
+                            n instanceof Element &&
+                            (n.matches('[role=menu],[data-testid=shift-chip]') ||
+                                n.querySelector('[role=menu],[data-testid=shift-chip]'))
+                        )
+                            push(
+                                `added ${describe(n.matches('[role=menu],[data-testid=shift-chip]') ? n : n.querySelector('[role=menu],[data-testid=shift-chip]'))}`,
+                            );
+                    for (const n of m.removedNodes)
+                        if (
+                            n instanceof Element &&
+                            (n.matches('[role=menu],[data-testid=shift-chip]') ||
+                                n.querySelector('[role=menu],[data-testid=shift-chip]'))
+                        )
+                            push(
+                                `removed ${describe(n.matches('[role=menu],[data-testid=shift-chip]') ? n : n.querySelector('[role=menu],[data-testid=shift-chip]'))}`,
+                            );
+                }
+            }).observe(document.documentElement, {
+                subtree: true,
+                childList: true,
+                attributes: true,
+                attributeFilter: ['data-state', 'aria-expanded', 'aria-hidden'],
+            });
+        if (document.documentElement) watch();
+        else document.addEventListener('DOMContentLoaded', watch);
+    });
+}
+
+/** Attaches the KSR-02 record to the test and prints it, so the CI log keeps the sequence. */
+async function reportChipEvents(page: Page, what: string): Promise<void> {
+    const events = await page
+        .evaluate(() => (window as unknown as { __ksr02?: string[] }).__ksr02 ?? [])
+        .catch(() => []);
+    const text = `KSR-02 ${what} (${test.info().project.name}, ${page.url()}):\n${events.join('\n')}`;
+    console.log(text);
+    await test.info().attach('ksr02-events', { body: text, contentType: 'text/plain' });
+}
 
 /** A fresh browser context shaped like the running project (viewport, touch), for the other roles. */
 function device(info: TestInfo) {
@@ -70,24 +180,20 @@ const chip = (page: Page) => page.locator('[data-testid=shift-chip]:visible').fi
 const int = (text: string | null) => Number((text ?? '').replace(/[^\d-]/g, ''));
 
 /**
- * Opens the shift chip menu and picks an item. On the phone project in CI the menu has been seen to close
- * again while it rendered (not reproducible locally, Chromium 1243 or 1255, even with CPU throttling); the
- * chip is then clicked again, and each reopening is recorded as an annotation so it stays visible.
+ * Opens the shift chip menu once and picks an item. KSR-02: on the phone project in CI (VS6) the menu was seen
+ * to close by itself right after it opened. VS15 removed the retry that reopened it: a menu that closes by
+ * itself fails the test, with the page-side event record attached (reportChipEvents).
  */
 async function chipMenu(page: Page, name: string): Promise<void> {
     const menu = page.getByRole('menu');
-    const item = menu.getByRole('menuitem', { name, exact: true });
-    let attempts = 0;
-    await expect(async () => {
-        if ((await menu.count()) === 0) {
-            if (attempts++ > 0) {
-                test.info().annotations.push({ type: 'chip-menu-reopened', description: name });
-                console.log(`chip menu closed by itself before "${name}" was picked; reopening`);
-            }
-            await chip(page).click();
-        }
-        await item.click({ timeout: 3_000 });
-    }).toPass({ timeout: 30_000 });
+    await chip(page).click();
+    try {
+        await expect(menu).toBeVisible();
+        await menu.getByRole('menuitem', { name, exact: true }).click({ timeout: 10_000 });
+    } catch (error) {
+        await reportChipEvents(page, `menu closed before "${name}" was picked`);
+        throw error;
+    }
 }
 
 /** Opens the register, opening a shift first when this cashier has none. Returns the shift id from the chip menu. */
@@ -137,6 +243,75 @@ async function cashMove(
 }
 
 test.describe('E2E-SHIFT-01', () => {
+    // KSR-02 (VS15): the sequence that failed three CI runs in VS6, repeated. A chip menu link is followed from
+    // the Kasir screen (the phone header chip survives the navigation), then the chip menu is opened on the new
+    // page right away and watched; it must stay open until Escape closes it.
+    test('KSR-02: the shift chip menu stays open right after a chip menu link was followed, repeatedly', async ({
+        page,
+    }, info) => {
+        test.setTimeout(150_000);
+        const rounds = info.project.name === 'phone' ? 12 : 4;
+        await ensureOpenShift(page);
+        const menu = page.getByRole('menu');
+        for (let round = 1; round <= rounds; round++) {
+            await page.goto('/pos');
+            await expect(page.getByRole('combobox', { name: 'Scan barcode atau cari produk' })).toBeVisible();
+            const id = await openChipLink(page, 'Ringkasan shift');
+            await chip(page).click();
+            await expect(menu).toBeVisible();
+            // An observation window, not a wait for the app: in VS6 the menu closed within about 150 ms.
+            await page.waitForTimeout(600);
+            const open = await menu.isVisible();
+            if (!open) await reportChipEvents(page, `menu closed by itself in round ${round} on shift ${id}`);
+            expect(open, `KSR-02: the shift chip menu closed by itself (round ${round})`).toBe(true);
+            await page.keyboard.press('Escape');
+            await expect(menu).toHaveCount(0);
+        }
+    });
+
+    // KSR-02 (VS15), the cause recorded in CI: the chip was pressed while the menu that had just navigated was
+    // still playing its closing animation; that press opened the menu and, reaching the closing menu's
+    // outside-press listener, closed it at once. The closing animation is stretched here so the press always
+    // lands in that window. On the phone the header chip keeps its menu across the page visit, so the recorded
+    // sequence is replayed (link, then a press while closing); on the desktop the menu of the page left behind
+    // goes with that page, so the menu is closed with Escape on the same page instead. Without the fix in
+    // components/ui/dropdown-menu.tsx the phone sequence fails every round.
+    test('KSR-02: a press on the chip while its menu is still closing opens the menu, and it stays open', async ({
+        page,
+    }, info) => {
+        const phone = info.project.name === 'phone';
+        await ensureOpenShift(page);
+        const menu = page.getByRole('menu');
+        const closing = page.locator('[data-slot=dropdown-menu-content][data-state=closed]');
+        for (let round = 1; round <= 3; round++) {
+            await page.goto('/pos');
+            await page.addStyleTag({
+                content:
+                    '[data-slot=dropdown-menu-content][data-state=closed] { animation-duration: 1500ms !important; }',
+            });
+            await expect(page.getByRole('combobox', { name: 'Scan barcode atau cari produk' })).toBeVisible();
+            await chip(page).click();
+            await expect(menu).toBeVisible();
+            if (phone) {
+                await menu.getByRole('menuitem', { name: 'Ringkasan shift', exact: true }).click();
+                await page.waitForURL(/\/shifts\/\d+$/);
+                // CSS, not the role: the closing menu still hides the page from the accessibility tree.
+                await expect(page.locator('h1', { hasText: /^Shift \d+$/ })).toBeVisible();
+            } else {
+                await page.keyboard.press('Escape');
+            }
+            await expect(closing).toHaveCount(1);
+            await chip(page).click();
+            await page.waitForTimeout(600);
+            const open = await menu.isVisible();
+            if (!open)
+                await reportChipEvents(page, `menu closed by itself after a press while closing, round ${round}`);
+            expect(open, `KSR-02: a press while the menu was closing did not keep it open (round ${round})`).toBe(true);
+            await page.keyboard.press('Escape');
+            await expect(menu).toHaveCount(0);
+        }
+    });
+
     test('cash in and out, blind count with denominations, difference note, recap print, new shift', async ({
         page,
     }, info) => {

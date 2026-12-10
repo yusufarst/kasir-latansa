@@ -87,7 +87,8 @@ user_outlets      pk (user_id fk, outlet_id fk); owners need no rows (all outlet
 sessions          Laravel database sessions, ix user_id; deleting a user's rows ends their sessions (BR-24)
 cache, cache_locks                Laravel database cache: rate limiters, import previews (30 min), migration lock
 jobs, job_batches, failed_jobs    starter-kit tables kept unused (QUEUE_CONNECTION=sync, 02)
-system_identity   one row (docs/09 §4): app = 'kasir-latansa', instance_id uuid, environment ck in (production, disposable), numbering_blocked boolean = false, created_at
+system_identity   one row (docs/09 §4): app = 'kasir-latansa', instance_id uuid, environment ck in (production, disposable), numbering_blocked boolean = false, created_at,
+                  generation uuid = gen_random_uuid() (VS15: new on every restored database, so a recovery can tell its own restore from the old data, docs/09 §9)
                   written by kasir:install, DemoSeeder and the test harness, never by a migration; a unique index on (true) refuses a second row and a trigger refuses any change of
                   app, instance_id, environment or created_at and every DELETE and TRUNCATE (only numbering_blocked may be updated)
 ```
@@ -125,6 +126,15 @@ system_counters
 
 document_sequences
   pk (outlet_id fk, doc_type text ck in (SALE, RT, TB, BK, SO), business_date date) · last_no integer
+
+number_floors                                              VS15 (A1)
+  pk (doc_type ck in (SALE, RT, TB, BK, SO), outlet_code text (upper case), business_date date) · last_no integer ≥ 0 · updated_at
+  the highest number known per printed prefix, whichever outlet id issued it; never lowered (section 7)
+
+product_imports                                            VS15 (D1)
+  id pk · fingerprint char(64) uq ck hex (ImportValidator::fingerprint) · outlet_id fk · user_id fk · rows · products
+  document_number text null (the TB of the opening stock) · created_at
+  one row per successful import; the unique fingerprint refuses the same content twice (section 7, import)
 ```
 
 ### 3.3 Catalog
@@ -324,7 +334,7 @@ Every commit runs one database transaction:
 1. Validate the request outside the transaction and compute its payload hash (section 6).
 2. `BEGIN`; `SET LOCAL lock_timeout = '5s'`; `SET LOCAL statement_timeout = '15s'`.
 3. Claim the idempotency key (section 6); a replay or conflict ends here.
-4. Lock rows in this global order: **(a)** the subject document (`sales` or `stock_documents`) `FOR UPDATE` → **(b)** the shift: `FOR SHARE` when writing into it, `FOR UPDATE` when changing its state → **(b2)** the sold `products` `FOR SHARE` in ascending `id` (checkout and quick registration only: price, sellability and tracking cannot change until commit) → **(c)** `stock_balances` `FOR UPDATE` in ascending `product_id` (missing rows inserted first with `ON CONFLICT DO NOTHING`) → **(d)** the approval token, consumed with a conditional `UPDATE … RETURNING` → **(e)** the `document_sequences` row → **(f)** the `system_counters` catalog row (catalog changes only).
+4. Lock rows in this global order: **(a)** the subject document (`sales` or `stock_documents`) `FOR UPDATE` → **(b)** the shift: `FOR SHARE` when writing into it, `FOR UPDATE` when changing its state → **(b2)** the sold `products` `FOR SHARE` in ascending `id` (checkout and quick registration only: price, sellability and tracking cannot change until commit) → **(c)** `stock_balances` `FOR UPDATE` in ascending `product_id` (missing rows inserted first with `ON CONFLICT DO NOTHING`) → **(d)** the approval token, consumed with a conditional `UPDATE … RETURNING` → **(e)** numbering: the numbering fence in shared mode (an advisory lock a recovery takes exclusively, docs/09 §8), then the `number_floors` row of the printed prefix, then the `document_sequences` row; a product code takes the fence before `nextval` → **(f)** the `system_counters` catalog row (catalog changes only). A product import (C-16) first takes its own advisory lock (`ProductImporter::LOCK_KEY`) right after the key claim, so import commits run one at a time and each re-checks the catalog the previous one committed.
 5. Re-check the business rules against the locked state; on a violation roll back and return the error code.
 6. Write rows, movements, balances and the audit entry; store the replay response in the key; `COMMIT`.
 7. Deadlock (SQLSTATE 40P01) or serialization failure (40001): `App\Support\Tx` rolls back and runs the **whole** transaction again, key claim included, with the same key and payload, at most 3 attempts with a short jittered pause; detection is by SQLSTATE anywhere in the exception chain (`PostgresConcurrencyErrorDetector`, bound over Laravel's message-based detector). Inside an outer transaction Tx runs once as a savepoint and leaves retrying to the outermost call. Lock or statement timeout (55P03, 57014), or a deadlock still failing after the last attempt: `BUSY` (503; a form keeps its input and key). `lock_timeout` applies to each lock wait, so a request queued behind another waiter can wait about twice as long; `statement_timeout` bounds every statement at 15 s; the client resubmits the same `client_uuid`. Business-rule failures and lost connections are never retried.
@@ -332,7 +342,7 @@ Every commit runs one database transaction:
 **Lock rules** (checked in review and by the concurrency tests of docs/06 §4):
 
 - Rows of one kind are locked in ascending canonical id. Repeated lines and packs of one product are aggregated to one quantity per product before the stock check, so a product is locked once.
-- No lock upgrade: a row read for a decision that leads to a write is locked in its final mode at first read. No table locks, advisory mutexes or global serialisation; the only application lock is the photo-processing lock, which is held outside any transaction.
+- No lock upgrade: a row read for a decision that leads to a write is locked in its final mode at first read. No table locks and no global serialisation of sales. The advisory locks are the photo-processing lock (outside any transaction), the numbering fence (shared by every allocation, exclusive only during a recovery) and the import lock (product imports only).
 - Edits of master rows (`products`, `categories`, `users`) take `FOR NO KEY UPDATE`: they exclude other edits and checkout's `FOR SHARE`, but not the `KEY SHARE` that foreign-key inserts take, so sales lines, barcodes and movements referencing the row are not blocked by an edit.
 - Implicit locks are part of the order: foreign keys take `KEY SHARE` on the referenced row (compatible with everything above), unique indexes make a concurrent duplicate insert wait for the first transaction, the missing balance-row insert happens inside step (c), and catalog changes touch the counter row last (f). The audit table has no triggers that take row locks beyond its append-only guard.
 - No HTTP, PDF, printing, image processing or file work while holding locks; files and other side effects run after commit (`DB::afterCommit`) and tolerate a duplicate run.
@@ -361,7 +371,7 @@ Expected cash for C-13 and C-15 (BR-09): `opening_float` + Σ cash payments of C
 
 ## 6. Idempotency
 
-- **Covered routes:** every commit or create whose action says "idempotent client_uuid" in [actions.json](../contracts/actions.json): checkout, void, return, receive, issue, count post, correction, cash movement, shift count, shift close and quick registration, and the creates shift open, stock count start, product, category, unit, payment method, user and approval grant. Import uses its preview token as the key.
+- **Covered routes:** every commit or create whose action says "idempotent client_uuid" in [actions.json](../contracts/actions.json): checkout, void, return, receive, issue, count post, correction, cash movement, shift count, shift close and quick registration, and the creates shift open, stock count start, product, category, unit, payment method, user and approval grant. Import uses its preview token as the key; because one file can be previewed into several tokens, an import whose normalized content already succeeded is refused by the `product_imports` fingerprint (D-11), checked at the preview and again under the import lock at commit.
 - **Client:** `crypto.randomUUID()` at the first activation (CS-04), not when the form opens; the UUID is stored with the pending payload (cart or draft) until a definitive answer; a new UUID only after a success or a rejection that requires changes.
 - **Claim:** `INSERT INTO idempotency_keys … ON CONFLICT (key) DO NOTHING RETURNING key` as the first statement. A parallel duplicate waits for the first transaction: if it commits, the duplicate reads the stored row; if it rolls back, the duplicate proceeds as new.
 - **Replay:** same key, user, action and `payload_hash` → stored `response` with HTTP 200 and `replayed: true`. Any difference, or another user's key → `IDEMPOTENCY_CONFLICT`. Rejections are never stored, because their transaction rolled back.
@@ -373,14 +383,14 @@ Expected cash for C-13 and C-15 (BR-09): `opening_float` + Σ cash payments of C
 ## 7. Numbering and business day
 
 - **Formats (BR-22):** sale `{KODE}-{YYMMDD}-{NNNN}`; other documents `{TYPE}-{KODE}-{YYMMDD}-{NNNN}` with TYPE RT, TB, BK or SO. NNNN is zero-padded to four digits and grows past 9999.
-- **Allocation:** `INSERT … ON CONFLICT (outlet_id, doc_type, business_date) DO UPDATE SET last_no = last_no + 1 RETURNING last_no` inside the business transaction, as the last lock. A rolled-back transaction releases its number, so committed numbers have no gaps from failures and are never reused.
+- **Allocation:** inside the business transaction, as the last lock (step e). The number is printed with the outlet **code**, so it must be unique per printed prefix (type, code, date), not per outlet id (VS15 A1): the allocation creates or locks the `number_floors` row of the prefix (`INSERT … VALUES (…, 0) ON CONFLICT DO UPDATE … RETURNING last_no`), then increments the outlet's `document_sequences` row to at least floor + 1 (`GREATEST(last_no, floor) + 1`), then raises the floor to the new number. Every allocation of one printed prefix, through whichever outlet id, waits on the same floor row, so an outlet re-created with an earlier code or a code moved to another outlet continues after the highest number that prefix ever printed. A rolled-back transaction releases its number, so committed numbers have no gaps from failures and are never reused; the unique `number` columns refuse a duplicate in any case.
 - **Business day:** the WIB date of the server time when the transaction runs. A sale at 00:10 WIB on 6 December is `…-261206-…` even if its shift opened on 5 December; shift reports group by shift, period reports by `business_date`.
 - **Counts** reserve their number at draft creation; a cancelled count keeps it.
 - **Lookup** by number is exact after trimming and uppercasing; the receipt code (CAP-25) encodes the sale number.
 - **After a production database restore** ([COMMON-STANDARD §3.4, §12.5](../COMMON-STANDARD.md#125-backups-and-restore)) the app stays in maintenance mode, so no number is issued, until the numbering is reconciled. The restore guard covers every `document_sequences` counter (sale, RT, TB, BK, SO) and the product code sequence `product_code_seq`; a restore drill's temporary database is outside it.
   - Receipts and documents issued after the backup time are gone from the database but exist on paper, so their numbers must never be issued again.
   - The owner reads the last number of each outlet and type for the affected business days from the last printed receipts, shift recaps and documents.
-  - `php artisan kasir:numbering-floor {outlet} {type} {date} {last_no}` raises that counter to at least the given number and never lowers it; each change is audited as `numbering.raised`.
+  - `php artisan kasir:numbering-floor {outlet} {type} {date} {last_no}` raises that counter and the floor of the code to at least the given number and never lowers them; each change is audited as `numbering.raised`. With `--no-outlet` it raises only the floor of a code whose outlet row is gone (a restore removed it), so the code can never print those numbers again when the outlet is created anew.
   - `php artisan kasir:numbering-floor product-code` moves `product_code_seq` forward by 1,000 (sequence gaps are allowed), so a code that reached a label after the backup is never given to another product; it is audited the same way.
   - A raised counter is also appended to the issuance register, so a later recovery cannot lower it.
   - `php artisan kasir:numbering-floor --unblock` clears `system_identity.numbering_blocked` after a recovery that could not reconcile the numbering (docs/09 §8): it first appends every counter the register does not cover, then clears the block; audited as `numbering.unblocked`.
