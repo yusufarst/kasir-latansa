@@ -125,6 +125,25 @@ final class RecoveryWorld
         return $name;
     }
 
+    /**
+     * Runs this release's pending migrations on a live database as the suite's superuser, then states the
+     * grants again, as the template got them (a deploy does the same through kasir:migrate).
+     */
+    public function migrate(string $live): int
+    {
+        $this->assertOwn($live);
+        config(['database.connections.w4_migrate' => array_merge($this->server, ['url' => null, 'database' => $live])]);
+        DB::purge('w4_migrate');
+        try {
+            $exit = Artisan::call('migrate', ['--database' => 'w4_migrate', '--force' => true, '--no-interaction' => true]);
+        } finally {
+            DB::purge('w4_migrate');
+        }
+        $this->admin($live)->exec($this->roles->grantsSql());
+
+        return $exit;
+    }
+
     /** Every database of a test: the live one and the temporary and previous ones a recovery made from it. */
     public function databasesOf(string $live): array
     {

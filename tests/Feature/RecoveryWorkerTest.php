@@ -256,6 +256,48 @@ describe('FT-RECOVERY-01 a recovery', function () {
         w4Sale();
         expect($this->world->scalar($this->live, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(3);
     });
+
+    it('restores a package made before VS15: the older schema is migrated forward and register lines without a code still count', function () {
+        w4Sale();
+        // The live database and register as a release before VS15 had them: no number_floors or product_imports,
+        // no restore generation, the VS15 migration not run, and register lines without the printed code.
+        $vs15 = '2026_12_10_000100_create_vs15_integrity_tables';
+        $admin = $this->world->admin($this->live);
+        $admin->exec('DROP TABLE number_floors, product_imports');
+        $admin->exec('ALTER TABLE system_identity DROP COLUMN generation');
+        $admin->exec("DELETE FROM migrations WHERE migration = '{$vs15}'");
+        $admin = null;
+        $register = IssuanceRegister::path();
+        file_put_contents($register, preg_replace('/,"c":"[A-Z0-9]+"/', '', (string) file_get_contents($register)));
+        expect((string) file_get_contents($register))->not->toContain('"c":');
+        DB::purge('pgsql');
+        $run = w4Backup();
+        expect(Package::header(config('backup.backups_path').'/'.$run->file_name)['schema_version'])->not->toBe($vs15);
+        $atBackup = w4Fingerprint($this->live);
+
+        // This release again: the live database migrated forward, then a sale the package does not hold.
+        DB::purge('pgsql');
+        expect($this->world->migrate($this->live))->toBe(0);
+        $liveGeneration = $this->world->scalar($this->live, 'SELECT generation FROM system_identity');
+        w4Sale();
+
+        $request = w4Confirm(w4Start('restore', $run));
+        expect([$request->status, $request->failure_reason, $request->failure_detail])->toBe(['COMPLETED', null, null]);
+
+        // The restored database has this release's schema, its own generation, the data of the package and a
+        // floor above the number printed after the backup (from the register, by outlet id for the old lines).
+        expect($this->world->scalar($this->live, 'SELECT count(*) FROM migrations WHERE migration = ?', [$vs15]))->toBe(1)
+            ->and($this->world->scalar($this->live, "SELECT to_regclass('public.number_floors') IS NOT NULL AND to_regclass('public.product_imports') IS NOT NULL"))->toBeTrue()
+            ->and($this->world->scalar($this->live, 'SELECT generation FROM system_identity'))->not->toBeNull()->not->toBe($liveGeneration)
+            ->and(w4Fingerprint($this->live))->toBe($atBackup)
+            ->and($this->world->scalar($this->live, 'SELECT numbering_blocked FROM system_identity'))->toBeFalse()
+            ->and($this->world->scalar($this->live, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(2)
+            ->and($this->world->scalar($this->live, "SELECT max(last_no) FROM number_floors WHERE doc_type = 'SALE' AND outlet_code = 'LTS1'"))->toBe(2);
+
+        DB::purge('pgsql');
+        w4Sale();
+        expect($this->world->scalar($this->live, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(3);
+    });
 });
 
 /** A package the engine did not make, in the backups folder and the history: the header and the dump are the test's. */

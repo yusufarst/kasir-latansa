@@ -2,22 +2,22 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-10 03:00 WIB
+**Terakhir diperbarui:** 2026-12-10 09:40 WIB (VS15)
 
 ## 1. Ringkasan
 
 | Butir | Status |
 |---|---|
 | Status eksekusi | **SEDANG DIKERJAKAN** |
-| Slice | 15 total (VS0–VS14). VS12 baru: perlindungan data production, backup dan pemulihan, wajib sebelum rilis pertama |
-| Merged ke `main` dan CI hijau | 14: VS0–VS13 |
-| Dikerjakan, belum merged | VS14 (dalam PR ini) |
-| Belum dikerjakan | – (setelah VS14: setup server, rilis pertama dan go-live, semuanya atas otorisasi pemilik) |
-| Progres aktual | **93%** (14/15 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
-| Tugas sekarang | VS14: review visual akhir per peran, gate G-01…G-12, catatan rilis, dokumen setup server dan worker ops |
-| Tugas berikutnya | Setelah PR ini merged: MENUNGGU OTORISASI DEPLOYMENT (tindakan pemilik §7) |
+| Slice | 16 total (VS0–VS15). VS15 baru: remediasi akhir dan integritas data (temuan preflight A1–F1), dikerjakan executor Aurra Beauty sampai handback (issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)) |
+| Merged ke `main` dan CI hijau | 15: VS0–VS14 |
+| Dikerjakan, belum merged | VS15 ([#18](https://github.com/yusufarst/kasir-latansa/pull/18)) |
+| Belum dikerjakan | – (setelah VS15: setup server, rilis pertama dan go-live, semuanya atas otorisasi pemilik) |
+| Progres aktual | **94%** (15/16 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
+| Tugas sekarang | VS15: A1 penomoran, B1–B4 dan C1–C2 pemulihan, D1 impor ganda, E1 KSR-02, F1 pipeline rilis (lihat §3a) |
+| Tugas berikutnya | Setelah VS15 merged: workflow rilis memperbarui PR rilis #16 dari `main` baru; handback ke executor yusufarst; lalu MENUNGGU OTORISASI DEPLOYMENT |
 | Biaya tambahan | Rp0 |
-| Kesiapan production | Belum. Syarat: uji penerimaan VS12, review visual akhir (VS14), otorisasi rilis pemilik (D-08) |
+| Kesiapan production | **NO-GO** sampai otorisasi rilis pemilik (D-08), setup server dan uji G-07…G-11. CI hijau saja tidak membuktikan kesiapan operasional production |
 
 Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di branch GitHub; *merged* = masuk `main` lewat PR dengan gate `gate` hijau; *production* = terverifikasi di server.
 
@@ -34,22 +34,53 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | VS11 | Merged, CI hijau | [#12](https://github.com/yusufarst/kasir-latansa/pull/12) | Image rilis (start-up tanpa migrasi), smoke image, workflow rilis dan smoke, `kasir:numbering-floor` |
 | VS12 | Merged, CI hijau | [#13](https://github.com/yusufarst/kasir-latansa/pull/13) | Perlindungan data, backup dan pemulihan; lihat §4 |
 | VS13 | Merged, CI hijau | [#14](https://github.com/yusufarst/kasir-latansa/pull/14) | Semua P2 dibangun kecuali pengganti outlet (CAP-06) dan filter outlet laporan: dipotong sesuai default D-02 (satu outlet) |
-| VS14 | PR ini | – | Review visual akhir, gate G-01…G-12, catatan rilis (`docs/RELEASE-NOTES.md`), setup server dan worker ops (docs/07), PR rilis memaku image worker dan mencantumkan hash migrasi |
+| VS14 | Merged, CI hijau | [#15](https://github.com/yusufarst/kasir-latansa/pull/15) | Review visual akhir, gate G-01…G-12, catatan rilis (`docs/RELEASE-NOTES.md`), setup server dan worker ops (docs/07), PR rilis memaku image worker dan mencantumkan hash migrasi |
+| VS15 | Dikerjakan, PR draf | [#18](https://github.com/yusufarst/kasir-latansa/pull/18) | Remediasi akhir dan integritas data; lihat §3a. PR rilis #16 tidak disentuh dan tidak di-merge |
 
 ## 3. Isu
 
 | ID | Tingkat | Status | Fungsi | Ringkasan |
 |---|---|---|---|---|
-| KSR-02 | Sedang | OPEN (dipantau) | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri di CI |
+| A1 | Tinggi | VERIFYING | Penomoran setelah pemulihan | Nomor bisa terbit ulang untuk outlet yang dibuat ulang dengan kode sama; lantai nomor sekarang per kode cetak (§3a) |
+| B1–B4 | Tinggi | VERIFYING | Pemulihan: pindah database dan berkas | Rollback berkas dan database belum terbukti aman di semua jalur gagal; sekarang dijurnal, diverifikasi, dan tidak menghapus apa pun saat ragu (§3a) |
+| C1–C2 | Tinggi | VERIFYING | Pemulihan: crash worker, transaksi berjalan | Fase belum tahan restart; transaksi yang sedang berjalan tidak dikuras sebelum pindah (§3a) |
+| D1 | Sedang | VERIFYING | Impor produk | File yang sama bisa diimpor dua kali (produk dan stok awal ganda); keputusan pemilik D-11: tolak (§3a) |
+| KSR-02 (E1) | Sedang | OPEN (instrumentasi terpasang) | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri di CI (VS6); belum tereproduksi, retry penyembunyi dihapus (§3a) |
+| F1 | Rendah | VERIFYING | Pipeline rilis | PR rilis buatan bot berstatus ACTION_REQUIRED; komentar dan dokumen workflow keliru (§3a) |
 | KSR-05 | Sedang | FIXED (#14) | HPP dan laba kotor | Stok yang masuk hanya lewat hitung stok (termasuk stok awal registrasi cepat), tanpa harga beli, terjual dengan HPP 0 tanpa tanda "HPP belum lengkap". Sekarang ditandai (cost_missing), sehingga laba kotor tidak terlalu tinggi dan muncul di perhatian Beranda |
 
-### KSR-02 — Menu chip shift tertutup sendiri (phone, CI)
+### 3a. VS15 — remediasi akhir dan integritas data
 
-- **Gejala dan bukti:** dua run CI PR #7 gagal di E2E-SHIFT-01 phone. Menu chip sempat terbuka, lalu elemennya terlepas dari DOM.
-- **Akar masalah:** **belum diketahui.** Dugaan: waktu penutupan menu sebelumnya atau pemulihan fokus Radix bersinggungan dengan navigasi Inertia. Tidak tereproduksi di lokal (Chromium 1243 dan 1255, CPU diperlambat sampai 30×).
-- **Mitigasi:** uji membuka ulang menu dan mencatat setiap pembukaan ulang. Run CI PR #8, #9 dan #10 hijau.
-- **Langkah berikutnya:** pantau log CI; bila muncul lagi, rekam urutan event fokus di CI. Dicek ulang di review visual akhir (VS14) pada ukuran phone.
-- **Pemilik / review kedua:** perlu review kedua. Mitigasi di uji bukan solusi.
+Bukti utama: CI di PR [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (PostgreSQL 18, PHP 8.4; runtime ini tidak tersedia di sesi cloud, jadi CI adalah bukti yang berlaku). Run commit pertama: 693 uji lulus, 2 gagal; keduanya diperbaiki (lihat B/C). Run commit `232c76b`: job `checks` lulus, **702 uji Pest lulus** (9.149 asersi), termasuk semua uji VS15 di bawah.
+
+**A1 — nomor terbit ulang setelah pemulihan (Tinggi, VERIFYING)**
+- **Penyebab (terkonfirmasi dari kode):** penghitung nomor per *id* outlet, padahal nomor dicetak dengan *kode* outlet. Outlet yang dibuat ulang (id baru) dengan kode lama, atau kode yang pindah ke outlet lain, mulai dari 1 lagi.
+- **Perbaikan:** tabel `number_floors` per (jenis, kode cetak, tanggal); setiap alokasi mengunci baris lantai kode itu lalu lanjut di atasnya; register penerbitan mencatat kode; rekonsiliasi pemulihan menulis lantai semua kode dan membaca ulang hasilnya (gagal → `NUMBERING_FAILED`); baris register yang tidak bisa dipetakan ke kode → penomoran diblokir (fail closed). Ditemukan dan diperbaiki saat pengerjaan: dua id outlet dengan kode sama sempat bisa sama-sama mendapat nomor 1 (lantai dibaca tanpa kunci).
+- **Verifikasi:** FT-NUM-REUSE (outlet dibuat ulang setelah restore → lanjut 0003; register tak terpetakan → diblokir) dan uji balapan 8 alokasi lewat dua id outlet → 8 nomor berbeda. Lulus di CI run pertama.
+
+**B1–B4 — keamanan pindah database dan berkas (Tinggi, VERIFYING)**
+- **Perbaikan:** perpindahan berkas lewat jurnal (`FileSwap`) yang mencatat setiap rename sebelum dan sesudahnya; berkas live tidak pernah dihapus kecuali pertukaran sudah dikonfirmasi; rollback diverifikasi, dan bila gagal semua artefak disimpan. Database lama selalu disimpan. Identitas database dicek dengan oid `pg_database` dan `system_identity.generation` (baru di setiap restore), bukan hanya instance. `NUMBERING_FAILED` dan `VERIFY_FAILED` punya penanganan nyata. Mode pemeliharaan baru dilepas bila database dan berkas live terbukti yang lama; bila tidak, status `attention` dan worker berikutnya mencoba ulang.
+- **Verifikasi:** uji rename kedua gagal, rename kedua dan undo-nya gagal (attention, semua database disimpan, worker berikutnya menyelesaikan), pertukaran berkas gagal di tengah, pertukaran dan rollback-nya gagal (tidak ada berkas terhapus). Lulus di CI; satu uji diperbaiki: database lama sengaja ditutup dari semua koneksi selama status belum terbukti, jadi uji sekarang memeriksa oid dan status tertutupnya alih-alih menyambung.
+
+**C1–C2 — crash worker dan transaksi berjalan (Tinggi, VERIFYING)**
+- **Perbaikan:** fase pemulihan dicatat atomik (fsync) di berkas kontrol; titik commit `committed`: sebelum titik itu restart membatalkan, sesudahnya restart menyelesaikan (tidak pernah keduanya). Sebelum pindah: pagar penomoran (advisory lock) ditutup dan transaksi `kasir_app`/`kasir_ops` yang masih terbuka ditunggu dalam batas waktu; bila tidak selesai → `DRAIN_TIMEOUT`, data live tidak berubah. Koneksi PHP yang tidak persisten tidak dianggap bukti: sesi yang masih ada diakhiri.
+- **Verifikasi:** crash di 11 titik (termasuk sebelum dan sesudah titik commit, restart dua kali), `DRAIN_TIMEOUT` dengan transaksi terbuka, alokasi nomor yang sedang berjalan selesai sebelum pindah dan nomornya tidak terbit ulang, alokasi saat pagar tertutup → `BUSY`. Lulus di CI. Ditemukan saat CI: `kasir:numbering-floor --unblock` membaca variabel path yang belum didefinisikan; diperbaiki.
+
+**D1 — impor ganda (Sedang, VERIFYING)**
+- **Penyebab (terkonfirmasi dari kode):** baris tanpa kode dan barcode selalu mendapat kode baru, jadi impor ulang menggandakan produk dan stok awal; dua token pratinjau dari satu file bisa sama-sama di-commit.
+- **Perbaikan (keputusan pemilik D-11: tolak):** sidik jari isi yang dinormalisasi (`product_imports`, unik di database) ditolak di pratinjau dan di commit; commit impor diserialkan dengan advisory lock lalu diperiksa ulang; baris tanpa kode/barcode yang namanya sudah ada atau berulang di file ditolak dengan nomor baris dan petunjuk. Produk bernama sama dengan kode/barcode berbeda tetap boleh (BR-19).
+- **Verifikasi:** FT-IMPORT-DUP (6 uji fitur + 1 uji balapan tiga token pratinjau: tepat satu commit, dua ditolak, stok awal tidak berlipat, satu dokumen dan satu kunci idempoten). Lulus di CI run `232c76b`.
+
+**KSR-02 / E1 — menu chip shift tertutup sendiri (Sedang, OPEN)**
+- **Bukti:** 3 run CI VS6 berturut-turut gagal di langkah yang sama: menu chip dibuka di halaman Ringkasan shift tepat setelah sampai lewat tautan menu chip dari layar Kasir; item menu ditemukan "tidak stabil" lalu "terlepas dari DOM", dan chip berakhir terfokus. Sejak itu 0 kejadian di ±22 run CI (dicari di log semua run). Khusus phone: chip header adalah instance Radix yang sama sebelum dan sesudah navigasi; di desktop instance-nya berbeda.
+- **Penyebab:** **belum terbukti.** Diuji dengan reproduksi lokal minimal (Radix 2.2.2, Chromium, emulasi phone): hipotesis "listener klik-luar dari menu yang sedang animasi tutup masih aktif" tidak terpicu lewat alur uji (0/20, juga dengan animasi tutup diperlebar ke 1 detik), karena halaman tersembunyi untuk aksesibilitas sampai menu lama hilang. Tidak ada perbaikan aplikasi yang diklaim.
+- **Tindakan:** retry yang membuka ulang menu dihapus (tidak lagi menyembunyikan masalah); menu yang tertutup sendiri sekarang menggagalkan uji dengan rekaman event (pointer, fokus, Escape, status menu, navigasi Inertia, viewport) yang dilampirkan dan dicetak di log CI. Uji baru mengulang urutan yang dulu gagal 12× di phone dan 4× di desktop pada setiap run CI.
+- **Status tetap OPEN** sampai kejadian berikutnya memberi rekaman, atau sejumlah run berturut-turut tanpa kejadian disepakati di review kedua.
+
+**F1 — PR rilis ACTION_REQUIRED (Rendah, VERIFYING)**
+- **Bukti:** run `ci` untuk PR #16 dibuat GitHub (event `pull_request`, aktor `github-actions[bot]`) dan ditahan dengan kesimpulan `action_required`. Komentar workflow dan docs/07 menyatakan PR dari token workflow tidak memicu workflow: keliru.
+- **Perbaikan:** komentar dan docs/07 §2 dikoreksi; status `gate` di PR rilis tetap hanya dipasang setelah gate `ci` commit `main` yang dirilis, smoke image, E2E-POS-01 pada image dan push digest lulus, dan kini juga setelah dicek bahwa commit rilis hanya mengubah dua pin deploy. Tidak ada gate yang diganti dengan sukses tanpa syarat; menyetujui run `action_required` tetap boleh (mengulang CI penuh).
+- **Verifikasi tersisa:** setelah VS15 merged, workflow rilis harus memperbarui PR #16 ke commit `main` baru dan digest baru; dicek bahwa image pra-VS15 tidak lagi menjadi artefak rilis. PR #16 tidak di-merge.
 
 ## 4. Perlindungan data production, backup dan pemulihan (VS12)
 
@@ -146,7 +177,7 @@ Belum ada rilis. Catatan rilis pertama: `docs/RELEASE-NOTES.md`. Digest image da
 
 ## 9. Pertanyaan untuk review kedua
 
-1. **KSR-02:** dengan Radix DropdownMenu (modal) dan layout Inertia yang persisten, apa penyebab yang masuk akal untuk menu yang tertutup segera setelah dibuka, khusus di runner CI?
+1. **KSR-02:** dengan Radix DropdownMenu (modal) dan layout Inertia yang persisten (chip header phone tetap satu instance saat navigasi), apa penyebab yang masuk akal untuk menu yang tertutup segera setelah dibuka, khusus di runner CI? Hipotesis listener klik-luar dari animasi tutup sudah diuji dan tidak terpicu (§3a).
 2. **Backup:** apakah enkripsi libsodium (Argon2id dari kode 120-bit → X25519, `crypto_box_seal` untuk kunci berkas, secretstream XChaCha20-Poly1305 per 1 MiB dengan hash header sebagai additional data) cukup, dibanding memakai `age`?
 3. **Pemulihan:** apakah cutover dengan `ALTER DATABASE … RENAME` (database lama disimpan) aman bagi koneksi PHP-FPM yang masih terbuka?
 
