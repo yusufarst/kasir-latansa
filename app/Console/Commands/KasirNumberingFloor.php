@@ -5,6 +5,8 @@ namespace App\Console\Commands;
 use App\Support\ApiError;
 use App\Support\Audit;
 use App\Support\IssuanceRegister;
+use App\Support\Numbering;
+use App\Support\NumberingFence;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +29,8 @@ class KasirNumberingFloor extends Command
         {type? : SALE, RT, TB, BK or SO}
         {date? : Business date, YYYY-MM-DD}
         {last_no? : Last number issued that day, from paper}
-        {--unblock : Clear numbering_blocked after the floors were set from paper (no other argument)}';
+        {--unblock : Clear numbering_blocked after the floors were set from paper (no other argument)}
+        {--no-outlet : The outlet code has no row (a restore removed it): raise the floor of the code only}';
 
     protected $description = 'Raise a document counter or the product code sequence after a restore (never lowers)';
 
@@ -52,12 +55,21 @@ class KasirNumberingFloor extends Command
 
             return self::INVALID;
         }
-        $outlet = DB::table('outlets')->whereRaw('upper(code) = ?', [strtoupper((string) $this->argument('target'))])->first(['id', 'code']);
-        if ($outlet === null) {
-            $this->error('Outlet not found.');
+        $code = strtoupper((string) $this->argument('target'));
+        if (preg_match('/^[A-Z0-9]{2,6}$/', $code) !== 1) {
+            $this->error('Outlet code: 2–6 capital letters or digits.');
 
             return self::INVALID;
         }
+        // An outlet that no longer has a row (a restore removed it) still has its printed numbers: the
+        // floor of its code is raised, so an outlet re-created with this code continues above it.
+        $outlet = DB::table('outlets')->whereRaw('upper(code) = ?', [$code])->first(['id', 'code']);
+        if ($outlet === null && ! $this->option('no-outlet')) {
+            $this->error('Outlet not found. For the code of an outlet that a restore removed, add --no-outlet.');
+
+            return self::INVALID;
+        }
+        $outlet ??= (object) ['id' => null, 'code' => $code];
 
         try {
             [$from, $to] = $this->raise($outlet, $type, $date, (int) $lastNo);
@@ -78,19 +90,25 @@ class KasirNumberingFloor extends Command
     private function raise(object $outlet, string $type, string $date, int $lastNo): array
     {
         return DB::transaction(function () use ($outlet, $type, $date, $lastNo) {
-            $current = DB::selectOne('SELECT last_no FROM document_sequences WHERE outlet_id = ? AND doc_type = ? AND business_date = ? FOR UPDATE', [$outlet->id, $type, $date]);
-            $from = $current === null ? 0 : (int) $current->last_no;
+            // Lock order of Numbering::next: the fence, the floor of the printed code, then the outlet's counter row.
+            NumberingFence::enter();
+            $floor = Numbering::lockFloor($type, $outlet->code, $date);
+            $current = $outlet->id === null ? null : DB::selectOne('SELECT last_no FROM document_sequences WHERE outlet_id = ? AND doc_type = ? AND business_date = ? FOR UPDATE', [$outlet->id, $type, $date]);
+            $from = max($current === null ? 0 : (int) $current->last_no, $floor);
             if ($from >= $lastNo) {
                 return [$from, $from];
             }
             // Register first, as the web app does: a number the register does not hold is never issued.
-            IssuanceRegister::document($type, (int) $outlet->id, $date, $lastNo);
-            DB::statement(
-                'INSERT INTO document_sequences (outlet_id, doc_type, business_date, last_no) VALUES (?, ?, ?, ?)
-                 ON CONFLICT (outlet_id, doc_type, business_date) DO UPDATE SET last_no = GREATEST(document_sequences.last_no, EXCLUDED.last_no)',
-                [$outlet->id, $type, $date, $lastNo],
-            );
-            Audit::record('numbering.raised', null, ['type' => $type, 'business_date' => $date, 'from' => $from, 'to' => $lastNo], "{$outlet->code} {$type} {$date}", $outlet->id);
+            IssuanceRegister::document($type, $outlet->id === null ? null : (int) $outlet->id, $date, $lastNo, $outlet->code);
+            if ($outlet->id !== null) {
+                DB::statement(
+                    'INSERT INTO document_sequences (outlet_id, doc_type, business_date, last_no) VALUES (?, ?, ?, ?)
+                     ON CONFLICT (outlet_id, doc_type, business_date) DO UPDATE SET last_no = GREATEST(document_sequences.last_no, EXCLUDED.last_no)',
+                    [$outlet->id, $type, $date, $lastNo],
+                );
+            }
+            Numbering::raiseFloor($type, $outlet->code, $date, $lastNo);
+            Audit::record('numbering.raised', null, ['type' => $type, 'business_date' => $date, 'from' => $from, 'to' => $lastNo], "{$outlet->code} {$type} {$date}", $outlet->id === null ? null : (int) $outlet->id);
 
             return [$from, $lastNo];
         });
@@ -153,9 +171,21 @@ class KasirNumberingFloor extends Command
             $written = DB::transaction(function () use ($marks) {
                 DB::statement("SELECT pg_advisory_xact_lock(hashtext('kasir:numbering-floor:unblock'))");
                 $written = 0;
-                foreach (DB::select('SELECT outlet_id, doc_type, business_date::text AS business_date, last_no FROM document_sequences ORDER BY business_date, outlet_id, doc_type') as $row) {
-                    if (($marks[$row->doc_type.'|'.$row->outlet_id.'|'.$row->business_date] ?? 0) < (int) $row->last_no) {
-                        IssuanceRegister::document($row->doc_type, (int) $row->outlet_id, $row->business_date, (int) $row->last_no);
+                // Counters by outlet (with the printed code) and the floors of every code, so the register
+                // also covers a code whose outlet row is gone.
+                $codes = $marks === [] ? [] : (IssuanceRegister::read($path)['codes'] ?? []);
+                foreach (DB::select('SELECT s.outlet_id, upper(o.code) AS code, s.doc_type, s.business_date::text AS business_date, s.last_no FROM document_sequences s JOIN outlets o ON o.id = s.outlet_id ORDER BY s.business_date, s.outlet_id, s.doc_type') as $row) {
+                    $key = $row->doc_type.'|'.$row->code.'|'.$row->business_date;
+                    if (max($codes[$key] ?? 0, $marks[$row->doc_type.'|'.$row->outlet_id.'|'.$row->business_date] ?? 0) < (int) $row->last_no) {
+                        IssuanceRegister::document($row->doc_type, (int) $row->outlet_id, $row->business_date, (int) $row->last_no, $row->code);
+                        $written++;
+                    }
+                    $codes[$key] = max($codes[$key] ?? 0, (int) $row->last_no);
+                }
+                foreach (DB::select('SELECT doc_type, outlet_code, business_date::text AS business_date, last_no FROM number_floors ORDER BY business_date, outlet_code, doc_type') as $row) {
+                    if (($codes[$row->doc_type.'|'.$row->outlet_code.'|'.$row->business_date] ?? 0) < (int) $row->last_no) {
+                        $id = DB::table('outlets')->whereRaw('upper(code) = ?', [$row->outlet_code])->value('id');
+                        IssuanceRegister::document($row->doc_type, $id === null ? null : (int) $id, $row->business_date, (int) $row->last_no, $row->outlet_code);
                         $written++;
                     }
                 }

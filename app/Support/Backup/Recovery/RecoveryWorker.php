@@ -18,6 +18,7 @@ use App\Support\Backup\Package;
 use App\Support\Backup\PackageException;
 use App\Support\Backup\Pg;
 use App\Support\Backup\Uploads;
+use App\Support\NumberingFence;
 use App\Support\Ops\DatabaseRoles;
 use App\Support\Ops\DestructiveGuard;
 use App\Support\Ops\PendingMigrations;
@@ -25,6 +26,7 @@ use App\Support\Ops\SystemIdentity;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -35,22 +37,41 @@ use Throwable;
  *               checksum verified, the schema and instance are checked, the contents and what would be
  *               lost are summarised -> VALIDATED (waits for the Owner).
  *  - CONFIRMED -> a restore drill (temporary database and folder, then removed) or a recovery:
- *               maintenance on, a verified pre-recovery backup, extraction into `.restore-<ts>/`, pg_restore
- *               into a new database, validation, numbering reconciliation, the switch (rename, keeping the
- *               previous database), the files swap, verification, maintenance off.
+ *               maintenance on, the drain (the numbering fence, then every open transaction of the app),
+ *               a verified pre-recovery backup, extraction into `.restore-<ts>/`, pg_restore into a new
+ *               database, validation, numbering reconciliation, a new restore generation, the switch
+ *               (rename, keeping the previous database), the files swap, verification, the commit,
+ *               maintenance off.
+ *
+ * Durability. Each phase of a recovery is written to the control file (fsync) before it starts, the files
+ * swap keeps its own journal (FileSwap), and the databases are told apart by their oid, which a rename
+ * keeps, and by the restore generation in system_identity. A worker that dies at any point is settled by
+ * the next one from those records alone, before anything touches the live database:
+ *  - not committed: every move is undone (files, then databases), each one checked on disk or by oid;
+ *  - committed (`phase = committed`, written only once the new live database and files are verified): it
+ *    is finished, never undone.
  *
  * Failure policy. Before the switch the live database and files are never touched: the temporary database
- * and folder are removed, maintenance is switched off once the live database answers and still has its
- * own identity. During or after the switch every move is undone (files, then the two renames), and
- * maintenance is switched off only when the live database is verified again. When that cannot be shown
- * (a rename that cannot be undone, a live database that does not answer) maintenance STAYS ON with the
- * state `attention` and a message for the operator: a wrong "all clear" is worse than a locked app.
+ * and folder are removed and maintenance is switched off once the live database answers with its own oid,
+ * identity and generation. During or after the switch every move is undone, and maintenance is switched
+ * off only when the previous database is back under the live name and every file is back. When that
+ * cannot be shown nothing more is moved or removed: the temporary and previous databases and folders stay,
+ * maintenance STAYS ON with the state `attention`, and each later iteration tries the undo again, acting
+ * only on a state it can prove. A wrong "all clear" is worse than a locked app.
  * The Owner's code lives only in this process (the sealed key is cleared as the run starts) and is wiped
  * when the request ends.
  */
 final class RecoveryWorker
 {
     private const ACTIVE_BEFORE_RUN = [RecoveryRequest::QUEUED, RecoveryRequest::VALIDATING, RecoveryRequest::VALIDATED];
+
+    /** The worker's own session on the live database that holds the numbering fence during a recovery. */
+    private const FENCE = 'recovery_fence';
+
+    /** Phases in which the live database or files may already differ from before the recovery. */
+    private const SWITCH_PHASES = ['switch', 'files', 'verify'];
+
+    private const ATTENTION_MESSAGE = 'Pemulihan berhenti dan keadaan data belum bisa dipastikan. Aplikasi tetap terkunci sampai operator memeriksanya.';
 
     private readonly RecoverySeal $seal;
 
@@ -63,6 +84,11 @@ final class RecoveryWorker
 
     private float $lastSweep = 0.0;
 
+    private bool $fenceHeld = false;
+
+    /** Set as the switch begins: from then on the request's own row is in a database that may not be live. */
+    private bool $switchStarted = false;
+
     public function __construct(private readonly OpsWorker $ops, private readonly BackupEngine $engine = new BackupEngine, ?RecoverySeal $seal = null)
     {
         $this->seal = $seal ?? new RecoverySeal;
@@ -74,7 +100,8 @@ final class RecoveryWorker
     }
 
     /**
-     * One iteration: publish the seal key, expire and recover, then validate or run the next request.
+     * One iteration: publish the seal key, settle an interrupted recovery, expire and recover, then
+     * validate or run the next request.
      *
      * @return list<string> what happened, for the command's output
      */
@@ -85,12 +112,18 @@ final class RecoveryWorker
         $this->roles = DatabaseRoles::fromConfig();
         $this->database = new RecoveryDatabase($this->roles, (string) config('backup.recovery.connection'), $this->connection());
 
+        // Until an interrupted recovery is settled the live database may be renamed or missing.
+        array_push($notes, ...$this->resumeInterrupted());
+        if (RecoveryControl::maintenance() !== null) {
+            return $notes; // a recovery runs in another worker, or is not settled: nothing new starts
+        }
         $this->expire();
-        array_push($notes, ...$this->recoverInterrupted());
+        array_push($notes, ...$this->failStuck());
         $this->sweepUploads();
         $this->tidyControl();
 
-        while (($request = $this->claim()) !== null) {
+        // A recovery that ends in `attention` keeps maintenance on, and may leave no live database to claim from.
+        while (RecoveryControl::maintenance() === null && ($request = $this->claim()) !== null) {
             $notes[] = $request->status === RecoveryRequest::VALIDATING ? $this->validate($request) : $this->execute($request);
         }
 
@@ -242,19 +275,26 @@ final class RecoveryWorker
         $stamp = gmdate('YmdHis');
         $db = $this->db();
         $root = $this->filesRoot();
+        $live = $db->live();
         $names = [
-            'live_db' => $db->live(), 'temp_db' => $db->tempName($stamp), 'prev_db' => $db->prevName($stamp),
+            'live_db' => $live, 'temp_db' => $db->tempName($stamp), 'prev_db' => $db->prevName($stamp),
             'restore_dir' => "{$root}/.restore-{$stamp}", 'prev_dir' => "{$root}/.prev-{$stamp}",
             'live_instance' => (string) (app(SystemIdentity::class)->row($connection, true)?->instance_id ?? ''),
+            // What tells the databases apart during and after the switch (docs/09 §9.1): the oid, which a rename
+            // keeps, the live database's generation, and the new generation the restored database gets.
+            'live_oid' => $db->oid($live),
+            'live_generation' => $this->generationOf($connection),
+            'temp_oid' => null,
+            'generation' => (string) Str::uuid(),
         ];
         $this->control = [];
+        $this->switchStarted = false;
         DB::connection($connection)->update('UPDATE recovery_requests SET result = ?::jsonb WHERE id = ?', [json_encode(['names' => $names], JSON_THROW_ON_ERROR), $request->id]);
         OpsEvent::record($connection, 'recovery.started', null, ['request' => $request->uuid, 'mode' => $request->mode]);
 
         $lock = null;
         $pair = null;
         $phase = 'start';
-        $switched = false;
         $result = ['names' => $names, 'checks' => []];
         try {
             $lock = $this->takeLock($request);
@@ -267,9 +307,13 @@ final class RecoveryWorker
             $this->checkDisk($request);
 
             if ($restore) {
-                $this->controlStart($request, $names);
+                $this->controlStart($request, $names, $header);
                 $this->step($request, 'lock');
+                $phase = 'drain';
+                $this->drain();
                 $this->step($request, 'backup');
+                $phase = 'backup';
+                RecoveryFaults::check('phase.backup');
                 $result['pre_backup'] = $this->preRecoveryBackup($request, $lock);
             }
 
@@ -280,6 +324,10 @@ final class RecoveryWorker
             $this->step($request, 'restore');
             $phase = 'restore';
             $db->createTemp($names['temp_db']);
+            $names['temp_oid'] = $db->oid($names['temp_db']);
+            $result['names'] = $names;
+            $this->controlPatch(['names' => $names]);
+            RecoveryFaults::check('phase.restore');
             $db->copySettings($names['temp_db']);
             $db->restore($names['temp_db'], $names['restore_dir'].'/'.Package::DB_DUMP, fn () => $this->tick());
             $target = $db->target($names['temp_db']);
@@ -292,7 +340,8 @@ final class RecoveryWorker
 
             $this->step($request, 'numbering');
             $phase = 'numbering';
-            $result['numbering'] = $this->reconcileNumbering($target);
+            RecoveryFaults::check('phase.numbering');
+            $result['numbering'] = $this->reconcileNumbering($target, $restore);
 
             if (! $restore) {
                 $result['summary'] = ['counts' => (array) ($manifest['info']['counts'] ?? [])];
@@ -300,29 +349,49 @@ final class RecoveryWorker
                 return $this->finishDrill($request, $result, $header);
             }
 
+            $this->stampGeneration($target, $names['generation']);
             $db->lockDown($names['temp_db']);
             $this->step($request, 'switch');
             $phase = 'switch';
-            $this->controlPatch(['phase' => 'switching']);
+            $this->controlPatch(['phase' => 'switching', 'result' => $this->publicResult($result)]);
             $this->switchOver($names);
-            $switched = true;
+
+            $phase = 'files';
             $this->controlPatch(['phase' => 'files']);
-            $this->swapFiles($names);
+            RecoveryFaults::check('phase.files');
+            FileSwap::begin($root, $names['prev_dir'], $names['restore_dir'].'/files', $request->uuid)->swap();
 
             $this->step($request, 'verify');
             $phase = 'verify';
+            RecoveryFaults::check('phase.verify');
             $result['checks'] = [...$result['checks'], ...$this->verifyLive($names, $header)];
-            $result['carried'] = $this->carryBookkeeping($names);
 
-            return $this->finishRestore($request, $result, $header, $names);
+            // The commit point: once this is on disk the recovery is finished, never undone, by this worker or
+            // by the next one if this one dies.
+            RecoveryFaults::check('phase.commit');
+            $this->controlPatch(['phase' => 'committed', 'result' => $this->publicResult($result)]);
+            $phase = 'committed';
+            RecoveryFaults::check('phase.committed');
+
+            return $this->finishCommitted($this->control);
+        } catch (SimulatedCrash $e) {
+            throw $e; // the test suite's stand-in for a killed worker: nothing is undone or finished here
         } catch (Throwable $e) {
-            return $this->abort($request, $e, $names, $phase, $switched, $restore);
+            if ($phase === 'committed') {
+                $this->quietEvent('recovery.finish_deferred', ['request' => $request->uuid, 'error' => class_basename($e)]);
+
+                return "recovery {$request->uuid}: committed, finished on the next iteration";
+            }
+
+            return $this->abort($request, $e, $names, $phase, $restore);
         } finally {
             if ($pair !== null) {
                 sodium_memzero($pair);
             }
+            $this->releaseFence();
             $this->db()->forgetTarget();
             $lock?->release();
+            $this->control = [];
         }
     }
 
@@ -461,169 +530,328 @@ final class RecoveryWorker
     }
 
     /**
-     * Floors from the restored counters, the live counters and the register (docs/09 §8).
+     * Floors from the restored counters, the live counters and the register (docs/09 §8). In a recovery the
+     * numbering fence must still be held (nothing was allocated since the drain) and the live database must
+     * be readable; anything that goes wrong here is NUMBERING_FAILED, before anything live was touched.
      *
      * @return array<string, mixed>
      */
-    private function reconcileNumbering(string $target): array
+    private function reconcileNumbering(string $target, bool $restore): array
     {
-        $live = null;
         try {
-            $live = DB::connection($this->connection());
-            $live->selectOne('SELECT 1');
-        } catch (Throwable) {
             $live = null;
+            try {
+                $live = DB::connection($this->connection());
+                $live->selectOne('SELECT 1');
+            } catch (Throwable) {
+                $live = null;
+            }
+            if ($restore) {
+                $this->assertFence();
+                if ($live === null) {
+                    throw new RecoveryFailure(RecoveryFailure::NUMBERING_FAILED, 'the live database cannot be read');
+                }
+            }
+            RecoveryFaults::check('numbering.reconcile');
+
+            return (new NumberingReconciler)->reconcile(DB::connection($target), $live);
+        } catch (SimulatedCrash $e) {
+            throw $e;
+        } catch (RecoveryFailure $e) {
+            throw $e->reason === RecoveryFailure::NUMBERING_FAILED ? $e : new RecoveryFailure(RecoveryFailure::NUMBERING_FAILED, $e->detail);
+        } catch (Throwable $e) {
+            throw new RecoveryFailure(RecoveryFailure::NUMBERING_FAILED, Pg::sanitize(class_basename($e).': '.$e->getMessage(), $this->safeConfig()));
+        }
+    }
+
+    // -- the drain (docs/09 §9 step 6a) -------------------------------------------------------------
+
+    /**
+     * Maintenance is on, so the web app starts no new request; what is already running finishes first. The
+     * numbering fence is taken (it waits for every allocation in flight, and from then on an allocation fails
+     * BUSY instead of issuing a number this recovery would not see), then the worker waits until no session
+     * of the app or ops roles has a transaction open on the live database. Both waits are bounded by
+     * `drain_seconds`; DRAIN_TIMEOUT changes nothing.
+     */
+    private function drain(): void
+    {
+        $seconds = max(1, (int) config('backup.recovery.drain_seconds'));
+        $deadline = microtime(true) + $seconds;
+        config(['database.connections.'.self::FENCE => config('database.connections.'.$this->connection())]);
+        DB::purge(self::FENCE);
+        if (! NumberingFence::close(DB::connection(self::FENCE), $seconds)) {
+            throw new RecoveryFailure(RecoveryFailure::DRAIN_TIMEOUT, "number allocations still running after {$seconds} s");
+        }
+        $this->fenceHeld = true;
+        RecoveryFaults::check('drain.fenced');
+        $roles = [$this->roles()->app, $this->roles()->ops];
+        while (($open = $this->db()->openTransactions($this->db()->live(), $roles, $this->ownPids())) > 0) {
+            if (microtime(true) >= $deadline) {
+                throw new RecoveryFailure(RecoveryFailure::DRAIN_TIMEOUT, "{$open} transaction(s) still open after {$seconds} s");
+            }
+            $this->tick();
+            usleep(200_000);
+        }
+    }
+
+    /** NUMBERING_FAILED unless this worker's session still holds the fence. */
+    private function assertFence(): void
+    {
+        try {
+            $held = $this->fenceHeld && NumberingFence::heldBy(DB::connection(self::FENCE));
+        } catch (Throwable) {
+            $held = false;
+        }
+        if (! $held) {
+            throw new RecoveryFailure(RecoveryFailure::NUMBERING_FAILED, 'the numbering fence was lost');
+        }
+    }
+
+    /** The fence goes with its session. */
+    private function releaseFence(): void
+    {
+        if (config('database.connections.'.self::FENCE) !== null) {
+            try {
+                if ($this->fenceHeld) {
+                    NumberingFence::open(DB::connection(self::FENCE));
+                }
+            } catch (Throwable) {
+                // a lost session has released it already
+            }
+            DB::purge(self::FENCE);
+        }
+        $this->fenceHeld = false;
+    }
+
+    /** @return list<int> this worker's own sessions on the live database */
+    private function ownPids(): array
+    {
+        $pids = [];
+        foreach ([$this->connection(), self::FENCE] as $name) {
+            try {
+                if (config('database.connections.'.$name) !== null) {
+                    $pids[] = (int) DB::connection($name)->selectOne('SELECT pg_backend_pid() AS pid')->pid;
+                }
+            } catch (Throwable) {
+                // not connected: nothing to leave out
+            }
         }
 
-        return (new NumberingReconciler)->reconcile(DB::connection($target), $live);
+        return $pids;
+    }
+
+    /** @return list<int> the session that holds the fence, when it is held */
+    private function fencePids(): array
+    {
+        if (! $this->fenceHeld) {
+            return [];
+        }
+        try {
+            return [(int) DB::connection(self::FENCE)->selectOne('SELECT pg_backend_pid() AS pid')->pid];
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    private function generationOf(string $connection): string
+    {
+        return (string) (DB::connection($connection)->selectOne('SELECT generation::text AS generation FROM system_identity LIMIT 1')->generation ?? '');
+    }
+
+    /** The restored database gets a generation of its own, read back before the switch. */
+    private function stampGeneration(string $target, string $generation): void
+    {
+        $db = DB::connection($target);
+        $db->update('UPDATE system_identity SET generation = ?::uuid', [$generation]);
+        if ($this->generationOf($target) !== $generation) {
+            throw new RecoveryFailure(RecoveryFailure::VALIDATION_FAILED, 'the restore generation could not be set');
+        }
     }
 
     // -- the switch (docs/09 §9 step 11) --------------------------------------------------------------
 
     /**
-     * No new connection, every other session ended, then live -> previous and temporary -> live. If the
-     * second rename fails the first is undone at once.
+     * No new connection to either database; every other session on the live database ends while the
+     * numbering fence is still held (an allocation that waited on it dies with its session instead of
+     * committing a number this recovery did not see); the fence goes; then live -> previous and temporary ->
+     * live, each recorded. Nothing is undone here: a failure goes to abort(), whose undo works from what the
+     * catalog shows.
      *
-     * @param  array<string, string>  $names
+     * @param  array<string, mixed>  $names
      */
     private function switchOver(array $names): void
     {
         $db = $this->db();
         [$live, $temp, $prev] = [$names['live_db'], $names['temp_db'], $names['prev_db']];
+        $this->switchStarted = true;
         try {
             $db->allowConnections($live, false);
-            DB::purge($this->connection()); // this worker's own sessions on the live database
-            // A database cannot be renamed while anything is connected to it: not the live one (ended below) and
-            // not the restored one that is about to become live, where this worker's own session must go first.
-            $db->forgetTarget();
             $db->allowConnections($temp, false);
-            $db->terminateSessions($temp);
-            $renamed = false;
-            for ($attempt = 1; $attempt <= (int) config('backup.recovery.switch_attempts'); $attempt++) {
-                $db->terminateSessions($live);
-                try {
-                    $db->rename($live, $prev);
-                    $renamed = true;
-                    break;
-                } catch (Throwable $e) {
-                    if ($this->sqlState($e) !== '55006') { // object_in_use: a session slipped in, end it again
-                        throw $e;
+            DB::purge($this->connection()); // this worker's own sessions on the live database
+            $db->forgetTarget(); // and on the restored one
+            $this->endSessions($live, $this->fencePids());
+            $this->endSessions($temp, []);
+            $this->assertFence();
+            $this->releaseFence();
+
+            RecoveryFaults::check('switch.rename_live');
+            $this->renameWhenFree($live, $prev);
+            $this->controlPatch(['switch' => 'live_renamed']);
+            RecoveryFaults::check('switch.rename_temp');
+            $this->renameWhenFree($temp, $live);
+            $this->controlPatch(['switch' => 'switched']);
+            $db->allowConnections($live, true);
+            $db->allowConnections($prev, true);
+        } catch (SimulatedCrash|RecoveryFailure $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            throw new RecoveryFailure(RecoveryFailure::SWITCH_FAILED, Pg::sanitize(class_basename($e).': '.$e->getMessage(), $this->safeConfig()));
+        }
+    }
+
+    /**
+     * Ends every session on a database but the given ones and waits until they are gone (bounded).
+     *
+     * @param  list<int>  $except
+     */
+    private function endSessions(string $database, array $except): void
+    {
+        $db = $this->db();
+        $deadline = microtime(true) + max(1, (int) config('backup.recovery.switch_attempts')) * 0.5;
+        while (true) {
+            $db->terminateSessions($database, $except);
+            if ($db->sessionCount($database, $except) === 0) {
+                return;
+            }
+            if (microtime(true) >= $deadline) {
+                throw new RecoveryFailure(RecoveryFailure::SWITCH_FAILED, 'the sessions on the database did not end');
+            }
+            usleep(100_000);
+        }
+    }
+
+    /** A rename, retried while a session slipped in (object_in_use). */
+    private function renameWhenFree(string $from, string $to): void
+    {
+        $db = $this->db();
+        $attempts = max(1, (int) config('backup.recovery.switch_attempts'));
+        for ($attempt = 1; ; $attempt++) {
+            $db->terminateSessions($from);
+            try {
+                $db->rename($from, $to);
+
+                return;
+            } catch (Throwable $e) {
+                if ($this->sqlState($e) !== '55006' || $attempt >= $attempts) {
+                    throw $e;
+                }
+                usleep(500_000);
+            }
+        }
+    }
+
+    /**
+     * Undoes the files swap and the renames. Returns true only when every file is back and the previous
+     * live database is back under the live name; each step acts only on a state it can prove.
+     *
+     * @param  array<string, mixed>  $names
+     */
+    private function undoSwitch(array $names, string $request): bool
+    {
+        $files = $this->undoFiles($request);
+        $databases = $this->undoDatabases($names);
+
+        return $files && $databases;
+    }
+
+    /** The files journal of this request, rolled back and checked on disk; no journal means no file moved. */
+    private function undoFiles(string $request): bool
+    {
+        try {
+            $swap = FileSwap::load();
+            if ($swap === null || $swap->request() !== $request) {
+                return true; // the journal is written before the first move
+            }
+            if (! $swap->rollback()) {
+                return false;
+            }
+            $swap->forget();
+
+            return true;
+        } catch (SimulatedCrash $e) {
+            throw $e;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Brings the previous live database back under the live name, by oid: the restored database is moved
+     * off the live name only to its own free temporary name, the previous one back only from the previous
+     * name. Anything else (a database nobody expects under one of the names, the previous one nowhere) is
+     * left as it is and reported.
+     *
+     * @param  array<string, mixed>  $names
+     */
+    private function undoDatabases(array $names): bool
+    {
+        $db = $this->db();
+        [$live, $temp, $prev] = [(string) $names['live_db'], (string) $names['temp_db'], (string) $names['prev_db']];
+        $liveOid = isset($names['live_oid']) ? (int) $names['live_oid'] : null;
+        $tempOid = isset($names['temp_oid']) ? (int) $names['temp_oid'] : null;
+        if ($liveOid === null) {
+            return false;
+        }
+        $attempts = max(1, (int) config('backup.recovery.undo_attempts'));
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            try {
+                DB::purge($this->connection());
+                $db->forgetTarget();
+                for ($move = 0; $move < 3; $move++) {
+                    $atLive = $db->oid($live);
+                    if ($atLive === $liveOid) {
+                        $db->allowConnections($live, true);
+
+                        return true;
                     }
+                    if ($atLive !== null) {
+                        if ($tempOid === null || $atLive !== $tempOid || $db->oid($temp) !== null) {
+                            return false;
+                        }
+                        $db->allowConnections($live, false);
+                        $db->terminateSessions($live);
+                        RecoveryFaults::check('undo.rename_live');
+                        $db->rename($live, $temp);
+
+                        continue;
+                    }
+                    if ($db->oid($prev) !== $liveOid) {
+                        return false;
+                    }
+                    RecoveryFaults::check('undo.rename_prev');
+                    $db->rename($prev, $live);
+                }
+
+                return false;
+            } catch (SimulatedCrash $e) {
+                throw $e;
+            } catch (Throwable) {
+                if ($attempt < $attempts) {
                     usleep(500_000);
                 }
             }
-            if (! $renamed) {
-                throw new RecoveryFailure(RecoveryFailure::SWITCH_FAILED, 'the live sessions did not end');
-            }
-            try {
-                $db->rename($temp, $live);
-            } catch (Throwable $e) {
-                $db->rename($prev, $live);
-                throw $e;
-            }
-        } catch (Throwable $e) {
-            try {
-                $db->allowConnections($live, true);
-            } catch (Throwable) {
-                // the verification after the failure reports a live database that does not answer
-            }
-
-            throw $e instanceof RecoveryFailure ? $e : new RecoveryFailure(RecoveryFailure::SWITCH_FAILED, Pg::sanitize(class_basename($e).': '.$e->getMessage()));
         }
-        $db->allowConnections($live, true);
-        $db->allowConnections($prev, true);
+
+        return false;
     }
 
     /**
-     * The live set moves to `.prev-<ts>/` and the restored set takes its place. Each entry moves with one
-     * rename inside the files volume; if one fails the ones already moved are moved back.
+     * docs/09 §9 step 12: the live name holds the restored database (its oid and its restore generation, not
+     * only the instance it shares with the previous one), this release's schema is current, integrity passes
+     * on the new files, and the app role has its rights. The web app's own login (kasir_app) is not
+     * available to the worker, so the rights are read from the catalog.
      *
-     * @param  array<string, string>  $names
-     */
-    private function swapFiles(array $names): void
-    {
-        $root = $this->filesRoot();
-        $restored = $names['restore_dir'].'/files';
-        $moved = [];
-        try {
-            if (! is_dir($names['prev_dir']) && ! mkdir($names['prev_dir'], 0700, true)) {
-                throw new \RuntimeException('Cannot create the previous files folder');
-            }
-            foreach (self::entries($root) as $entry) {
-                $this->move("{$root}/{$entry}", "{$names['prev_dir']}/{$entry}", $moved);
-            }
-            foreach (is_dir($restored) ? self::entries($restored) : [] as $entry) {
-                $this->move("{$restored}/{$entry}", "{$root}/{$entry}", $moved);
-            }
-        } catch (Throwable $e) {
-            foreach (array_reverse($moved) as [$from, $to]) {
-                @rename($to, $from);
-            }
-            @rmdir($names['prev_dir']);
-
-            throw new RecoveryFailure(RecoveryFailure::SWITCH_FAILED, 'files: '.Pg::sanitize($e->getMessage()));
-        }
-    }
-
-    /**
-     * Undoes the files swap and the two renames after the switch went wrong. Returns whether the previous
-     * live database and files are back.
-     *
-     * @param  array<string, string>  $names
-     */
-    private function undoSwitch(array $names): bool
-    {
-        $db = $this->db();
-        $ok = true;
-        try {
-            $this->restoreFiles($names);
-        } catch (Throwable) {
-            $ok = false;
-        }
-        try {
-            if ($db->exists($names['prev_db'])) {
-                DB::purge($this->connection());
-                if ($db->exists($names['live_db'])) {
-                    $db->allowConnections($names['live_db'], false);
-                    $db->terminateSessions($names['live_db']);
-                    $db->rename($names['live_db'], $names['temp_db']);
-                }
-                $db->rename($names['prev_db'], $names['live_db']);
-                $db->allowConnections($names['live_db'], true);
-            }
-        } catch (Throwable) {
-            $ok = false;
-        }
-
-        return $ok;
-    }
-
-    /** Moves the restored set back under `.restore-<ts>/files` and the previous set back into place. */
-    private function restoreFiles(array $names): void
-    {
-        $root = $this->filesRoot();
-        if (! is_dir($names['prev_dir'])) {
-            return;
-        }
-        $parked = $names['restore_dir'].'/files';
-        if (! is_dir($parked) && ! mkdir($parked, 0700, true)) {
-            throw new \RuntimeException('Cannot park the restored files');
-        }
-        foreach (self::entries($root) as $entry) {
-            $this->move("{$root}/{$entry}", "{$parked}/{$entry}");
-        }
-        foreach (self::entries($names['prev_dir']) as $entry) {
-            $this->move("{$names['prev_dir']}/{$entry}", "{$root}/{$entry}");
-        }
-        @rmdir($names['prev_dir']);
-    }
-
-    /**
-     * docs/09 §9 step 12: the new live database answers and is the restored one, this release's schema is
-     * current, integrity passes, and the app role has its rights. The web app's own login (kasir_app) is
-     * not available to the worker, so the rights are read from the catalog.
-     *
-     * @param  array<string, string>  $names
+     * @param  array<string, mixed>  $names
      * @param  array<string, mixed>  $header
      * @return list<array{id: string, ok: bool, detail: string}>
      */
@@ -632,9 +860,15 @@ final class RecoveryWorker
         $connection = $this->connection();
         DB::purge($connection);
         $db = DB::connection($connection);
-        $identity = $db->selectOne('SELECT app, instance_id FROM system_identity LIMIT 1');
+        $identity = $db->selectOne('SELECT app, instance_id, generation::text AS generation FROM system_identity LIMIT 1');
         $checks = [
-            ['id' => 'LIVE_IDENTITY', 'ok' => $identity !== null && $identity->app === SystemIdentity::APP && hash_equals((string) $identity->instance_id, (string) ($header['instance_id'] ?? '')), 'detail' => 'the live database is the restored one'],
+            ['id' => 'LIVE_DATABASE', 'ok' => $names['temp_oid'] !== null && $this->db()->oid($names['live_db']) === (int) $names['temp_oid'], 'detail' => 'the live name holds the restored database'],
+            [
+                'id' => 'LIVE_IDENTITY',
+                'ok' => $identity !== null && $identity->app === SystemIdentity::APP && hash_equals((string) $identity->instance_id, (string) ($header['instance_id'] ?? ''))
+                    && hash_equals((string) $names['generation'], (string) $identity->generation),
+                'detail' => 'the live database is the restored one: its instance and its restore generation',
+            ],
             ['id' => 'LIVE_SCHEMA', 'ok' => app(PendingMigrations::class)->pending($connection) === [], 'detail' => 'this release\'s schema is current'],
             $this->integrity($connection, $this->filesRoot()),
             $this->grantsCheck($db, $names['live_db']),
@@ -722,78 +956,118 @@ final class RecoveryWorker
     }
 
     /**
-     * @param  array<string, mixed>  $result
-     * @param  array<string, string>  $names
+     * Finishes a committed recovery: the bookkeeping the restored database lacks, the request's record, ops
+     * event and audit entry in the new live database, the previous database's copy of the request, the
+     * restore folder, the files journal, then maintenance off. Every step may run again (a worker that dies
+     * here is finished by the next one), and none of them undoes anything.
+     *
+     * @param  array<string, mixed>  $state  the control file
      */
-    private function finishRestore(RecoveryRequest $request, array $result, array $header, array $names): string
+    private function finishCommitted(array $state): string
     {
-        $live = $names['live_db'];
+        $this->control = $state;
+        $names = (array) $state['names'];
+        $uuid = (string) $state['request'];
+        $result = (array) ($state['result'] ?? []);
+        $row = (array) ($state['request_row'] ?? []);
         $blocked = (bool) ($result['numbering']['blocked'] ?? false);
-        $public = $this->publicResult($result) + ['previous_database' => $names['prev_db']];
-        $connection = $this->connection();
-        $db = DB::connection($connection);
-        $users = array_flip(array_map(fn ($r) => (int) $r->id, $db->select('SELECT id FROM users')));
+        $db = $this->db();
 
-        // The request row lived in the database that is now the previous one; the new database gets its record.
-        $db->table('recovery_requests')->insert([
-            'uuid' => $request->uuid, 'mode' => 'restore', 'status' => 'COMPLETED',
-            'requested_by' => isset($users[(int) $request->requested_by]) ? $request->requested_by : null,
-            'confirmed_by' => isset($users[(int) $request->confirmed_by]) ? $request->confirmed_by : null,
-            'key_id' => $request->key_id, 'summary' => json_encode($request->summary), 'result' => json_encode($public),
-            'previous_database' => $names['prev_db'], 'previous_files' => basename($names['prev_dir']),
-            'created_at' => $request->created_at, 'validated_at' => $request->validated_at, 'confirmed_at' => $request->confirmed_at,
-            'started_at' => $request->started_at, 'finished_at' => DB::raw('now()'), 'expires_at' => $request->expires_at,
-        ]);
-        OpsEvent::record($connection, 'recovery.completed', null, ['request' => $request->uuid, 'previous_database' => $names['prev_db'], 'numbering_blocked' => $blocked]);
-        $this->audit($live, 'recovery.completed', $request->requested_by, [
-            'request' => $request->uuid, 'package_created_at' => $header['created_at'] ?? null, 'previous_database' => $names['prev_db'],
-            'previous_files' => basename($names['prev_dir']), 'pre_backup' => $result['pre_backup']['uuid'] ?? null,
-            'numbering' => ['blocked' => $blocked, 'register' => $result['numbering']['register'], 'raised' => $result['numbering']['raised']],
-        ], $request->uuid);
+        $swap = FileSwap::load();
+        if ($swap !== null && $swap->request() === $uuid && $swap->state() === 'swapped') {
+            $swap->commit();
+        }
+
+        $connection = $this->connection();
+        DB::purge($connection);
+        $live = DB::connection($connection);
+        if ($live->selectOne('SELECT 1 AS found FROM recovery_requests WHERE uuid = ?', [$uuid]) === null) {
+            $summary = null;
+            try {
+                $summary = DB::connection($db->target($names['prev_db']))->table('recovery_requests')->where('uuid', $uuid)->value('summary');
+            } catch (Throwable) {
+                // the summary is only shown again later; the record is written without it
+            }
+            $db->forgetTarget();
+            $result['carried'] = $this->carryBookkeeping($names);
+            $users = array_flip(array_map(fn ($r) => (int) $r->id, $live->select('SELECT id FROM users')));
+            $user = fn ($id) => $id !== null && isset($users[(int) $id]) ? (int) $id : null;
+            // The request's row lived in the database that is now the previous one; the new database gets its record.
+            $live->table('recovery_requests')->insert([
+                'uuid' => $uuid, 'mode' => 'restore', 'status' => 'COMPLETED',
+                'requested_by' => $user($row['requested_by'] ?? null), 'confirmed_by' => $user($row['confirmed_by'] ?? null),
+                'key_id' => $row['key_id'] ?? null, 'summary' => $summary,
+                'result' => json_encode($this->publicResult($result) + ['previous_database' => $names['prev_db']], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+                'previous_database' => $names['prev_db'], 'previous_files' => basename((string) $names['prev_dir']),
+                'created_at' => $row['created_at'] ?? DB::raw('now()'), 'validated_at' => $row['validated_at'] ?? null,
+                'confirmed_at' => $row['confirmed_at'] ?? null, 'started_at' => $row['started_at'] ?? null,
+                'finished_at' => DB::raw('now()'), 'expires_at' => $row['expires_at'] ?? DB::raw('now()'),
+            ]);
+        }
+        if ($live->selectOne("SELECT 1 AS found FROM ops_events WHERE kind = 'recovery.completed' AND detail->>'request' = ?", [$uuid]) === null) {
+            OpsEvent::record($connection, 'recovery.completed', null, ['request' => $uuid, 'previous_database' => $names['prev_db'], 'numbering_blocked' => $blocked]);
+        }
+        if ($live->selectOne("SELECT 1 AS found FROM audit_logs WHERE event = 'recovery.completed' AND subject_label = ?", [$uuid]) === null) {
+            $this->audit($names['live_db'], 'recovery.completed', isset($row['requested_by']) ? (int) $row['requested_by'] : null, [
+                'request' => $uuid, 'package_created_at' => $state['package_created_at'] ?? null, 'previous_database' => $names['prev_db'],
+                'previous_files' => basename((string) $names['prev_dir']), 'pre_backup' => $result['pre_backup']['uuid'] ?? null,
+                'numbering' => ['blocked' => $blocked, 'register' => $result['numbering']['register'] ?? null, 'raised' => $result['numbering']['raised'] ?? null],
+            ], $uuid);
+        }
+        RecoveryFaults::check('finish.recorded');
         // The previous database keeps its own copy of the request, finished too (no key is in it: it was cleared at the start).
         try {
-            DB::connection($this->db()->target($names['prev_db']))->update("UPDATE recovery_requests SET status = 'COMPLETED', finished_at = now(), step = NULL WHERE uuid = ?", [$request->uuid]);
+            DB::connection($db->target($names['prev_db']))->update("UPDATE recovery_requests SET status = 'COMPLETED', finished_at = coalesce(finished_at, now()), step = NULL WHERE uuid = ? AND status <> 'COMPLETED'", [$uuid]);
         } catch (Throwable) {
             // best effort; the new database holds the authoritative record
         }
-        if (is_dir($names['restore_dir'])) {
-            Package::removeTree($names['restore_dir']);
+        $db->forgetTarget();
+        $dir = (string) $names['restore_dir'];
+        if (is_dir($dir) && str_starts_with($dir, $this->filesRoot().'/.restore-')) {
+            Package::removeTree($dir);
         }
-        $this->controlEnd(RecoveryControl::COMPLETED, 'Pemulihan selesai. Semua pengguna perlu masuk lagi.'.($blocked ? ' '.ApiError::message('NUMBERING_BLOCKED') : ''), false, ['numbering_blocked' => $blocked]);
+        if ($swap !== null && $swap->request() === $uuid) {
+            $swap->forget();
+        }
+        $this->controlEnd(RecoveryControl::COMPLETED, 'Pemulihan selesai. Semua pengguna perlu masuk lagi.'.($blocked ? ' '.ApiError::message('NUMBERING_BLOCKED') : ''), false, ['numbering_blocked' => $blocked, 'undo_pending' => false]);
 
-        return "recovery {$request->uuid}: restored, previous database {$names['prev_db']}";
+        return "recovery {$uuid}: restored, previous database {$names['prev_db']}";
     }
 
     /**
-     * Anything that goes wrong lands here. Before the switch nothing live was touched; after it every
-     * move is undone. Maintenance is lifted only when the live database is verified again.
+     * Anything that goes wrong before the commit lands here. Before the switch nothing live was touched;
+     * from the switch on every move is undone. Maintenance is lifted, and the temporary database and folder
+     * removed, only when the live database is proven to be the previous one again and every file is back;
+     * otherwise everything stays for the operator and the next iteration tries the undo again.
      *
-     * @param  array<string, string>  $names
+     * @param  array<string, mixed>  $names
      */
-    private function abort(RecoveryRequest $request, Throwable $e, array $names, string $phase, bool $switched, bool $restore): string
+    private function abort(RecoveryRequest $request, Throwable $e, array $names, string $phase, bool $restore): string
     {
         $failure = $this->normalizeFailure($e);
-        $undone = true;
-        if ($switched) {
-            $undone = $this->undoSwitch($names);
-        }
-        $this->cleanup($names);
+        $touched = $restore && in_array($phase, self::SWITCH_PHASES, true);
+        $undone = ! $touched || $this->undoSwitch($names, $request->uuid);
         $liveOk = $undone && $this->liveIsIntact($names);
         $detail = $failure->detail;
-        try {
-            if ($liveOk) {
-                $this->failRequest($request, $failure);
-            } else {
-                $detail = 'the live database could not be verified: '.$detail;
-            }
-        } catch (Throwable) {
-            // the live database is unreachable: the control file below says so
+        if ($liveOk || ! $touched) {
+            $this->cleanup($names); // the live data and files were not touched, or are back: only the request's own copies go
         }
-        if ($restore && ($this->control !== [])) {
+        if ($liveOk) {
+            try {
+                $this->failRequest($request, $failure);
+            } catch (Throwable) {
+                // the control file below carries the outcome
+            }
+        } else {
+            $detail = 'the live database or files could not be verified: '.$detail;
+        }
+        if ($restore && $this->control !== []) {
             if ($liveOk) {
-                $this->controlEnd(RecoveryControl::FAILED, 'Pemulihan gagal. '.$failure->getMessage(), false);
+                $this->controlEnd(RecoveryControl::FAILED, 'Pemulihan gagal. '.$failure->getMessage(), false, ['undo_pending' => false]);
             } else {
-                $this->controlEnd(RecoveryControl::ATTENTION, 'Pemulihan berhenti dan keadaan data belum bisa dipastikan. Aplikasi tetap terkunci sampai operator memeriksanya.', true);
+                $this->controlEnd(RecoveryControl::ATTENTION, self::ATTENTION_MESSAGE, true, [
+                    'undo_pending' => true, 'failure' => $failure->reason, 'failure_detail' => mb_substr(Pg::sanitize($failure->detail, $this->safeConfig()), 0, 300),
+                ]);
             }
         }
         $this->quietEvent('recovery.failed', ['request' => $request->uuid, 'phase' => $phase, 'reason' => $failure->reason, 'detail' => $detail, 'live_intact' => $liveOk]);
@@ -801,26 +1075,45 @@ final class RecoveryWorker
         return "recovery {$request->uuid}: FAILED {$failure->reason} ({$phase})".($liveOk ? '' : ' MAINTENANCE KEPT');
     }
 
-    /** Whether the live database answers and still carries its own identity. */
+    /**
+     * Whether the live name holds the database that was live before the recovery: its oid, and inside it
+     * the instance and the generation it had (never the restore generation of this recovery).
+     *
+     * @param  array<string, mixed>  $names
+     */
     private function liveIsIntact(array $names): bool
     {
         try {
             DB::purge($this->connection());
-            $row = DB::connection($this->connection())->selectOne('SELECT instance_id FROM system_identity LIMIT 1');
+            if (! isset($names['live_oid']) || $this->db()->oid((string) $names['live_db']) !== (int) $names['live_oid']) {
+                return false;
+            }
+            $row = DB::connection($this->connection())->selectOne('SELECT instance_id, generation::text AS generation FROM system_identity LIMIT 1');
+            $instance = (string) ($names['live_instance'] ?? '');
+            $generation = (string) ($names['live_generation'] ?? '');
 
-            return $row !== null && ($names['live_instance'] ?? '') !== '' && hash_equals((string) $names['live_instance'], (string) $row->instance_id);
+            return $row !== null && $instance !== '' && $generation !== ''
+                && hash_equals($instance, (string) $row->instance_id)
+                && hash_equals($generation, (string) $row->generation)
+                && ! hash_equals((string) ($names['generation'] ?? ''), (string) $row->generation);
         } catch (Throwable) {
             return false;
         }
     }
 
-    /** The temporary database and folder of a request, and nothing else. */
+    /**
+     * The temporary database and folder of a request, and nothing else: the temporary name is dropped only
+     * while it holds the database this request created there.
+     *
+     * @param  array<string, mixed>  $names
+     */
     private function cleanup(array $names): void
     {
         $db = $this->db();
         try {
-            if ($db->exists($names['temp_db'])) {
-                $db->dropTemp($names['temp_db']);
+            $oid = $db->oid((string) $names['temp_db']);
+            if ($oid !== null && (($names['temp_oid'] ?? null) === null || $oid === (int) $names['temp_oid'])) {
+                $db->dropTemp((string) $names['temp_db']);
             }
         } catch (Throwable) {
             // an operator removes a database left behind; its name is in ops_events
@@ -860,6 +1153,7 @@ final class RecoveryWorker
             $e instanceof RecoveryFailure => $e,
             $e instanceof BackupFailure => new RecoveryFailure($e->reason === BackupFailure::LOCK_TIMEOUT ? RecoveryFailure::LOCK_TIMEOUT : RecoveryFailure::UNEXPECTED, $e->reason),
             $e instanceof PackageException => $this->packageFailure($e),
+            $e instanceof FileSwapFailed => new RecoveryFailure(RecoveryFailure::SWITCH_FAILED, 'files: '.Pg::sanitize($e->getMessage(), $this->safeConfig())),
             default => new RecoveryFailure(RecoveryFailure::UNEXPECTED, Pg::sanitize(class_basename($e).': '.$e->getMessage(), $this->safeConfig())),
         };
     }
@@ -934,16 +1228,11 @@ final class RecoveryWorker
         if ($request->mode === 'restore' && $this->control !== []) {
             $this->controlStep($key);
         }
-        if ($this->databaseAvailable()) {
+        if (! $this->switchStarted) {
             DB::connection($connection)->update('UPDATE recovery_requests SET step = ?, step_at = now() WHERE id = ?', [$key, $request->id]);
             OpsEvent::record($connection, 'recovery.'.$key, null, ['request' => $request->uuid]);
         }
         $this->tick();
-    }
-
-    private function databaseAvailable(): bool
-    {
-        return ($this->control['phase'] ?? '') !== 'switching' && ($this->control['phase'] ?? '') !== 'files';
     }
 
     private function quietEvent(string $kind, array $detail): void
@@ -972,13 +1261,26 @@ final class RecoveryWorker
 
     // -- the control file -----------------------------------------------------------------------------
 
-    private function controlStart(RecoveryRequest $request, array $names): void
+    /**
+     * @param  array<string, mixed>  $names
+     * @param  array<string, mixed>  $header
+     */
+    private function controlStart(RecoveryRequest $request, array $names, array $header): void
     {
+        $at = fn ($value) => $value instanceof \DateTimeInterface ? $value->format(DATE_ATOM) : null;
         $this->control = [
             'request' => $request->uuid, 'mode' => 'restore', 'state' => RecoveryControl::RUNNING, 'maintenance' => true,
             'phase' => 'lock', 'steps' => RecoveryControl::pendingSteps(), 'names' => $names,
             'message' => 'Sedang memulihkan data. Aplikasi tidak bisa dipakai sampai selesai.',
             'started_at' => gmdate('Y-m-d\TH:i:s\Z'), 'numbering_blocked' => false,
+            // What finishing needs if this worker dies after the commit, when the request's row is in the
+            // previous database only. No secret and no business data.
+            'request_row' => [
+                'requested_by' => $request->requested_by, 'confirmed_by' => $request->confirmed_by, 'key_id' => $request->key_id,
+                'created_at' => $at($request->created_at), 'validated_at' => $at($request->validated_at), 'confirmed_at' => $at($request->confirmed_at),
+                'started_at' => $at($request->started_at), 'expires_at' => $at($request->expires_at),
+            ],
+            'package_created_at' => (string) ($header['created_at'] ?? ''),
         ];
         RecoveryControl::write($this->control);
     }
@@ -1041,32 +1343,116 @@ final class RecoveryWorker
     // -- crash recovery -------------------------------------------------------------------------------
 
     /**
-     * A worker that died mid-recovery leaves a control file with maintenance on and requests stuck in
-     * VALIDATING or RUNNING. Only when no other worker holds ops.lock is that state really abandoned.
+     * A worker that died mid-recovery leaves the control file RUNNING with maintenance on; an undo that
+     * could not be proven leaves it in `attention` with the undo still to do. Only when no other worker holds
+     * ops.lock is that state abandoned. This runs before anything touches the live database, which may be
+     * renamed or missing until it is done, so only the file lock is taken (every worker holds it for the
+     * whole of a recovery). A committed recovery is finished; anything else is undone.
      *
      * @return list<string>
      */
-    private function recoverInterrupted(): array
+    public function resumeInterrupted(): array
     {
-        $state = RecoveryControl::read();
-        $stuck = DB::connection($this->connection())->selectOne("SELECT count(*) AS n FROM recovery_requests WHERE status IN ('VALIDATING', 'RUNNING')")->n > 0;
-        $running = $state !== null && ($state['state'] ?? '') === RecoveryControl::RUNNING;
-        if (! $stuck && ! $running) {
+        if (! self::unsettled(RecoveryControl::read())) {
+            return [];
+        }
+        $lock = null;
+        try {
+            $lock = OpsLock::acquireFile();
+            if ($lock === null) {
+                return []; // another worker is at work
+            }
+            $state = RecoveryControl::read();
+
+            return self::unsettled($state) ? [$this->resume((array) $state)] : [];
+        } catch (SimulatedCrash $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            return ['recovery interrupted: '.Pg::sanitize(class_basename($e).': '.$e->getMessage(), $this->safeConfig()).'; maintenance kept'];
+        } finally {
+            $this->control = [];
+            $this->db()->forgetTarget();
+            $lock?->release();
+        }
+    }
+
+    /** @param  array<string, mixed>|null  $state */
+    private static function unsettled(?array $state): bool
+    {
+        if ($state === null || ($state['unreadable'] ?? false) === true) {
+            return false; // nothing to do, or a file only an operator can read
+        }
+
+        return ($state['state'] ?? '') === RecoveryControl::RUNNING
+            || (($state['state'] ?? '') === RecoveryControl::ATTENTION && ($state['undo_pending'] ?? false) === true);
+    }
+
+    /** @param  array<string, mixed>  $state */
+    private function resume(array $state): string
+    {
+        $this->control = $state;
+        $names = (array) ($state['names'] ?? []);
+        $uuid = (string) ($state['request'] ?? '');
+        foreach (['live_db', 'temp_db', 'prev_db', 'restore_dir', 'prev_dir', 'live_oid', 'live_instance', 'live_generation', 'generation'] as $key) {
+            if (! isset($names[$key]) || $names[$key] === '' || $uuid === '') {
+                $this->controlEnd(RecoveryControl::ATTENTION, self::ATTENTION_MESSAGE, true, ['undo_pending' => false]);
+
+                return 'recovery interrupted: names unknown, maintenance kept';
+            }
+        }
+        if (($state['phase'] ?? '') === 'committed') {
+            return $this->finishCommitted($state);
+        }
+
+        $retry = ($state['state'] ?? '') === RecoveryControl::ATTENTION;
+        $reason = (string) ($state['failure'] ?? RecoveryFailure::WORKER_RESTART);
+        if (! $this->undoSwitch($names, $uuid) || ! $this->liveIsIntact($names)) {
+            $this->controlEnd(RecoveryControl::ATTENTION, self::ATTENTION_MESSAGE, true, ['undo_pending' => true, 'failure' => $reason]);
+
+            return 'recovery interrupted: live state not verified, maintenance kept';
+        }
+        $this->cleanup($names);
+        try {
+            $request = RecoveryRequest::on($this->connection())->where('uuid', $uuid)->first();
+            if ($request !== null) {
+                $this->failRequest($request, new RecoveryFailure($reason, (string) ($state['failure_detail'] ?? '')));
+            }
+        } catch (Throwable) {
+            // the request's record is bookkeeping; the live data is verified
+        }
+        $this->controlEnd(
+            RecoveryControl::FAILED,
+            $retry ? 'Pemulihan gagal dan sudah dibatalkan. Data lama tetap dipakai.' : 'Pemulihan terhenti karena pekerja dimulai ulang. Data lama tetap dipakai.',
+            false,
+            ['undo_pending' => false],
+        );
+
+        return 'recovery interrupted: rolled back, maintenance lifted';
+    }
+
+    /**
+     * Requests left in VALIDATING or RUNNING by a worker that died; their recovery, if any, is settled by
+     * now (process() goes no further while it is not). They fail with WORKER_RESTART and their temporary
+     * database and folder go.
+     *
+     * @return list<string>
+     */
+    private function failStuck(): array
+    {
+        $connection = $this->connection();
+        if ((int) DB::connection($connection)->selectOne("SELECT count(*) AS n FROM recovery_requests WHERE status IN ('VALIDATING', 'RUNNING')")->n === 0) {
             return [];
         }
         try {
-            $lock = OpsLock::acquire($this->connection(), 0, 1);
+            $lock = OpsLock::acquire($connection, 0, 1);
         } catch (BackupFailure) {
             return []; // somebody is working: not abandoned
         }
         $notes = [];
         try {
-            if ($running) {
-                $notes[] = $this->recoverFromCrash((array) $state);
-            }
-            foreach (RecoveryRequest::on($this->connection())->whereIn('status', [RecoveryRequest::VALIDATING, RecoveryRequest::RUNNING])->get() as $request) {
+            foreach (RecoveryRequest::on($connection)->whereIn('status', [RecoveryRequest::VALIDATING, RecoveryRequest::RUNNING])->get() as $request) {
                 $names = (array) ($request->result['names'] ?? []);
-                if ($names !== []) {
+                if (isset($names['temp_db'], $names['restore_dir'])) {
                     $this->cleanup($names);
                 }
                 $this->failRequest($request, new RecoveryFailure(RecoveryFailure::WORKER_RESTART));
@@ -1077,36 +1463,6 @@ final class RecoveryWorker
         }
 
         return $notes;
-    }
-
-    /** @param  array<string, mixed>  $state */
-    private function recoverFromCrash(array $state): string
-    {
-        $names = (array) ($state['names'] ?? []);
-        $this->control = $state;
-        if (! isset($names['live_db'], $names['temp_db'], $names['prev_db'], $names['restore_dir'], $names['prev_dir'])) {
-            $this->controlEnd(RecoveryControl::ATTENTION, 'Pemulihan terhenti dan keadaan data belum bisa dipastikan. Aplikasi tetap terkunci sampai operator memeriksanya.', true);
-
-            return 'recovery interrupted: names unknown, maintenance kept';
-        }
-        $db = $this->db();
-        $undone = true;
-        try {
-            if ($db->exists($names['prev_db']) || ! $db->exists($names['live_db'])) {
-                $undone = $this->undoSwitch($names);
-            }
-        } catch (Throwable) {
-            $undone = false;
-        }
-        $this->cleanup($names);
-        if ($undone && $this->liveIsIntact($names)) {
-            $this->controlEnd(RecoveryControl::FAILED, 'Pemulihan terhenti karena pekerja dimulai ulang. Data lama tetap dipakai.', false);
-
-            return 'recovery interrupted: rolled back, maintenance lifted';
-        }
-        $this->controlEnd(RecoveryControl::ATTENTION, 'Pemulihan terhenti dan keadaan data belum bisa dipastikan. Aplikasi tetap terkunci sampai operator memeriksanya.', true);
-
-        return 'recovery interrupted: live state not verified, maintenance kept';
     }
 
     // -- uploads --------------------------------------------------------------------------------------
@@ -1172,32 +1528,5 @@ final class RecoveryWorker
         }
 
         return null;
-    }
-
-    /**
-     * Names inside a folder that a swap moves: everything that does not start with a dot, so the
-     * `.restore-*` and `.prev-*` folders of recoveries stay where they are.
-     *
-     * @return list<string>
-     */
-    private static function entries(string $dir): array
-    {
-        $out = [];
-        foreach (scandir($dir) ?: [] as $name) {
-            if ($name !== '' && $name[0] !== '.') {
-                $out[] = $name;
-            }
-        }
-
-        return $out;
-    }
-
-    /** @param  list<array{0: string, 1: string}>  $moved  collects the moves made so far */
-    private function move(string $from, string $to, array &$moved = []): void
-    {
-        if (! rename($from, $to)) {
-            throw new \RuntimeException('Cannot move '.basename($from));
-        }
-        $moved[] = [$from, $to];
     }
 }

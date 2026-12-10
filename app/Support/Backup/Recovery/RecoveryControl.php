@@ -122,22 +122,37 @@ final class RecoveryControl
         return array_map(fn (string $key, string $label) => ['key' => $key, 'label' => $label, 'status' => 'pending'], array_keys(self::STEPS), array_values(self::STEPS));
     }
 
-    /** Writes $content to $path through a temporary file in the same folder, so a reader never sees half of it. */
-    public static function atomic(string $path, string $content): void
+    /**
+     * Writes $content to $path through a temporary file in the same folder, so a reader never sees half of
+     * it, and makes it durable: the file is flushed to disk before the rename and the folder after it, so
+     * after a power cut or a killed worker the file holds either the old or the new state, never neither.
+     */
+    public static function atomic(string $path, string $content, int $mode = 0644): void
     {
         $dir = dirname($path);
         if (! is_dir($dir) && ! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
             throw new \RuntimeException('Cannot create the control folder');
         }
         $temp = $dir.'/.'.basename($path).'.'.bin2hex(random_bytes(4)).'.tmp';
-        if (file_put_contents($temp, $content, LOCK_EX) !== strlen($content)) {
+        $out = @fopen($temp, 'xb');
+        if ($out === false) {
+            throw new \RuntimeException('Cannot write the control file');
+        }
+        $written = fwrite($out, $content) === strlen($content) && fflush($out) && fsync($out);
+        fclose($out);
+        if (! $written) {
             @unlink($temp);
             throw new \RuntimeException('Cannot write the control file');
         }
-        @chmod($temp, 0644); // the web container reads it as another user
+        @chmod($temp, $mode); // 0644: the web container reads the control file as another user
         if (! rename($temp, $path)) {
             @unlink($temp);
             throw new \RuntimeException('Cannot replace the control file');
+        }
+        $folder = @fopen($dir, 'r');
+        if ($folder !== false) {
+            @fsync($folder); // the rename itself; best effort where the platform cannot sync a folder
+            fclose($folder);
         }
     }
 }

@@ -213,7 +213,7 @@ final class RecoveryWorld
         foreach ($this->saved as $name => $config) {
             config(['database.connections.'.$name => $config]);
         }
-        foreach (['pgsql', 'ops', 'recovery', 'recovery_target'] as $name) {
+        foreach (['pgsql', 'ops', 'recovery', 'recovery_target', 'recovery_fence'] as $name) {
             DB::purge($name);
         }
         self::removeTree($root);

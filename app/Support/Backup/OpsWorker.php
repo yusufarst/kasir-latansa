@@ -24,7 +24,8 @@ final class OpsWorker
     /** @return list<string> what happened, for the command's output */
     public function iterate(): array
     {
-        $notes = [];
+        // An interrupted recovery first: until it is settled the live database may be renamed or missing.
+        $notes = $this->recovery()->resumeInterrupted();
         $this->heartbeat();
         if (($orphans = $this->recoverOrphans()) > 0) {
             $notes[] = "{$orphans} interrupted backup run(s) marked FAILED";

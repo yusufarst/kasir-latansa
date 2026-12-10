@@ -25,6 +25,8 @@ final class RecoveryFailure extends \RuntimeException
 
     public const WORKER_RESTART = 'WORKER_RESTART';
 
+    public const DRAIN_TIMEOUT = 'DRAIN_TIMEOUT';
+
     public const PRE_BACKUP_FAILED = 'PRE_BACKUP_FAILED';
 
     public const RESTORE_FAILED = 'RESTORE_FAILED';
@@ -47,6 +49,7 @@ final class RecoveryFailure extends \RuntimeException
         self::DISK_LOW => 'Ruang disk server tidak cukup untuk proses ini.',
         self::LOCK_TIMEOUT => 'Backup atau pemulihan lain sedang berjalan. Coba lagi setelah selesai.',
         self::WORKER_RESTART => 'Pekerja backup dimulai ulang saat permintaan ini berjalan. Mulai lagi dari awal.',
+        self::DRAIN_TIMEOUT => 'Masih ada transaksi yang sedang berjalan, jadi pemulihan tidak dimulai. Data lama tidak berubah. Coba lagi sebentar lagi.',
         self::PRE_BACKUP_FAILED => 'Backup sebelum pemulihan gagal, jadi pemulihan tidak dimulai. Data lama tidak berubah.',
         self::RESTORE_FAILED => 'Memulihkan ke database sementara gagal. Data lama tidak berubah.',
         self::VALIDATION_FAILED => 'Hasil pemulihan tidak lolos pemeriksaan. Data lama tidak berubah.',

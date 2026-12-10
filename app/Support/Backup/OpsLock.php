@@ -16,7 +16,31 @@ final class OpsLock
     public const ADVISORY_KEY = 7_160_212_001;
 
     /** @param resource $handle */
-    private function __construct(private $handle, private readonly ConnectionInterface $db) {}
+    private function __construct(private $handle, private readonly ?ConnectionInterface $db) {}
+
+    /**
+     * ops.lock alone, without waiting: null when another process holds it. For settling an interrupted
+     * recovery, when the live database may be renamed or missing and its advisory lock cannot be taken;
+     * every worker that could be running a recovery holds the file lock for the whole run.
+     */
+    public static function acquireFile(): ?self
+    {
+        $dir = (string) config('backup.shared_lock_path');
+        if (! is_dir($dir) && ! @mkdir($dir, 0775, true) && ! is_dir($dir)) {
+            throw new BackupFailure(BackupFailure::WRITE_FAILED, 'Cannot create the shared lock folder');
+        }
+        $handle = @fopen($dir.'/ops.lock', 'c');
+        if ($handle === false) {
+            throw new BackupFailure(BackupFailure::WRITE_FAILED, 'Cannot open ops.lock');
+        }
+        if (! flock($handle, LOCK_EX | LOCK_NB)) {
+            fclose($handle);
+
+            return null;
+        }
+
+        return new self($handle, null);
+    }
 
     /**
      * Waits up to $waitSeconds, polling every $pollSeconds; $onWaiting runs once at the first miss
@@ -61,7 +85,7 @@ final class OpsLock
     public function release(): void
     {
         try {
-            $this->db->select('SELECT pg_advisory_unlock(?)', [self::ADVISORY_KEY]);
+            $this->db?->select('SELECT pg_advisory_unlock(?)', [self::ADVISORY_KEY]);
         } catch (\Throwable) {
             // A lost connection drops the advisory lock with it.
         }

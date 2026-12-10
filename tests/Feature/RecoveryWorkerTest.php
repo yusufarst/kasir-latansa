@@ -15,10 +15,16 @@ use App\Support\Backup\OpsLock;
 use App\Support\Backup\OpsWorker;
 use App\Support\Backup\Package;
 use App\Support\Backup\PackageWriter;
+use App\Support\Backup\Recovery\FileSwap;
 use App\Support\Backup\Recovery\RecoveryControl;
+use App\Support\Backup\Recovery\RecoveryFaults;
+use App\Support\Backup\Recovery\SimulatedCrash;
 use App\Support\Catalog\ReferenceData;
 use App\Support\IssuanceRegister;
+use App\Support\Numbering;
+use App\Support\NumberingFence;
 use App\Support\Stock\Receiving;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -71,6 +77,7 @@ beforeEach(function () {
 });
 
 afterEach(function () {
+    RecoveryFaults::disarm();
     Carbon::setTestNow();
     $this->world->release($this->live, $this->root);
 });
@@ -562,5 +569,388 @@ describe('FT-RECOVERY-03 one at a time', function () {
             $first->release();
         }
         OpsLock::acquire('ops', 0, 1)->release(); // free again once the first is done
+    });
+});
+
+/*
+ * VS15 (docs/09 §9.1, §12): failures during and after the switch, failed compensation, a worker that dies at
+ * every critical point, and the drain. Faults are injected with RecoveryFaults, which only the test suite can
+ * arm; a SimulatedCrash leaves everything exactly as a killed worker would, and w4Restart() is the next one.
+ */
+
+/** The Owner confirms and the worker runs, without reading the request back (the live database may be missing). */
+function w4Run(RecoveryRequest $request): void
+{
+    $t = test();
+    $t->actingAs($t->owner)->withSession(['auth.password_confirmed_at' => time()])
+        ->post('/admin/recovery/'.$request->uuid.'/confirm', ['client_uuid' => (string) Str::uuid(), 'phrase' => 'PULIHKAN'])
+        ->assertSessionHasNoErrors();
+    $t->worker->processRecoveryRequests();
+}
+
+/** A new worker process, as a container restart starts one: no state of the old one survives. */
+function w4Restart(): array
+{
+    foreach (['pgsql', 'ops', 'recovery', 'recovery_target', 'recovery_fence'] as $name) {
+        DB::purge($name);
+    }
+    test()->worker = new OpsWorker;
+
+    return test()->worker->processRecoveryRequests();
+}
+
+/** The entries of the files root that a swap moves, and the synthetic photo's bytes. */
+function w4LiveFiles(): array
+{
+    $root = test()->root.'/files';
+    $photo = $root.'/products/ab/photo-1.webp';
+
+    return ['entries' => FileSwap::entries($root), 'photo' => is_file($photo) ? file_get_contents($photo) : null];
+}
+
+/** The pid holding the numbering fence exclusively, read by the suite's superuser. */
+function w4FencePid(): ?int
+{
+    $pid = test()->world->admin()->query(
+        "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND mode = 'ExclusiveLock' AND granted AND ((classid::bigint << 32) | objid::bigint) = ".NumberingFence::KEY,
+    )->fetchColumn();
+
+    return $pid === false ? null : (int) $pid;
+}
+
+/** Runs $work in a child process with connections of its own; its result is written to $file. */
+function w4Fork(Closure $work, string $file): int
+{
+    foreach (['pgsql', 'ops', 'recovery', 'recovery_target', 'recovery_fence'] as $name) {
+        DB::purge($name); // no connection is shared across fork
+    }
+    $pid = pcntl_fork();
+    if ($pid === -1) {
+        throw new RuntimeException('fork failed');
+    }
+    if ($pid === 0) {
+        try {
+            $out = ['ok' => true, 'value' => $work()];
+        } catch (Throwable $e) {
+            $out = ['ok' => false, 'value' => $e::class.': '.$e->getMessage()];
+        }
+        file_put_contents($file, serialize($out));
+        posix_kill(posix_getpid(), SIGKILL); // skips destructors and shutdown handlers: nothing of the parent is torn down
+        exit(1);
+    }
+
+    return $pid;
+}
+
+describe('FT-RECOVERY-02 failures during and after the switch', function () {
+    beforeEach(function () {
+        w4Sale();
+        $this->run = w4Backup();
+        $this->before = w4Fingerprint($this->live);
+        $this->files = scandir($this->root.'/files');
+        $this->liveFiles = w4LiveFiles();
+    });
+
+    it('stops with NUMBERING_FAILED when the numbering fence is lost before the reconciliation', function () {
+        $request = w4Start('restore', $this->run);
+        $ended = null;
+        RecoveryFaults::on('phase.numbering', function () use (&$ended) {
+            $pid = w4FencePid();
+            $ended = $pid !== null && (bool) $this->world->admin()->query("SELECT pg_terminate_backend({$pid})")->fetchColumn();
+            usleep(300_000);
+        });
+
+        w4Confirm($request);
+
+        expect($ended)->toBeTrue();
+        w4ExpectUntouched($request, 'NUMBERING_FAILED', $this->before, $this->files);
+        expect(w4LiveFiles())->toBe($this->liveFiles);
+    });
+
+    it('stops with VERIFY_FAILED when the live name does not hold the restore generation, and puts the previous database and files back', function () {
+        $request = w4Start('restore', $this->run);
+        $generation = $this->world->scalar($this->live, 'SELECT generation::text FROM system_identity');
+        // Another database under the live name: its generation is not the one this recovery gave the restored copy.
+        RecoveryFaults::on('phase.verify', function () {
+            $this->world->admin($this->live)->exec('UPDATE system_identity SET generation = gen_random_uuid()');
+        });
+
+        w4Confirm($request);
+
+        w4ExpectUntouched($request, 'VERIFY_FAILED', $this->before, $this->files);
+        expect(w4LiveFiles())->toBe($this->liveFiles)
+            ->and($this->world->scalar($this->live, 'SELECT generation::text FROM system_identity'))->toBe($generation)
+            ->and(is_file(FileSwap::path()))->toBeFalse();
+    });
+
+    it('undoes the first rename when the second one fails, and lifts maintenance only once the live database is proven', function () {
+        $request = w4Start('restore', $this->run);
+        RecoveryFaults::arm('switch.rename_temp');
+
+        w4Confirm($request);
+
+        w4ExpectUntouched($request, 'SWITCH_FAILED', $this->before, $this->files);
+        expect(w4LiveFiles())->toBe($this->liveFiles)->and(RecoveryControl::read()['state'])->toBe('failed');
+    });
+
+    it('keeps maintenance on and every database when the second rename and its undo both fail; the next worker finishes the undo', function () {
+        $request = w4Start('restore', $this->run);
+        RecoveryFaults::arm('switch.rename_temp');
+        RecoveryFaults::arm('undo.rename_prev', times: PHP_INT_MAX);
+
+        w4Run($request);
+
+        // Nothing could be proven: the app stays locked, and nothing was dropped or deleted.
+        $state = RecoveryControl::read();
+        $names = (array) $state['names'];
+        expect([$state['state'], $state['maintenance'], $state['undo_pending'], $state['failure']])->toBe(['attention', true, true, 'SWITCH_FAILED'])
+            ->and(w4Databases())->toBe([$names['prev_db'], $names['temp_db']])
+            ->and(is_dir($names['restore_dir']))->toBeTrue()
+            ->and(w4LiveFiles())->toBe($this->liveFiles)
+            ->and(w4Fingerprint($names['prev_db']))->toBe($this->before)
+            ->and($this->world->scalar($names['prev_db'], 'SELECT status FROM recovery_requests WHERE uuid = ?', [$request->uuid]))->toBe('RUNNING');
+        $this->getJson('/pemulihan')->assertJsonPath('status.state', 'attention');
+
+        // The next iteration (here a restarted worker) proves the state and finishes the undo.
+        RecoveryFaults::disarm();
+        w4Restart();
+
+        w4ExpectUntouched($request, 'SWITCH_FAILED', $this->before, $this->files);
+        expect(w4LiveFiles())->toBe($this->liveFiles)->and(RecoveryControl::read()['state'])->toBe('failed');
+    });
+
+    it('puts every file back when the files swap fails half way', function () {
+        $request = w4Start('restore', $this->run);
+        RecoveryFaults::arm('files.move', skip: 1); // the live set has moved aside, the restored set cannot come in
+
+        w4Confirm($request);
+
+        w4ExpectUntouched($request, 'SWITCH_FAILED', $this->before, $this->files);
+        expect(w4LiveFiles())->toBe($this->liveFiles)->and(is_file(FileSwap::path()))->toBeFalse();
+    });
+
+    it('deletes no file and keeps maintenance on when the files swap and its rollback both fail; the next worker puts them back', function () {
+        $request = w4Start('restore', $this->run);
+        RecoveryFaults::arm('files.move', skip: 1);
+        RecoveryFaults::arm('files.undo', times: PHP_INT_MAX);
+
+        w4Run($request);
+
+        $state = RecoveryControl::read();
+        $names = (array) $state['names'];
+        expect([$state['state'], $state['maintenance'], $state['undo_pending']])->toBe(['attention', true, true])
+            // The live files are whole in the previous folder, the restored ones in the restore folder: nothing was deleted.
+            ->and(file_get_contents($names['prev_dir'].'/products/ab/photo-1.webp'))->toBe($this->liveFiles['photo'])
+            ->and(is_dir($names['restore_dir'].'/files/products'))->toBeTrue()
+            ->and(FileSwap::load()?->state())->toBe('swapping')
+            // The databases were put back, and that alone does not lift maintenance.
+            ->and(w4Databases())->toBe([$this->live, $names['temp_db']])
+            ->and(RecoveryControl::maintenance())->not->toBeNull();
+
+        RecoveryFaults::disarm();
+        w4Restart();
+
+        w4ExpectUntouched($request, 'SWITCH_FAILED', $this->before, $this->files);
+        expect(w4LiveFiles())->toBe($this->liveFiles)->and(is_file(FileSwap::path()))->toBeFalse();
+    });
+});
+
+describe('FT-RECOVERY-02 a worker that dies at any point of a recovery', function () {
+    beforeEach(function () {
+        w4Sale();
+        $this->run = w4Backup();
+        $this->atBackup = w4Fingerprint($this->live);
+        w4Sale(); // the live data differs from the package, so which one is live can be told apart
+        $this->before = w4Fingerprint($this->live);
+        $this->files = scandir($this->root.'/files');
+        $this->liveFiles = w4LiveFiles();
+    });
+
+    it('is settled by the next worker: undone before the commit, finished after it, and never both', function (string $point, string $outcome) {
+        $request = w4Start('restore', $this->run);
+        RecoveryFaults::arm($point, 'crash');
+
+        expect(fn () => w4Run($request))->toThrow(SimulatedCrash::class);
+        // The dead worker left the app locked.
+        expect(RecoveryControl::maintenance())->not->toBeNull()->and(RecoveryControl::read()['state'])->toBe('running');
+
+        w4Restart();
+        w4Restart(); // settling twice changes nothing
+
+        if ($outcome === 'undone') {
+            w4ExpectUntouched($request, 'WORKER_RESTART', $this->before, $this->files);
+            expect(w4LiveFiles())->toBe($this->liveFiles)
+                ->and(RecoveryControl::read()['state'])->toBe('failed')
+                ->and(is_file(FileSwap::path()))->toBeFalse();
+
+            return;
+        }
+
+        $request = w4Fresh($request);
+        $previous = collect(w4Databases())->first(fn ($d) => str_contains($d, '_prev_'));
+        expect($request->status)->toBe('COMPLETED')
+            ->and(w4Databases())->toBe([$this->live, $previous])
+            ->and(w4Fingerprint($this->live))->toBe($this->atBackup)
+            ->and(w4Fingerprint($previous))->toBe($this->before)
+            ->and(RecoveryControl::maintenance())->toBeNull()
+            ->and(RecoveryControl::read()['state'])->toBe('completed')
+            ->and(w4LiveFiles()['photo'])->toBe($this->liveFiles['photo'])
+            ->and(is_file(FileSwap::path()))->toBeFalse()
+            ->and(glob($this->root.'/files/.restore-*'))->toBe([])
+            ->and($this->world->scalar($this->live, "SELECT count(*) FROM audit_logs WHERE event = 'recovery.completed'"))->toBe(1)
+            ->and($this->world->scalar($this->live, 'SELECT count(*) FROM recovery_requests WHERE uuid = ?', [$request->uuid]))->toBe(1)
+            ->and($this->world->scalar($previous, 'SELECT status FROM recovery_requests WHERE uuid = ?', [$request->uuid]))->toBe('COMPLETED');
+        // Number 2 was issued before the recovery and is never issued again.
+        DB::purge('pgsql');
+        w4Sale();
+        expect($this->world->scalar($this->live, "SELECT max(last_no) FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(3);
+    })->with([
+        'with the numbering fence taken' => ['drain.fenced', 'undone'],
+        'before the pre-recovery backup' => ['phase.backup', 'undone'],
+        'with the temporary database made' => ['phase.restore', 'undone'],
+        'before the numbering reconciliation' => ['phase.numbering', 'undone'],
+        'with connections closed, before the first rename' => ['switch.rename_live', 'undone'],
+        'between the two renames' => ['switch.rename_temp', 'undone'],
+        'after the first file moved' => ['files.moved', 'undone'],
+        'after the files swap' => ['phase.verify', 'undone'],
+        'after the verification, before the commit' => ['phase.commit', 'undone'],
+        'right after the commit' => ['phase.committed', 'finished'],
+        'while finishing, after the record was written' => ['finish.recorded', 'finished'],
+    ]);
+});
+
+describe('FT-RECOVERY-02 the drain before a recovery', function () {
+    beforeEach(function () {
+        w4Sale();
+        $this->run = w4Backup();
+        $this->before = w4Fingerprint($this->live);
+        $this->files = scandir($this->root.'/files');
+        $this->date = $this->world->scalar($this->live, "SELECT business_date::text FROM document_sequences WHERE doc_type = 'SALE'");
+    });
+
+    it('stops with DRAIN_TIMEOUT while a transaction of the app stays open, before anything is made or moved', function () {
+        $request = w4Start('restore', $this->run);
+        config(['backup.recovery.drain_seconds' => 1]);
+        $c = config('database.connections.pgsql');
+        $open = new PDO("pgsql:host={$c['host']};port={$c['port']};dbname={$c['database']}", $c['username'], $c['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $open->beginTransaction();
+        $open->query('SELECT count(*) FROM products')->fetchColumn();
+
+        w4Confirm($request);
+        $open->rollBack();
+        $open = null;
+
+        w4ExpectUntouched($request, 'DRAIN_TIMEOUT', $this->before, $this->files);
+        expect($this->world->scalar($this->live, "SELECT count(*) FROM backup_runs WHERE kind = 'pre-recovery'"))->toBe(0)
+            ->and(w4FencePid())->toBeNull();
+    });
+
+    it('waits for a number being allocated in another process, then never issues it again', function () {
+        $request = w4Start('restore', $this->run);
+        $scratch = $this->root.'/race';
+        mkdir($scratch, 0700);
+        $outlet = $this->outlet->id;
+        $date = $this->date;
+        $child = w4Fork(function () use ($outlet, $date, $scratch) {
+            $number = DB::transaction(function () use ($outlet, $date, $scratch) {
+                $number = Numbering::next($outlet, 'LTS1', 'SALE', $date);
+                file_put_contents($scratch.'/allocated', $number);
+                usleep(2_500_000); // the recovery starts while this transaction holds the number
+
+                return $number;
+            });
+            file_put_contents($scratch.'/committed', (string) microtime(true));
+
+            return $number;
+        }, $scratch.'/result');
+        $deadline = microtime(true) + 15;
+        while (! is_file($scratch.'/allocated') && microtime(true) < $deadline) {
+            usleep(20_000);
+        }
+        expect(is_file($scratch.'/allocated'))->toBeTrue();
+
+        $request = w4Confirm($request);
+        pcntl_waitpid($child, $status);
+        $out = unserialize((string) file_get_contents($scratch.'/result'));
+
+        $previous = collect(w4Databases())->first(fn ($d) => str_contains($d, '_prev_'));
+        $drained = (float) $this->world->scalar($previous, "SELECT extract(epoch FROM at) FROM ops_events WHERE kind = 'recovery.backup' ORDER BY id DESC LIMIT 1");
+        expect($out['ok'])->toBeTrue((string) $out['value'])
+            ->and($out['value'])->toEndWith('-0002')
+            ->and($request->status)->toBe('COMPLETED')
+            // The recovery went on only after the allocation had committed, into the database that is now the previous one.
+            ->and($drained)->toBeGreaterThan((float) file_get_contents($scratch.'/committed'))
+            ->and($this->world->scalar($previous, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(2)
+            ->and($request->result['numbering']['blocked'])->toBeFalse()
+            ->and($this->world->scalar($this->live, "SELECT last_no FROM number_floors WHERE doc_type = 'SALE'"))->toBe(2);
+
+        DB::purge('pgsql');
+        w4Sale();
+        expect($this->world->scalar($this->live, "SELECT max(last_no) FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(3);
+    });
+
+    it('refuses to allocate a number while the recovery holds the fence, so nothing is issued that it did not see', function () {
+        $request = w4Start('restore', $this->run);
+        $refused = null;
+        RecoveryFaults::on('phase.numbering', function () use (&$refused) {
+            try {
+                DB::transaction(function () {
+                    DB::statement("SET LOCAL lock_timeout = '1s'");
+                    Numbering::next($this->outlet->id, 'LTS1', 'SALE', $this->date);
+                });
+                $refused = 'allocated';
+            } catch (QueryException $e) {
+                $refused = $e->errorInfo[0] ?? 'error';
+            }
+        });
+
+        $request = w4Confirm($request);
+
+        expect($refused)->toBe('55P03')
+            ->and($request->status)->toBe('COMPLETED');
+        DB::purge('pgsql');
+        w4Sale();
+        expect($this->world->scalar($this->live, "SELECT max(last_no) FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(2);
+    });
+});
+
+describe('FT-NUM-REUSE a restore never prints a number again', function () {
+    beforeEach(function () {
+        w4Sale();
+        $this->run = w4Backup();
+        $this->date = $this->world->scalar($this->live, "SELECT business_date::text FROM document_sequences WHERE doc_type = 'SALE'");
+    });
+
+    it('starts an outlet re-created with a code the restore removed above every number that code printed', function () {
+        // An outlet opened after the backup prints two receipts; restoring the backup removes its row.
+        $late = Outlet::factory()->create(['code' => 'LTS2']);
+        DB::transaction(fn () => Numbering::next($late->id, 'LTS2', 'SALE', $this->date));
+        DB::transaction(fn () => Numbering::next($late->id, 'LTS2', 'SALE', $this->date));
+
+        $request = w4Confirm(w4Start('restore', $this->run));
+
+        expect($request->status)->toBe('COMPLETED')
+            ->and($request->result['numbering']['blocked'])->toBeFalse()
+            ->and($this->world->scalar($this->live, "SELECT count(*) FROM outlets WHERE code = 'LTS2'"))->toBe(0)
+            ->and($this->world->scalar($this->live, "SELECT last_no FROM number_floors WHERE doc_type = 'SALE' AND outlet_code = 'LTS2'"))->toBe(2);
+
+        // The outlet is opened again: a new id, the same printed code, and the next number is 3.
+        DB::purge('pgsql');
+        $again = Outlet::factory()->create(['code' => 'LTS2']);
+        $number = DB::transaction(fn () => Numbering::next($again->id, 'LTS2', 'SALE', $this->date));
+        expect($again->id)->toBeGreaterThan($late->id)
+            ->and($number)->toStartWith('LTS2-')
+            ->and($number)->toEndWith('-0003');
+    });
+
+    it('blocks the numbering when the register names, without its code, an outlet that neither database knows', function () {
+        // A line of the register as written before VS15 (outlet id only), for an outlet whose row is gone.
+        file_put_contents($this->root.'/ledger/'.IssuanceRegister::FILE, json_encode(['t' => 'SALE', 'o' => 999_999, 'd' => $this->date, 'n' => 5])."\n", FILE_APPEND);
+
+        $request = w4Confirm(w4Start('restore', $this->run));
+
+        expect($request->status)->toBe('COMPLETED')
+            ->and($request->result['numbering'])->toMatchArray(['blocked' => true, 'register' => 'unmapped', 'unmapped' => 1])
+            ->and($this->world->scalar($this->live, 'SELECT numbering_blocked FROM system_identity'))->toBeTrue();
     });
 });
