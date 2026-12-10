@@ -74,16 +74,16 @@ Rincian, penyebab dan perbaikan setiap temuan: [STATUS.md §3a](STATUS.md).
 | [48486774913](https://github.com/yusufarst/kasir-latansa/actions/runs/48486774913) | `aeacfc6` | `release` hijau: build image, smoke (PostgreSQL 18, migrasi dari kosong, `/up`, `/version`, `kasir:integrity`), E2E-POS-01 pada image, push digest, PR rilis diperbarui (artefak ini kemudian diganti oleh build `5576913`) |
 | [48489177228](https://github.com/yusufarst/kasir-latansa/actions/runs/48489177228) | `37d59d9` (head PR #20, hanya dokumen) | `checks` hijau; e2e merah di E2E-ROLE-01 phone, admin (KSR-07, race di uji) |
 | [48492298487](https://github.com/yusufarst/kasir-latansa/actions/runs/48492298487) | `bcdb2a5` (head PR #21) | `gate` hijau; Pest 703, Playwright 175; E2E-ROLE-01 lulus di phone dan desktop |
-| [{{CI_MAIN}}](https://github.com/yusufarst/kasir-latansa/actions/runs/{{CI_MAIN}}) | `5576913` (`main`, #21) | `gate` hijau |
-| [{{REL_RUN}}](https://github.com/yusufarst/kasir-latansa/actions/runs/{{REL_RUN}}) | `5576913` | `release` hijau: build image, smoke, E2E-POS-01 pada image, push digest, PR rilis diperbarui |
+| [48494774125](https://github.com/yusufarst/kasir-latansa/actions/runs/48494774125) | `5576913` (`main`, #21) | `gate` hijau; Pest 703, Playwright 175; E2E-ROLE-01 dan KSR-02 lulus di phone dan desktop |
+| [48494774200](https://github.com/yusufarst/kasir-latansa/actions/runs/48494774200) | `5576913` | `release` hijau: build image, smoke, E2E-POS-01 pada image, push digest, PR rilis diperbarui |
 
 Gitleaks dijalankan sebelum setiap push dan di job `secrets` setiap run.
 
 ### 5.3 Artefak rilis
 
-- PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) sekarang di `{{PR16_HEAD}}` ("{{PR16_TITLE}}"). Commit itu hanya mengubah `deploy/Dockerfile` dan `deploy/ops/Dockerfile`.
-- Image web dan worker ops: `ghcr.io/yusufarst/kasir-latansa@{{DIGEST}}`, dibangun dari `5576913` (label revisi dan tag `sha-5576913b862e…`).
-- Status `gate` di PR #16: "{{GATE_DESC}}".
+- PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) sekarang di `f00ba95` ("Release 5576913b862e"). Commit itu hanya mengubah `deploy/Dockerfile` dan `deploy/ops/Dockerfile`.
+- Image web dan worker ops: `ghcr.io/yusufarst/kasir-latansa@sha256:59977aed3f3692c966d26e3dbbe9989750f1631b9407fb6c8970dc75c74d1b4a`, dibangun dari `5576913` (label revisi dan tag `sha-5576913b862e…`).
+- Status `gate` di PR #16: "ci gate, image smoke and E2E-POS-01 passed on 5576913b862e".
 - Build `aeacfc6` (`sha256:251c12e8…`, PR #16 di `726ab4a`) dan image pra-VS15 (`sha256:11360e18…`, `61807d0`) tidak lagi menjadi artefak rilis. Dari `aeacfc6` ke `5576913` hanya satu berkas uji yang berubah (`tests/e2e/role.spec.ts`, KSR-07); kode aplikasi, migrasi dan konfigurasi deploy sama.
 - Run `ci` buatan bot untuk PR #16 berstatus `action_required`. Ini perilaku GitHub untuk PR yang dibuat token workflow ([07 §2](07-DEPLOYMENT.md)). Menyetujuinya boleh; menandainya sukses secara manual tidak boleh.
 - **PR #16 tidak di-merge oleh VS15.** Merge berarti deploy production dan hanya atas otorisasi pemilik (D-08).
