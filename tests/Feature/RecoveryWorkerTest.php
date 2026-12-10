@@ -905,7 +905,6 @@ describe('FT-RECOVERY-02 the drain before a recovery', function () {
 
                 return $number;
             });
-            file_put_contents($scratch.'/committed', (string) microtime(true));
 
             return $number;
         }, $scratch.'/result');
@@ -920,12 +919,16 @@ describe('FT-RECOVERY-02 the drain before a recovery', function () {
         $out = unserialize((string) file_get_contents($scratch.'/result'));
 
         $previous = collect(w4Databases())->first(fn ($d) => str_contains($d, '_prev_'));
-        $drained = (float) $this->world->scalar($previous, "SELECT extract(epoch FROM at) FROM ops_events WHERE kind = 'recovery.backup' ORDER BY id DESC LIMIT 1");
+        // The pre-recovery backup (the Owner's way back) is taken after the drain, so its snapshot holds the
+        // number: the recovery went on only after the allocation had committed. (Event times are stored to the
+        // second and cannot order a commit and a step that fall in the same second.)
+        $preBackup = json_decode((string) $this->world->scalar($previous, "SELECT info FROM backup_runs WHERE kind = 'pre-recovery' ORDER BY id DESC LIMIT 1"), true);
+        $preSale = collect($preBackup['numbering'] ?? [])->firstWhere(fn ($n) => $n['outlet'] === 'LTS1' && $n['doc_type'] === 'SALE');
         expect($out['ok'])->toBeTrue((string) $out['value'])
             ->and($out['value'])->toEndWith('-0002')
             ->and($request->status)->toBe('COMPLETED')
-            // The recovery went on only after the allocation had committed, into the database that is now the previous one.
-            ->and($drained)->toBeGreaterThan((float) file_get_contents($scratch.'/committed'))
+            // The allocation committed into the database that is now the previous one, before the pre-recovery backup.
+            ->and($preSale['last_no'] ?? null)->toBe(2)
             ->and($this->world->scalar($previous, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(2)
             ->and($request->result['numbering']['blocked'])->toBeFalse()
             ->and($this->world->scalar($this->live, "SELECT last_no FROM number_floors WHERE doc_type = 'SALE'"))->toBe(2);
