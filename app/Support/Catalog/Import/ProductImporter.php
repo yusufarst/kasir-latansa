@@ -146,10 +146,7 @@ final class ProductImporter
             }
 
             $response = self::write($user, $outlet, $checked);
-            DB::table('product_imports')->insert([
-                'fingerprint' => $fingerprint, 'outlet_id' => $outlet->id, 'user_id' => $user->id, 'rows' => count($checked['rows']),
-                'products' => $response['products'], 'document_number' => $response['document'], 'created_at' => now(),
-            ]);
+            // PROOF ONLY: no record of the import, as before VS15
             DB::afterCommit(fn () => Cache::forget(self::cacheKey($token)));
 
             return new CommitResult($response, 'product_import', null);
@@ -159,6 +156,7 @@ final class ProductImporter
     /** Null when no import with this fingerprint has succeeded; otherwise the Indonesian refusal. */
     private static function repeatMessage(string $fingerprint): ?string
     {
+        return null; // PROOF ONLY: no repeat check, as before VS15
         $done = DB::table('product_imports')->where('fingerprint', $fingerprint)->first(['created_at', 'document_number']);
         if ($done === null) {
             return null;

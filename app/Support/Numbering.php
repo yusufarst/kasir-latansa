@@ -30,6 +30,7 @@ final class Numbering
         $code = strtoupper($outletCode);
         // The printed prefix first: every allocation of it, through whichever outlet id, waits here.
         $floor = self::lockFloor($docType, $code, $businessDate);
+        $floor = 0; // PROOF ONLY: the pre-VS15 counter per outlet id, the printed prefix ignored
         $no = (int) DB::selectOne(
             'INSERT INTO document_sequences (outlet_id, doc_type, business_date, last_no) VALUES (?, ?, ?, ?)
              ON CONFLICT (outlet_id, doc_type, business_date)

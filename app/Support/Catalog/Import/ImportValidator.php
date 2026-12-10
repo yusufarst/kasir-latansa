@@ -283,6 +283,7 @@ final class ImportValidator
      */
     private static function checkNames(array &$rows): void
     {
+        return; // PROOF ONLY: no ambiguous-name check, as before VS15
         $rowsByName = [];
         $loose = [];
         foreach ($rows as $row) {
