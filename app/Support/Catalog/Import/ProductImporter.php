@@ -6,12 +6,15 @@ use App\Models\Category;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Support\Audit;
+use App\Support\BusinessTime;
 use App\Support\Catalog\CatalogVersion;
 use App\Support\Commit;
 use App\Support\CommitResult;
 use App\Support\IssuanceRegister;
 use App\Support\Numbering;
+use App\Support\NumberingFence;
 use App\Support\Stock\Receiving;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -30,6 +33,14 @@ use Illuminate\Validation\ValidationException;
  *    last (step f) and one `import.completed` audit entry is written. A repeat of the same token replays the stored
  *    response without reading the cache; nothing is written twice.
  *
+ * Repeats (D1, owner decision 2026-12-10): a file whose content, normalized (ImportValidator::fingerprint), is
+ * the same as an import that already succeeded is refused at the preview and again at the commit, and the
+ * product_imports row of each import holds that fingerprint under a unique index. Commits of imports are
+ * serialized by an advisory lock taken before the rows are checked again, so a second preview token of the
+ * same file waits for the first commit and then sees it; should anything get past that, the unique index
+ * rolls the whole second commit back. Rows that could duplicate a product unnoticed are refused by the row
+ * rules (ImportValidator::checkNames).
+ *
  * Products get codes the way ProductWriter does (P000123 from product_code_seq, skipping codes in use), but drawn
  * in one batch and registered once, with the highest value, in the issuance register (docs/09 §8: only the
  * high-water mark matters, so a batch of 5,000 costs one fsync and not 5,000).
@@ -44,6 +55,9 @@ final class ProductImporter
     public const SHOWN_ROWS = 200;
 
     private const CHUNK = 400;
+
+    /** Advisory lock that serializes import commits; distinct from OpsLock, NumberingFence and the test barrier. */
+    public const LOCK_KEY = 7_160_212_003;
 
     public static function cacheKey(string $token): string
     {
@@ -62,11 +76,18 @@ final class ProductImporter
         $read = ImportReader::read($path, $extension);
         $checked = ImportValidator::validate($read['rows'], $user);
 
+        // Checked before the row errors: a file imported once fails the row rules the second time (its codes
+        // and names are in the catalog then), and the owner should read why the whole file is refused.
+        $repeat = $checked['fingerprint'] === null ? null : self::repeatMessage($checked['fingerprint']);
+        if ($repeat !== null) {
+            throw new ImportFileException($repeat);
+        }
+
         $token = null;
         if ($checked['errorRows'] === 0) {
             $token = (string) Str::uuid();
             Cache::put(self::cacheKey($token), [
-                'user_id' => $user->id, 'outlet_id' => $outlet->id, 'rows' => $read['rows'],
+                'user_id' => $user->id, 'outlet_id' => $outlet->id, 'rows' => $read['rows'], 'fingerprint' => $checked['fingerprint'],
             ], now()->addMinutes(self::TTL_MINUTES));
         }
 
@@ -98,21 +119,55 @@ final class ProductImporter
     public static function commit(User $user, Outlet $outlet, string $token): CommitResult
     {
         return Commit::run($user, self::ACTION, $token, ['preview_token' => $token], function () use ($user, $outlet, $token): CommitResult {
+            // One import commit at a time: a concurrent one (another preview token of the same file included)
+            // waits here, at most the transaction's lock_timeout (then BUSY, nothing written), and then checks
+            // everything below against the catalog the first one committed.
+            DB::select('SELECT pg_advisory_xact_lock(?)', [self::LOCK_KEY]);
+
             $entry = Cache::get(self::cacheKey($token));
-            if (! is_array($entry) || ($entry['user_id'] ?? null) !== $user->id || ($entry['outlet_id'] ?? null) !== $outlet->id) {
+            if (! is_array($entry) || ($entry['user_id'] ?? null) !== $user->id || ($entry['outlet_id'] ?? null) !== $outlet->id
+                || ! is_string($entry['fingerprint'] ?? null)) {
                 throw ValidationException::withMessages(['file' => 'Pratinjau sudah kedaluwarsa. Periksa file lagi.']);
+            }
+            $repeat = self::repeatMessage($entry['fingerprint']);
+            if ($repeat !== null) {
+                throw ValidationException::withMessages(['file' => $repeat]);
             }
 
             $checked = ImportValidator::validate($entry['rows'], $user);
             if ($checked['errorRows'] > 0) {
                 throw ValidationException::withMessages(['file' => $checked['errorRows'].' baris tidak lolos pemeriksaan ulang karena data berubah sejak pratinjau. Periksa file lagi.']);
             }
+            // The fingerprint of what is written now (the same as the preview's unless a permission changed).
+            $fingerprint = (string) $checked['fingerprint'];
+            $repeat = $fingerprint === $entry['fingerprint'] ? null : self::repeatMessage($fingerprint);
+            if ($repeat !== null) {
+                throw ValidationException::withMessages(['file' => $repeat]);
+            }
 
             $response = self::write($user, $outlet, $checked);
+            DB::table('product_imports')->insert([
+                'fingerprint' => $fingerprint, 'outlet_id' => $outlet->id, 'user_id' => $user->id, 'rows' => count($checked['rows']),
+                'products' => $response['products'], 'document_number' => $response['document'], 'created_at' => now(),
+            ]);
             DB::afterCommit(fn () => Cache::forget(self::cacheKey($token)));
 
             return new CommitResult($response, 'product_import', null);
         }, $outlet->id);
+    }
+
+    /** Null when no import with this fingerprint has succeeded; otherwise the Indonesian refusal. */
+    private static function repeatMessage(string $fingerprint): ?string
+    {
+        $done = DB::table('product_imports')->where('fingerprint', $fingerprint)->first(['created_at', 'document_number']);
+        if ($done === null) {
+            return null;
+        }
+        $when = CarbonImmutable::parse($done->created_at)->setTimezone(BusinessTime::zone())->format('d/m/Y H:i');
+        $document = $done->document_number === null ? '' : " (stok awal {$done->document_number})";
+
+        return "Isi file ini sama dengan impor yang sudah berhasil pada {$when}{$document}, jadi tidak diimpor lagi: "
+            .'produk dan stok awalnya akan tercatat dua kali. Bila ingin menambah produk, buat file yang hanya berisi produk baru.';
     }
 
     /**
@@ -205,6 +260,7 @@ final class ProductImporter
     private static function generateCodes(int $count, array $rows): array
     {
         Numbering::assertOpen();
+        NumberingFence::enter();
         $used = [];
         foreach ($rows as $row) {
             if ($row['code'] !== null) {

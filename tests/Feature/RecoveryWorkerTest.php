@@ -706,9 +706,13 @@ describe('FT-RECOVERY-02 failures during and after the switch', function () {
         expect([$state['state'], $state['maintenance'], $state['undo_pending'], $state['failure']])->toBe(['attention', true, true, 'SWITCH_FAILED'])
             ->and(w4Databases())->toBe([$names['prev_db'], $names['temp_db']])
             ->and(is_dir($names['restore_dir']))->toBeTrue()
-            ->and(w4LiveFiles())->toBe($this->liveFiles)
-            ->and(w4Fingerprint($names['prev_db']))->toBe($this->before)
-            ->and($this->world->scalar($names['prev_db'], 'SELECT status FROM recovery_requests WHERE uuid = ?', [$request->uuid]))->toBe('RUNNING');
+            ->and(w4LiveFiles())->toBe($this->liveFiles);
+        // The previous data is the live database by oid, and it stays closed to every connection (superusers
+        // included) while the state is unproven, so nothing can write to it; it is read again after the undo.
+        $look = $this->world->admin()->prepare('SELECT oid::bigint AS oid, datallowconn FROM pg_database WHERE datname = ?');
+        $look->execute([$names['prev_db']]);
+        $prev = $look->fetch(PDO::FETCH_ASSOC);
+        expect((int) $prev['oid'])->toBe((int) $names['live_oid'])->and($prev['datallowconn'])->toBeFalse();
         $this->getJson('/pemulihan')->assertJsonPath('status.state', 'attention');
 
         // The next iteration (here a restarted worker) proves the state and finishes the undo.

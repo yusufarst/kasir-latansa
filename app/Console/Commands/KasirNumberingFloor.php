@@ -168,7 +168,7 @@ class KasirNumberingFloor extends Command
         $marks ??= [];
 
         try {
-            $written = DB::transaction(function () use ($marks) {
+            $written = DB::transaction(function () use ($marks, $path) {
                 DB::statement("SELECT pg_advisory_xact_lock(hashtext('kasir:numbering-floor:unblock'))");
                 $written = 0;
                 // Counters by outlet (with the printed code) and the floors of every code, so the register

@@ -10,6 +10,7 @@ use App\Support\ApiError;
 use App\Support\Audit;
 use App\Support\IssuanceRegister;
 use App\Support\Numbering;
+use App\Support\NumberingFence;
 use App\Support\OptimisticLock;
 use App\Support\Permissions;
 use App\Support\Tx;
@@ -311,6 +312,7 @@ final class ProductWriter
     public static function nextCode(): string
     {
         Numbering::assertOpen();
+        NumberingFence::enter();
         do {
             $n = (int) DB::selectOne("SELECT nextval('product_code_seq') AS n")->n;
             IssuanceRegister::productCode($n);
