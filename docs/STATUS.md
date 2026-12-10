@@ -2,20 +2,20 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-10 13:05 WIB (VS15)
+**Terakhir diperbarui:** 2026-12-10 13:40 WIB (VS15 selesai, handback)
 
 ## 1. Ringkasan
 
 | Butir | Status |
 |---|---|
-| Status eksekusi | **SEDANG DIKERJAKAN** |
+| Status eksekusi | **VS15 SELESAI — HANDBACK KE EXECUTOR YUSUFARST; MENUNGGU OTORISASI DEPLOYMENT** |
 | Slice | 16 total (VS0–VS15). VS15 baru: remediasi akhir dan integritas data (temuan preflight A1–F1), dikerjakan executor Aurra Beauty sampai handback (issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)) |
-| Merged ke `main` | 16: VS0–VS15. VS15 merged 2026-12-10 10:18 WIB ([#18](https://github.com/yusufarst/kasir-latansa/pull/18)); CI `main` sesudahnya merah oleh KSR-06 (bug lama yang tersingkap), perbaikannya di PR lanjutan |
-| Dikerjakan, belum merged | Perbaikan KSR-06 (ETag katalog), PR lanjutan VS15 |
+| Merged ke `main` dan CI hijau | 16: VS0–VS15. VS15: [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (10:18 WIB) dan lanjutan KSR-06 [#19](https://github.com/yusufarst/kasir-latansa/pull/19) (13:22 WIB); CI `main` hijau di `aeacfc6` |
+| Dikerjakan, belum merged | – |
 | Belum dikerjakan | – (setelah VS15: setup server, rilis pertama dan go-live, semuanya atas otorisasi pemilik) |
-| Progres aktual | **97%** (16/16 merged; CI `main` hijau kembali setelah KSR-06). Terverifikasi di production: **0%** |
-| Tugas sekarang | VS15: perbaikan KSR-06, lalu verifikasi workflow rilis dari `main` baru dan handback (lihat §3a) |
-| Tugas berikutnya | Workflow rilis memperbarui PR rilis #16 dari `main` baru; handback ke executor yusufarst; lalu MENUNGGU OTORISASI DEPLOYMENT |
+| Progres aktual | **100% kode** (16/16 merged dan terverifikasi CI). Terverifikasi di production: **0%** |
+| Tugas sekarang | Tidak ada implementasi Kasir oleh executor Aurra Beauty (handback, [VS15-HANDOFF](VS15-HANDOFF.md) §5) |
+| Tugas berikutnya | Executor yusufarst: review kedua, lalu PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) (image dari `aeacfc6`) hanya atas otorisasi pemilik, termasuk otorisasi migrasi terpisah |
 | Biaya tambahan | Rp0 |
 | Kesiapan production | **NO-GO** sampai otorisasi rilis pemilik (D-08), setup server dan uji G-07…G-11. CI hijau saja tidak membuktikan kesiapan operasional production |
 
@@ -35,7 +35,7 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | VS12 | Merged, CI hijau | [#13](https://github.com/yusufarst/kasir-latansa/pull/13) | Perlindungan data, backup dan pemulihan; lihat §4 |
 | VS13 | Merged, CI hijau | [#14](https://github.com/yusufarst/kasir-latansa/pull/14) | Semua P2 dibangun kecuali pengganti outlet (CAP-06) dan filter outlet laporan: dipotong sesuai default D-02 (satu outlet) |
 | VS14 | Merged, CI hijau | [#15](https://github.com/yusufarst/kasir-latansa/pull/15) | Review visual akhir, gate G-01…G-12, catatan rilis (`docs/RELEASE-NOTES.md`), setup server dan worker ops (docs/07), PR rilis memaku image worker dan mencantumkan hash migrasi |
-| VS15 | Merged (gate PR hijau); CI `main` menunggu perbaikan KSR-06 | [#18](https://github.com/yusufarst/kasir-latansa/pull/18) | Remediasi akhir dan integritas data; lihat §3a. PR rilis #16 tidak disentuh dan tidak di-merge |
+| VS15 | Merged, CI hijau | [#18](https://github.com/yusufarst/kasir-latansa/pull/18), [#19](https://github.com/yusufarst/kasir-latansa/pull/19) | Remediasi akhir dan integritas data; lihat §3a. PR rilis #16 diperbarui oleh workflow, tidak di-merge |
 
 ## 3. Isu
 
@@ -45,9 +45,9 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | B1–B4 | Tinggi | SOLVED | Pemulihan: pindah database dan berkas | Rollback berkas dan database belum terbukti aman di semua jalur gagal; sekarang dijurnal, diverifikasi, dan tidak menghapus apa pun saat ragu (§3a) |
 | C1–C2 | Tinggi | SOLVED | Pemulihan: crash worker, transaksi berjalan | Fase belum tahan restart; transaksi yang sedang berjalan tidak dikuras sebelum pindah (§3a) |
 | D1 | Sedang | SOLVED | Impor produk | File yang sama bisa diimpor dua kali (produk dan stok awal ganda); keputusan pemilik D-11: tolak (§3a) |
-| KSR-02 (E1) | Sedang | SOLVED | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri; tereproduksi di CI VS15 dengan rekaman event, penyebab terbukti, diperbaiki di `components/ui/dropdown-menu.tsx`; uji deterministik dan uji berulang lulus di 2 run (§3a) |
-| F1 | Rendah | VERIFYING | Pipeline rilis | PR rilis buatan bot berstatus ACTION_REQUIRED; komentar dan dokumen workflow keliru (§3a) |
-| KSR-06 | Sedang | VERIFYING | Layar Kasir: stok di katalog | Setelah koreksi stok (juga penjualan, penerimaan, dll.) katalog layar Kasir bisa kembali ke stok lama: ETag katalog tidak ikut berubah saat stok berubah. Tersingkap oleh E2E-POS-05 di CI `main` (§3a) |
+| KSR-02 (E1) | Sedang | SOLVED | E2E-SHIFT-01 di phone | Menu chip shift tertutup sendiri; tereproduksi di CI VS15 dengan rekaman event, penyebab terbukti, diperbaiki di `components/ui/dropdown-menu.tsx`; uji deterministik dan uji berulang lulus di 4 run CI (§3a) |
+| F1 | Rendah | SOLVED | Pipeline rilis | PR rilis buatan bot berstatus ACTION_REQUIRED; komentar dan dokumen workflow keliru (§3a) |
+| KSR-06 | Sedang | SOLVED | Layar Kasir: stok di katalog | Setelah koreksi stok (juga penjualan, penerimaan, dll.) katalog layar Kasir bisa kembali ke stok lama: ETag katalog tidak ikut berubah saat stok berubah. Tersingkap oleh E2E-POS-05 di CI `main` (§3a) |
 | KSR-05 | Sedang | FIXED (#14) | HPP dan laba kotor | Stok yang masuk hanya lewat hitung stok (termasuk stok awal registrasi cepat), tanpa harga beli, terjual dengan HPP 0 tanpa tanda "HPP belum lengkap". Sekarang ditandai (cost_missing), sehingga laba kotor tidak terlalu tinggi dan muncul di perhatian Beranda |
 
 ### 3a. VS15 — remediasi akhir dan integritas data
@@ -82,16 +82,16 @@ Bukti utama: CI di PR [#18](https://github.com/yusufarst/kasir-latansa/pull/18) 
 - **Perbaikan:** `DropdownMenuContent` tidak menganggap tekanan pada pemicunya sendiri sebagai tekanan di luar menu (pemicu sudah membuka/menutup menu sendiri). Tanpa retry, jeda buatan, atau asersi yang dilemahkan.
 - **Verifikasi:** uji deterministik baru (animasi tutup diperpanjang agar tekanan selalu jatuh di jendela itu; phone mengulang urutan yang terekam, desktop menutup dengan Escape) dan uji berulang 12× phone / 4× desktop. Keduanya lulus di phone dan desktop pada run PR [48461354955](https://github.com/yusufarst/kasir-latansa/actions/runs/48461354955) (commit `6f0716e`, `gate` hijau) dan pada run `main` [48463375762](https://github.com/yusufarst/kasir-latansa/actions/runs/48463375762) (commit `3c63b40`).
 
-**KSR-06 — stok katalog layar Kasir kembali ke nilai lama (Sedang, VERIFYING)**
+**KSR-06 — stok katalog layar Kasir kembali ke nilai lama (Sedang, SOLVED)**
 - **Bukti:** run CI `main` [48463375762](https://github.com/yusufarst/kasir-latansa/actions/runs/48463375762) (commit `3c63b40`, isi kode identik dengan commit PR yang hijau): E2E-POS-05 di phone gagal tepat setelah koreksi stok. Snapshot halaman di log: toast "Stok … dikoreksi" tampil, tetapi kisi katalog kembali "Stok 3 pcs" dan keranjang "Stok tidak cukup (tersedia 3 pcs)", padahal stok di server 10. Uji yang sama juga gagal di run VS15 pertama (`4764557`) dan tidak pernah di log sebelum VS15.
 - **Penyebab (terbukti dari kode):** `catalog.index` memuat stok setiap produk, tetapi ETag-nya hanya versi katalog, dan versi itu tidak naik saat stok berubah (penjualan, retur, penerimaan, keluar barang, hitung, koreksi). Setelah koreksi layar memasang stok baru lalu memuat ulang katalog; server menjawab 304 dan browser memakai salinan lama dengan stok lama, yang menimpa stok baru. Bug ini sudah ada sejak katalog dibuat. Uji biasanya lulus hanya karena sempat melihat stok baru sebelum salinan lama masuk; perubahan waktu di VS15 membuat jendela itu lebih sering terlewat. Dampak bagi pengguna: angka stok dan tanda "Stok tidak cukup" di layar Kasir bisa basi sampai katalog berubah. Server tetap menolak penjualan yang melebihi stok (BR-16), jadi data tidak rusak.
 - **Perbaikan:** ETag katalog sekarang juga memuat id gerakan stok terakhir (`stock_movements`), dibaca sebelum datanya; setiap perubahan stok mengganti ETag, sementara 304 tetap dipakai bila tidak ada yang berubah.
-- **Verifikasi:** FT-PROD-01 diperluas: setelah penerimaan barang (versi katalog tetap), ETag lama mendapat 200 dengan stok baru, dan ETag baru mendapat 304. Kode lama menjawab 304 di langkah itu. E2E-POS-05 di CI PR lanjutan dan di `main`.
+- **Verifikasi:** FT-PROD-01 diperluas: setelah penerimaan barang (versi katalog tetap), ETag lama mendapat 200 dengan stok baru, dan ETag baru mendapat 304. Kode lama menjawab 304 di langkah itu. Lulus di run PR #19 [48484722277](https://github.com/yusufarst/kasir-latansa/actions/runs/48484722277) (703 Pest, 175 Playwright, E2E-POS-05 di phone dan desktop) dan di run `main` [48486774825](https://github.com/yusufarst/kasir-latansa/actions/runs/48486774825) (`aeacfc6`).
 
-**F1 — PR rilis ACTION_REQUIRED (Rendah, VERIFYING)**
+**F1 — PR rilis ACTION_REQUIRED (Rendah, SOLVED)**
 - **Bukti:** run `ci` untuk PR #16 dibuat GitHub (event `pull_request`, aktor `github-actions[bot]`) dan ditahan dengan kesimpulan `action_required`. Komentar workflow dan docs/07 menyatakan PR dari token workflow tidak memicu workflow: keliru.
 - **Perbaikan:** komentar dan docs/07 §2 dikoreksi; status `gate` di PR rilis tetap hanya dipasang setelah gate `ci` commit `main` yang dirilis, smoke image, E2E-POS-01 pada image dan push digest lulus, dan kini juga setelah dicek bahwa commit rilis hanya mengubah dua pin deploy. Tidak ada gate yang diganti dengan sukses tanpa syarat; menyetujui run `action_required` tetap boleh (mengulang CI penuh).
-- **Verifikasi tersisa:** setelah VS15 merged, workflow rilis harus memperbarui PR #16 ke commit `main` baru dan digest baru; dicek bahwa image pra-VS15 tidak lagi menjadi artefak rilis. PR #16 tidak di-merge.
+- **Verifikasi:** setelah VS15 merged, workflow `release` di `main` `3c63b40` berhenti dengan benar karena gate `ci` merah (KSR-06). Di `aeacfc6` run [48486774913](https://github.com/yusufarst/kasir-latansa/actions/runs/48486774913) lulus: image dibangun, smoke, E2E-POS-01, gate `ci` ditunggu, push digest, PR #16 diperbarui. PR #16 sekarang di commit `726ab4a` ("Release aeacfc6f110b"), hanya mengubah `deploy/Dockerfile` dan `deploy/ops/Dockerfile`, keduanya menunjuk `ghcr.io/yusufarst/kasir-latansa@sha256:251c12e82375a881ff6b16f904c3197c0a7c0a80229cee7066f48955c42e20e9` (tag `sha-aeacfc6f110b…`, label revisi = `aeacfc6`); status `gate`: "ci gate, image smoke and E2E-POS-01 passed on aeacfc6f110b". Migrasi: 15 tertunda, hash `84a4bf8dbe870a495f9a911c547c2e8acb52c9843d6da159c7936a8a89532f1c` (cocok dengan hitungan ulang). Image pra-VS15 (`sha256:11360e18…`) tidak lagi menjadi artefak rilis. Run `ci` buatan bot untuk PR #16 kembali `action_required`, sesuai dokumentasi baru. PR #16 tidak di-merge.
 
 ## 4. Perlindungan data production, backup dan pemulihan (VS12)
 
