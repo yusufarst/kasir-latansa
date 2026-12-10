@@ -55,9 +55,10 @@ Seluruh suite regresi, migrasi dari kosong dan dari database yang ada, kompatibi
 | B1–B4 | SOLVED | FT-RECOVERY-02 diperluas: rename kedua gagal, undo gagal, pertukaran berkas dan rollback gagal, `NUMBERING_FAILED`, `VERIFY_FAILED` (generasi restore) |
 | C1–C2 | SOLVED | Crash dan restart di setiap fase penting, `DRAIN_TIMEOUT`, alokasi yang sedang berjalan saat drain (dibuktikan lewat isi backup pra-pemulihan) |
 | D1 | SOLVED | FT-IMPORT-DUP (6 uji fitur) dan uji balapan tiga token pratinjau |
-| E1 / KSR-02 | SOLVED | Tereproduksi di CI dengan rekaman event; penyebab terbukti; perbaikan di `components/ui/dropdown-menu.tsx`; uji deterministik dan uji berulang lulus di 4 run (head PR #18, `main` `3c63b40`, head PR #19, `main` `aeacfc6`) |
+| E1 / KSR-02 | SOLVED | Tereproduksi di CI dengan rekaman event; penyebab terbukti; perbaikan di `components/ui/dropdown-menu.tsx`; uji deterministik dan uji berulang lulus di setiap run sejak perbaikan (head PR #18, `main` `3c63b40`, head PR #19, `main` `aeacfc6`, head PR #20, head PR #21, `main` `5576913`) |
 | F1 | SOLVED | Dokumentasi diperbaiki; cek pin deploy; workflow rilis memperbarui PR #16 dari `main` baru (§5.3) |
 | KSR-06 (baru) | SOLVED | ETag katalog tidak ikut perubahan stok, sehingga stok di layar Kasir bisa basi setelah koreksi. Tersingkap oleh E2E-POS-05 di `main` setelah #18. Diperbaiki di #19 dan FT-PROD-01 diperluas |
+| KSR-07 (baru) | SOLVED | Race di uji E2E-ROLE-01 (menu akun lewat keyboard), bukan di aplikasi: uji menekan ArrowDown lalu Enter tanpa menunggu, sementara Radix memindahkan fokus tombol panah lewat `setTimeout`. Tersingkap di CI PR handback #20. Diperbaiki di #21: uji menunggu fokus di setiap langkah (reproduksi lokal 1/60 → 0/60) |
 
 Rincian, penyebab dan perbaikan setiap temuan: [STATUS.md §3a](STATUS.md).
 
@@ -70,16 +71,20 @@ Rincian, penyebab dan perbaikan setiap temuan: [STATUS.md §3a](STATUS.md).
 | [48463375762](https://github.com/yusufarst/kasir-latansa/actions/runs/48463375762) | `3c63b40` (`main`, #18) | `checks` hijau; e2e merah di E2E-POS-05 (KSR-06); rilis menolak membangun |
 | [48484722277](https://github.com/yusufarst/kasir-latansa/actions/runs/48484722277) | `b735544` (head PR #19) | `gate` hijau; Pest 703, Playwright 175 |
 | [48486774825](https://github.com/yusufarst/kasir-latansa/actions/runs/48486774825) | `aeacfc6` (`main`, #19) | `gate` hijau |
-| [48486774913](https://github.com/yusufarst/kasir-latansa/actions/runs/48486774913) | `aeacfc6` | `release` hijau: build image, smoke (PostgreSQL 18, migrasi dari kosong, `/up`, `/version`, `kasir:integrity`), E2E-POS-01 pada image, push digest, PR rilis diperbarui |
+| [48486774913](https://github.com/yusufarst/kasir-latansa/actions/runs/48486774913) | `aeacfc6` | `release` hijau: build image, smoke (PostgreSQL 18, migrasi dari kosong, `/up`, `/version`, `kasir:integrity`), E2E-POS-01 pada image, push digest, PR rilis diperbarui (artefak ini kemudian diganti oleh build `5576913`) |
+| [48489177228](https://github.com/yusufarst/kasir-latansa/actions/runs/48489177228) | `37d59d9` (head PR #20, hanya dokumen) | `checks` hijau; e2e merah di E2E-ROLE-01 phone, admin (KSR-07, race di uji) |
+| [48492298487](https://github.com/yusufarst/kasir-latansa/actions/runs/48492298487) | `bcdb2a5` (head PR #21) | `gate` hijau; Pest 703, Playwright 175; E2E-ROLE-01 lulus di phone dan desktop |
+| [{{CI_MAIN}}](https://github.com/yusufarst/kasir-latansa/actions/runs/{{CI_MAIN}}) | `5576913` (`main`, #21) | `gate` hijau |
+| [{{REL_RUN}}](https://github.com/yusufarst/kasir-latansa/actions/runs/{{REL_RUN}}) | `5576913` | `release` hijau: build image, smoke, E2E-POS-01 pada image, push digest, PR rilis diperbarui |
 
 Gitleaks dijalankan sebelum setiap push dan di job `secrets` setiap run.
 
 ### 5.3 Artefak rilis
 
-- PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) sekarang di `726ab4a` ("Release aeacfc6f110b"). Commit itu hanya mengubah `deploy/Dockerfile` dan `deploy/ops/Dockerfile`.
-- Image web dan worker ops: `ghcr.io/yusufarst/kasir-latansa@sha256:251c12e82375a881ff6b16f904c3197c0a7c0a80229cee7066f48955c42e20e9`, dibangun dari `aeacfc6` (label revisi dan tag `sha-aeacfc6f110b…`).
-- Status `gate` di PR #16: "ci gate, image smoke and E2E-POS-01 passed on aeacfc6f110b".
-- Image pra-VS15 (`sha256:11360e18…`, `61807d0`) tidak lagi menjadi artefak rilis.
+- PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) sekarang di `{{PR16_HEAD}}` ("{{PR16_TITLE}}"). Commit itu hanya mengubah `deploy/Dockerfile` dan `deploy/ops/Dockerfile`.
+- Image web dan worker ops: `ghcr.io/yusufarst/kasir-latansa@{{DIGEST}}`, dibangun dari `5576913` (label revisi dan tag `sha-5576913b862e…`).
+- Status `gate` di PR #16: "{{GATE_DESC}}".
+- Build `aeacfc6` (`sha256:251c12e8…`, PR #16 di `726ab4a`) dan image pra-VS15 (`sha256:11360e18…`, `61807d0`) tidak lagi menjadi artefak rilis. Dari `aeacfc6` ke `5576913` hanya satu berkas uji yang berubah (`tests/e2e/role.spec.ts`, KSR-07); kode aplikasi, migrasi dan konfigurasi deploy sama.
 - Run `ci` buatan bot untuk PR #16 berstatus `action_required`. Ini perilaku GitHub untuk PR yang dibuat token workflow ([07 §2](07-DEPLOYMENT.md)). Menyetujuinya boleh; menandainya sukses secara manual tidak boleh.
 - **PR #16 tidak di-merge oleh VS15.** Merge berarti deploy production dan hanya atas otorisasi pemilik (D-08).
 
@@ -109,7 +114,7 @@ Gitleaks dijalankan sebelum setiap push dan di job `secrets` setiap run.
 
 ## 6. Syarat handback ke yusufarst (terpenuhi 2026-12-10)
 
-1. PR implementasi VS15 merged ke `main` dengan `gate` hijau: #18, lalu lanjutan #19. CI `main` hijau di `aeacfc6`.
+1. PR implementasi VS15 merged ke `main` dengan `gate` hijau: #18, lalu lanjutan #19 dan perbaikan uji #21 (KSR-07). CI `main` hijau di `5576913`.
 2. Dokumen ini, STATUS dan 08 §8 di `main` memuat hasil akhir, bukti CI, dampak migrasi, risiko tersisa, digest image dan hash migrasi PR rilis yang baru.
 3. Komentar akhir di issue #17 menautkan dokumen ini di `main`, dikirim setelah PR handback merged.
 4. Setelah handback eksekutor Aurra Beauty berhenti mengimplementasi Kasir dan tidak memulai deployment.
