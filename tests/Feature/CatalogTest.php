@@ -8,6 +8,7 @@ use App\Models\Unit;
 use App\Support\Catalog\CatalogVersion;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Permissions;
+use App\Support\Stock\Receiving;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -180,7 +181,7 @@ describe('FT-PROD-01', function () {
         $this->get("/products/{$product->id}/edit")->assertInertia(fn ($p) => $p->where('categories.0.id', $cat->id));
     });
 
-    it('serves the catalog with the version as ETag and looks up barcode before code', function () {
+    it('serves the catalog with the version and the latest stock movement as ETag and looks up barcode before code', function () {
         $a = Product::factory()->create(['code' => '12345', 'name' => 'A']);
         $b = Product::factory()->create(['code' => 'B-1', 'name' => 'B']);
         ProductBarcode::query()->create(['product_id' => $b->id, 'code' => '12345', 'created_by' => $this->admin->id]);
@@ -191,6 +192,15 @@ describe('FT-PROD-01', function () {
             ->and($response->json('version'))->toBe(CatalogVersion::current())
             ->and($response->json('products.1.barcodes.0.code'))->toBe('12345');
         $this->getJson('/catalog', ['If-None-Match' => $response->headers->get('ETag')])->assertStatus(304);
+
+        // A stock change is not a catalog change, but the catalog carries the stock: the old ETag no longer
+        // matches, so the screen gets the new stock instead of its cached copy (E2E-POS-05 after a correction).
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $a->id, 'entered_qty_milli' => 7_000, 'unit_cost' => 1_000]]));
+        expect(CatalogVersion::current())->toBe($response->json('version'));
+        $fresh = $this->getJson('/catalog', ['If-None-Match' => $response->headers->get('ETag')])->assertOk();
+        expect($fresh->headers->get('ETag'))->not->toBe($response->headers->get('ETag'))
+            ->and(collect($fresh->json('products'))->firstWhere('id', $a->id)['stockMilli'])->toBe(7_000);
+        $this->getJson('/catalog', ['If-None-Match' => $fresh->headers->get('ETag')])->assertStatus(304);
 
         $this->getJson('/catalog/lookup?code=12345')->assertOk()->assertJsonPath('product.id', $b->id)->assertJsonPath('match', 'barcode');
         $this->getJson('/catalog/lookup?code=b-1')->assertOk()->assertJsonPath('product.id', $b->id)->assertJsonPath('match', 'code');

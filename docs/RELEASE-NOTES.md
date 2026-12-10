@@ -26,7 +26,8 @@ No other P2 item was cut. FT-CONTRACT-01 lists the same cut (`tests/Feature/Cont
 - **Import:** a 5,000-row file takes about 11 seconds. Since VS15 a file whose content was imported before, and a row without a code or barcode whose name already exists or repeats in the file, are refused with the row numbers (D-11); such rows need a code or barcode, or must be removed.
 - **Numbering after a restore:** resolved in VS15. Floors are kept per printed prefix, so an outlet re-created with the same code or with a changed code never prints a number again; when the evidence is incomplete numbering stays blocked until the operator raises the floors from paper ([09 §8](09-DATA-PROTECTION.md#8-issuance-register-and-numbering-after-a-restore)).
 - **Recovery:** every failure path listed after VS12 is tested since VS15, with a crash at every phase; a recovery that cannot prove its state keeps maintenance on and keeps every copy for the operator ([09 §9](09-DATA-PROTECTION.md)).
-- **Shift chip menu on phones (KSR-02):** in CI the menu has closed itself while rendering; never reproduced on a device. Monitored ([STATUS](STATUS.md)).
+- **Shift chip menu on phones (KSR-02):** resolved in VS15. A press on the chip while its previous menu was still closing reopened it and closed it at once; reproduced in CI with an event record, fixed and covered by a deterministic test ([STATUS](STATUS.md)).
+- **Stock shown on the Kasir screen (KSR-06):** resolved in VS15. After a sale, receipt or correction the screen could bring back the stock it had cached, because the catalog ETag did not change with stock; it now does. The server always refused sales beyond stock (BR-16).
 
 ## Before go-live (not done by coding agents)
 

@@ -12,14 +12,19 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * catalog.index and catalog.lookup (docs/04 §9.9, IS-07, docs/02 §4): the outlet's active catalog with
- * the catalog version as its ETag, and the server fallback for a scanned code.
+ * the catalog version and the latest stock movement as its ETag, and the server fallback for a scanned code.
  */
 class CatalogController
 {
     public function index(Request $request, OutletContext $outlet): JsonResponse
     {
         $version = CatalogVersion::current();
-        $etag = '"catalog-'.$version.'-'.$outlet->id().'"';
+        // The catalog carries each product's stock, which the catalog version does not follow (it changes with
+        // products only). The ETag therefore also names the latest stock movement: after a sale, return,
+        // receipt, issue, count or correction the browser gets the new stock, never its cached copy. Both are
+        // read before the data, so a 304 never serves data older than what its ETag names.
+        $stockMark = (int) DB::table('stock_movements')->max('id');
+        $etag = '"catalog-'.$version.'-'.$stockMark.'-'.$outlet->id().'"';
         if (in_array($etag, $request->getETags(), true)) {
             return response()->json(null, 304)->setEtag($etag);
         }

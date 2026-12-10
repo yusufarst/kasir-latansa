@@ -20,7 +20,7 @@ The stack and versions are [COMMON-STANDARD §2](../COMMON-STANDARD.md#2-stack-a
 | Sign-in | Username (no e-mail field); optional TOTP 2FA (D-10) | Shop staff often have no work e-mail |
 | Authorization | Middleware and policies driven by [permissions.json](../contracts/permissions.json); feature flags remove permissions (R7); outlet scope (R1) | One contract, enforced on the server |
 | Commits | JSON command endpoints through `useCommit()` for the checkout family ([COMMON-STANDARD §14](../COMMON-STANDARD.md#14-extensions-register)) | Counter networks drop; a retry must never duplicate a sale |
-| Catalog | Client cache in memory and `localStorage`, with an ETag equal to the catalog version | Scan feedback ≤ 100 ms without the network |
+| Catalog | Client cache in memory and `localStorage`, with an ETag of the catalog version and the latest stock movement | Scan feedback ≤ 100 ms without the network |
 | Product photos | One photo per product ([COMMON-STANDARD §3.7](../COMMON-STANDARD.md#37-files-and-product-photos)): browser pre-shrink on a canvas, then `intervention/image` on `gd` writes `products/{sha256}.webp` (≤ 1600 px), `-thumb.webp` (320 px square) and Kasir's `-card.webp` (640 px square, COMMON-STANDARD §14) to the private files volume | The POS grid and the lists show photos; the card variant keeps the grid sharp on 2–3× screens |
 | Background work | No queue worker: `QUEUE_CONNECTION=sync`. One Coolify scheduled task runs `schedule:run` every minute for `app:backup-files` (03:30 WIB) and `app:prune` (04:00 WIB); Coolify schedules the database backups | Photos need a nightly off-server copy and cleanup; reports stay live queries |
 | Printing | Thermal receipts and barcode labels (P2) as Blade print views in a hidden iframe ([COMMON-STANDARD §9](../COMMON-STANDARD.md#9-printing-and-documents)) | Works with any OS-installed printer; no SDK |
@@ -127,7 +127,7 @@ deploy/Dockerfile     single FROM line pinning the released image digest (07)
 
 - **Catalog.**
   - `catalog.index` returns a compact product list: code, name, unit, decimals flag, price, sellable/active/track flags, and barcodes with pack factors.
-  - Its ETag equals the catalog version.
+  - Its ETag names the catalog version and the latest stock movement (KSR-06, VS15): the list carries each product's stock, which the catalog version does not follow, so a refresh after a sale, receipt or correction never gets a stale copy from the browser cache.
   - The client keeps the list in memory and in `localStorage` (`kasir.catalog.v1`). It refreshes on focus after 2 minutes, after each sale and on a lookup miss (04 §9.9).
   - Scan-to-line never waits for the network.
   - Each product also carries its category and `photo` (the hash or null) for the POS catalog grid; the images themselves load lazily from `products.photo`.
