@@ -119,7 +119,7 @@ Server steps are run by the Hostinger Agent (prompt in §12), or by the owner, w
 6. **Host paths** ([09 §3](09-DATA-PROTECTION.md#3-containers)), outside Docker volumes so that no deploy or cleanup removes them:
    - create `/srv/latansa/kasir/backups`, `/srv/latansa/kasir/incoming`, `/srv/latansa/kasir/ledger` and `/srv/latansa/kasir/control`, owner uid and gid 33 (`www-data` in the image), mode `0750`;
    - create `/srv/latansa/shared/locks` the same way only if it does not exist. If it exists (Latansa Jogja's ops worker), leave it unchanged and report its owner and mode.
-7. **Applications.** Both use the GitHub App source, branch `main`, build pack Dockerfile, destination `kasir-latansa-net`, auto-deploy on push with watch path `deploy/**`, and the same image digest through the release pull request.
+7. **Applications.** Both use the GitHub App source, branch `main`, build pack Dockerfile, destination `kasir-latansa-net`, auto-deploy on push with watch path `deploy/**`, and the same image digest through the release pull request. This is the only deployment trigger ([COMMON-STANDARD §0.2](../COMMON-STANDARD.md#02-deployment-first-overlay-2026-12-11) item 4): no workflow calls Coolify. While GitHub cannot reach Coolify’s webhook (dashboard behind an SSH tunnel), the deployment coordinator queues one deployment of the merged commit through the Coolify MCP after the owner-authorized merge.
 
    | | `kasir-latansa` (web) | `kasir-latansa-ops` (worker) |
    |---|---|---|
@@ -139,9 +139,9 @@ Server steps are run by the Hostinger Agent (prompt in §12), or by the owner, w
 
    The volume holds product photos and the private logo files `branding/lockup.svg` and `branding/mark.svg` that the owner copies in once (D-10).
 8. **Variables:** the §4 names for each application, with secrets generated on the server and stored only in Coolify. The web application never receives `OPS_DB_*`, `RECOVERY_DB_*` or the migrator password.
-9. **DNS:** confirm that no conflicting record or blocking CAA exists, then create only this record, pointing where the other subdomains point. Traefik obtains the certificate.
-10. **Shared deployment lock** ([COMMON-STANDARD §12.4](../COMMON-STANDARD.md#124-releases)): Server → Advanced → **Concurrent builds = 1**. It affects Latansa Jogja too, so it needs owner approval.
-11. **First release**, when the owner authorizes it ([09 §2](09-DATA-PROTECTION.md#2-database-identities), [09 §5](09-DATA-PROTECTION.md#5-schema-changes)):
+9. **DNS (owner, at Cloudflare):** the domain’s authoritative nameservers are Cloudflare’s, so a record in Hostinger’s DNS zone has no effect. Confirm that no conflicting record or blocking CAA exists, then create only `A kasir → <VPS IPv4>` with proxy status **DNS only** (Traefik obtains the certificate through the HTTP challenge; a proxied record needs SSL mode Full (strict) and is the owner’s later choice). Never change the root or `www`. Verify with a public resolver before the first release.
+10. **Shared deployment lock** ([COMMON-STANDARD §12.4](../COMMON-STANDARD.md#124-releases)): Server → Advanced → **Concurrent builds = 1**. It affects Latansa Jogja too, so it needs owner approval. *Done 2026-12-11 under the owner’s Phase 1 authorization.*
+11. **First release**, when the owner authorizes it ([09 §2](09-DATA-PROTECTION.md#2-database-identities), [09 §5](09-DATA-PROTECTION.md#5-schema-changes)), with the first-install bootstrap of [COMMON-STANDARD §0.2](../COMMON-STANDARD.md#02-deployment-first-overlay-2026-12-11) item 5 (Latansa Jogja has no deployed application yet; empty-database attestation instead of a pre-migration backup) and the pre-acceptance restriction of item 3 (Basic Auth on the route, set by the owner in Coolify, before the first deployment):
     1. Merge the first release pull request. The worker starts; the web application stays unhealthy (`/up` 503, empty database), which is expected.
     2. **Roles,** in the worker's terminal, with the Coolify superuser typed when asked:
        - `php artisan kasir:db-roles-sql | psql "host=<kasir-db internal host> dbname=kasir user=<superuser>"`;
@@ -212,6 +212,10 @@ Backups, external copies, recovery and the restore drill are the app's own, run 
 
 ## 8. Resources and monitoring
 
+- **Budget** ([COMMON-STANDARD §0.2](../COMMON-STANDARD.md#02-deployment-first-overlay-2026-12-11) item 6): 3 GB RAM and 40 GB storage for the whole project.
+  - Enforced memory limits: web 768 MB + database 768 MB + ops worker 512 MB = 2,048 MB; CPU 1 + 1 + 0.5 vCPU.
+  - The remaining ~1 GB of the RAM budget is headroom for a later limit increase, not an allocation.
+  - The 40 GB storage figure is a reservation and is **not enforced** (no volume or host-path quota); watch it here.
 - **After go-live, review:**
   - the limits from 02 §6 against container CPU and RAM in Coolify;
   - database size (an estimate of about 1 GB per year at 500 sales a day);

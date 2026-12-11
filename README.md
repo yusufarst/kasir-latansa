@@ -4,7 +4,7 @@ Point-of-sale and inventory web app for CV Latansa Jogjakarta: scanner-first sel
 
 **Status:** in implementation (from 2026-12-05) after the owner's approval of baseline v1.3 and the visual direction. Slices land in order; the progress log in [docs/08-EXECUTION.md §8](docs/08-EXECUTION.md#8-progress-log) is the current state. Not yet released to production.
 
-**Conforms to COMMON-STANDARD 1.6.0**, the baseline shared with Latansa Jogja: [COMMON-STANDARD.md](COMMON-STANDARD.md).
+**Conforms to COMMON-STANDARD 1.7.0**, the baseline shared with Latansa Jogja: [COMMON-STANDARD.md](COMMON-STANDARD.md).
 
 ## Documentation
 
