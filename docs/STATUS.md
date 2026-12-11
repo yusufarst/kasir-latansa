@@ -2,14 +2,14 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-12 00:45 WIB (Fase 1: endpoint webhook GitHub App terverifikasi)
+**Terakhir diperbarui:** 2026-12-12 02:30 WIB (Fase 1: GitHub App terhubung, INF-03 selesai, `APP_KEY` dan Basic Auth terpasang)
 
 ## 1. Ringkasan
 
 | Butir | Status |
 |---|---|
 | Status eksekusi | **FASE 1 INFRASTRUKTUR: RESOURCE KASIR SIAP TANPA DEPLOYMENT — MENUNGGU TINDAKAN PEMILIK (§3c).** Backend VS16 selesai; visual tetap DITOLAK pemilik (2026-12-11) |
-| Fase 1 (otorisasi pemilik 2026-12-11) | Strategi deployment-first ([COMMON-STANDARD §0.2](../COMMON-STANDARD.md#02-deployment-first-overlay-2026-12-11)): infrastruktur bersama → instalasi pertama Kasir → Jogja → deployment otomatis terkendali → overhaul Antigravity → penerimaan visual pemilik sebelum go-live operasional. Selesai: Concurrent builds = 1, firewall VPS tersinkron (hanya 22/80/443), DNS `kasir` dan `app`, network `kasir-latansa-net`, database `kasir-db` (berjalan, tanpa port publik), aplikasi `kasir-latansa` dan `kasir-latansa-ops` (belum pernah di-deploy), storage, variabel non-rahasia, limit. INF-01 dan INF-02 SOLVED. Endpoint webhook GitHub App `https://webhook.latansajogja.co.id` terverifikasi (auto-deploy tetap mati). INF-03 (sertifikat Origin Cloudflare lama untuk `kasir`) OPEN, harus beres sebelum deploy pertama. Rincian: §3c |
+| Fase 1 (otorisasi pemilik 2026-12-11) | Strategi deployment-first ([COMMON-STANDARD §0.2](../COMMON-STANDARD.md#02-deployment-first-overlay-2026-12-11)): infrastruktur bersama → instalasi pertama Kasir → Jogja → deployment otomatis terkendali → overhaul Antigravity → penerimaan visual pemilik sebelum go-live operasional. Selesai: Concurrent builds = 1, firewall VPS tersinkron (hanya 22/80/443), DNS `kasir` dan `app`, network `kasir-latansa-net`, database `kasir-db` (berjalan, tanpa port publik), aplikasi `kasir-latansa` dan `kasir-latansa-ops` (belum pernah di-deploy), storage, variabel non-rahasia, limit. INF-01 dan INF-02 SOLVED. Endpoint webhook GitHub App `https://webhook.latansajogja.co.id` terverifikasi (auto-deploy tetap mati). GitHub App terhubung (hanya 2 repo) dan kedua aplikasi Kasir memakainya; INF-03 SOLVED; `APP_KEY` dan Basic Auth terpasang; PR rilis #16 siap tetapi belum di-merge. Sisa sebelum deploy: `TRUSTED_PROXIES` (subnet network) dan keputusan INF-04. Rincian: §3c |
 | Reset pemilik 2026-12-11 | Tampilan kedua aplikasi **VISUAL REJECTED**; persetujuan visual dan palet lama dicabut (COMMON-STANDARD 1.6.0 §0.1). Executor Aurra Beauty mendapat otorisasi sementara untuk lanjutan backend saja; executor yusufarst siaga. Daftar keputusan dan REV-01…14: [OWNER-VISUAL-REJECTION](OWNER-VISUAL-REJECTION.md) |
 | Slice | 17 total (VS0–VS16). VS16: lanjutan backend setelah reset pemilik (kebenaran data, rentang tanggal, kontrak data Beranda, preview dan data demo, registri kemampuan, handoff Antigravity), tanpa redesain visual. Sebelumnya: VS15 baru: remediasi akhir dan integritas data (temuan preflight A1–F1), dikerjakan executor Aurra Beauty sampai handback (issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)) |
 | Merged ke `main` dan CI hijau | VS16: [#24](https://github.com/yusufarst/kasir-latansa/pull/24) dependensi keamanan, [#23](https://github.com/yusufarst/kasir-latansa/pull/23) VS16-B (`2a8239e`), [#22](https://github.com/yusufarst/kasir-latansa/pull/22) VS16-A (`fe8aab5`), [#25](https://github.com/yusufarst/kasir-latansa/pull/25) VS16-C (`d477439`), [#26](https://github.com/yusufarst/kasir-latansa/pull/26) VS16-D (`3aa22f4`). Sebelumnya 16: VS0–VS15. VS15: [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (10:18 WIB) lanjutan KSR-06 [#19](https://github.com/yusufarst/kasir-latansa/pull/19) (13:22 WIB) dan perbaikan uji KSR-07 [#21](https://github.com/yusufarst/kasir-latansa/pull/21) (14:20 WIB); CI `main` hijau di `5576913` |
@@ -74,15 +74,17 @@ Otorisasi pemilik 2026-12-11: persiapan infrastruktur dan perubahan dokumen non-
 | Aplikasi `kasir-latansa` (web) | SELESAI, **belum pernah di-deploy** | Domain `https://kasir.latansajogja.co.id`, port 8080, health check `/up`, limit 1 vCPU / 768 MB, base `/deploy`, watch path `deploy/**`, auto-deploy mati, post-deploy `php artisan kasir:integrity`, scheduled task `schedule:run` dibuat **nonaktif** |
 | Aplikasi `kasir-latansa-ops` (worker) | SELESAI, **belum pernah di-deploy** | Tanpa domain, limit 0,5 vCPU / 512 MB, base `/deploy/ops`, health check HTTP Coolify mati |
 | Storage | SELESAI | Satu volume file bersama untuk web dan ops, dan bind mount `/srv/latansa/kasir/*` serta `/srv/latansa/shared/locks` (ops). Bind mount Coolify tidak bisa read-only; pemisahan dijaga kode (docs/07 §3.1) |
-| Variabel | SEBAGIAN | Semua variabel non-rahasia docs/07 §4 terpasang. Rahasia (`APP_KEY`, password DB) dan `TRUSTED_PROXIES` diisi pemilik sebelum deploy pertama |
+| Variabel | SEBAGIAN | Semua variabel non-rahasia docs/07 §4 terpasang. `APP_KEY` terpasang 2026-12-12 di web dan worker (kunci yang sama, hanya runtime, tidak masuk build): dibuat skrip koordinator di memori dan dikirim langsung ke Coolify, tidak pernah tampil di chat, log atau GitHub; pemilik menyalinnya ke password manager. `TRUSTED_PROXIES` menunggu subnet `kasir-latansa-net` (tidak terbaca lewat API). Password DB menyusul langkah 11 docs/07 §3 (role dibuat saat rilis pertama) |
 | Deployment | TIDAK ADA | Daftar deployment Coolify kosong. Folder `deploy/` baru ada di PR rilis #16, jadi aplikasi tidak bisa dibangun sebelum rilis diotorisasi |
-| Sumber GitHub App | MENUNGGU PEMILIK | App `latansa-production-deployer` sudah dibuat di Coolify, kredensialnya belum (registrasi di GitHub belum diselesaikan). Sementara kedua aplikasi memakai sumber repo publik dengan auto-deploy mati; setelah registrasi, sumbernya diganti ke app ini (docs/07 §3.1) |
+| Sumber GitHub App | SELESAI | App `latansa-production-deployer` terdaftar dan terhubung; hanya bisa mengakses `kasir-latansa` dan `latansajogja` (daftar repository dari Coolify). Kedua aplikasi Kasir dipindah ke app ini 2026-12-12 dengan auto-deploy tetap mati; Coolify menerima perpindahan hanya bila app terhubung. Daftar deployment tetap kosong |
+| Basic Auth web | SELESAI, sementara | Aktif di `kasir-latansa` (user `latansa`), berlaku saat deploy pertama. Password awal dibuat skrip dan tidak pernah tampil; sesuai COMMON §0.2 butir 3 pemilik menggantinya dengan password sendiri di Coolify dan menyimpannya di password manager. Lihat INF-04 |
+| PR rilis #16 | SIAP, belum di-merge | "Release 5f50dd5336e0": gate hijau, image `sha256:c372ca5b…` bisa ditarik tanpa login dari GHCR, 15 migrasi dengan hash `84a4bf8d…` (tidak berubah), kode di luar `deploy/` identik dengan `main`. Merge, migrasi dan deploy tetap butuh otorisasi terpisah |
 | Metrik Sentinel | SELESAI | Diaktifkan pemilik. Data masuk tiap 5 menit: CPU 3–7%, memori ±1,2 GB dari 15,6 GB, disk 2,5% |
 | Destination `bantukasir-staging` | SELESAI | Dihapus pemilik. Destination tersisa: `coolify` (bawaan) dan `kasir-latansa-net` |
 | DNS lama `staging` | SELESAI | Dua record staging lama dihapus pemilik di Cloudflare; nama `staging`, `kasirstaging`, `bantukasir`, `multiplecorp` tidak lagi resolve. Sertifikat Let’s Encrypt lama untuk `staging` masih tersimpan di Traefik tanpa router (tidak dipakai, habis 2027-02-19); dibiarkan karena menghapusnya berarti menyunting penyimpanan sertifikat Traefik |
 | Folder host `/srv/latansa/kasir/*` | SELESAI | Dibuat pemilik dengan uid/gid 33 dan mode 0750, termasuk `/srv/latansa/shared/locks` |
 | Endpoint webhook GitHub App | SELESAI, terverifikasi | `https://webhook.latansajogja.co.id` (docs/07 §3.3). Sertifikat Let’s Encrypt valid sampai 2027-03-11. Hanya `POST /webhooks/source/github/events` sampai ke Coolify, dan permintaan tanpa tanda tangan atau dengan tanda tangan salah ditolak ("Invalid signature."). Callback registrasi dialihkan ke tunnel SSH pemilik. Path lain (`/`, `/login`, `/api`, `/mcp`, websocket, webhook GitLab/Stripe) mendapat 503 dari catch-all Coolify. Dari luar hanya port 22, 80, 443 terbuka; 8000 dan 18000 tertutup |
-| Sertifikat Origin Cloudflare lama | OPEN (INF-03) | Lihat di bawah |
+| Sertifikat Origin Cloudflare lama | SELESAI (INF-03) | Lihat di bawah |
 
 **INF-01 — server Coolify `localhost` tidak terjangkau** · Severity: tinggi · Status: **SOLVED** (2026-12-11)
 - Penyebab terkonfirmasi (pemilik): `PermitRootLogin no` menolak SSH internal Coolify ke host.
@@ -94,11 +96,17 @@ Otorisasi pemilik 2026-12-11: persiapan infrastruktur dan perubahan dokumen non-
 - Pemilik membuat `A kasir` dan `A app` ke IPv4 VPS di Cloudflare (DNS only, TTL otomatis). Record di zona Hostinger yang tidak aktif dibiarkan (tidak berpengaruh).
 - Bukti: resolver sistem menjawab IPv4 VPS untuk kedua nama. Verifikasi independen tertunda karena jaringan laptop; sertifikat TLS saat deploy pertama menjadi bukti akhir.
 
-**INF-03 — sertifikat Origin Cloudflare lama untuk `kasir`** · Severity: tinggi untuk rilis pertama (tidak memblokir webhook) · Status: **OPEN** (butuh pemilik)
+**INF-03 — sertifikat Origin Cloudflare lama untuk `kasir`** · Severity: tinggi untuk rilis pertama (tidak memblokir webhook) · Status: **SOLVED** (2026-12-12)
 - Bukti: Traefik menyajikan "CloudFlare Origin Certificate" (dibuat 2026-11-23, SAN `kasir.latansajogja.co.id` dan `kasirstaging.latansajogja.co.id`) untuk SNI `kasir`. Peninggalan pengaturan BantuKasir lama yang memakai proxy Cloudflare.
 - Dampak: DNS `kasir` sekarang DNS only, jadi browser akan menolak sertifikat itu. Traefik tidak meminta sertifikat Let’s Encrypt untuk domain yang sudah tercakup sertifikat pengguna, sehingga deploy pertama Kasir akan gagal HTTPS.
 - Tindakan pemilik: Coolify → Servers → localhost → Proxy → Dynamic Configurations, hapus hanya file yang mendefinisikan sertifikat itu (`tls.certificates`). Jangan hapus `latansa-github-webhook.yaml` atau file bawaan Coolify.
 - Verifikasi: SNI `kasir` tidak lagi menyajikan sertifikat Origin. Sertifikat Let’s Encrypt untuk `kasir` terbit saat deploy pertama.
+- Penyelesaian: pemilik menghapus `bantukasir-tls.yaml`. Bukti 2026-12-12: SNI `kasir` dan `kasirstaging` kini mendapat sertifikat default Traefik (wajar: belum ada router `kasir` sebelum deploy); `webhook` tetap Let’s Encrypt dan semua uji rute webhook lulus ulang. Sisa satu-satunya: sertifikat Let’s Encrypt lama `staging` tanpa router (habis 2027-02-19), dibiarkan.
+
+**INF-04 — smoke production di balik Basic Auth** · Severity: sedang · Status: **OPEN** (keputusan sebelum rilis pertama)
+- Bukti: `smoke.yml` memanggil `/up`, `/version` dan `/login` Kasir tanpa kredensial; Basic Auth Coolify berlaku untuk semua path, jadi smoke akan mendapat 401 selama pra-penerimaan.
+- Dampak: smoke G-07 setelah rilis pertama gagal walaupun aplikasi sehat. Health check container tidak terpengaruh (berjalan di dalam container, tanpa Traefik).
+- Pilihan: verifikasi G-07 manual oleh operator lewat browser pemilik selama Basic Auth aktif, atau smoke membaca kredensial dari secret GitHub (bertentangan dengan COMMON §0.2 butir 3). Usulan: manual sampai Basic Auth dicabut saat penerimaan.
 
 **Anggaran resource (COMMON-STANDARD §0.2 butir 6)**
 
@@ -290,9 +298,9 @@ Arti kolom: **Dok** = tertulis di repo; **Impl** = dibangun; **Runtime** = diuji
 Urutan lengkap: `docs/07-DEPLOYMENT.md` §3 (setup sekali) dan §5 (setiap rilis). Agent coding tidak memegang akses server, kata sandi database, atau kode pemulihan.
 
 1. **GitHub (kapan saja):**
-   - **G1:** Settings → Actions → General → izinkan GitHub Actions membuat pull request. Tanpa ini workflow rilis berhenti dengan HTTP 403 dan PR rilis tidak terbuat.
-   - **G3:** set package GHCR `kasir-latansa` menjadi **Public** dan tautkan ke repository.
-2. **Sisa Fase 1 (Coolify UI):** hapus konfigurasi sertifikat Origin Cloudflare lama (INF-03); selesaikan registrasi GitHub App dengan endpoint `https://webhook.latansajogja.co.id` dan pasang hanya di `kasir-latansa` dan `latansajogja`; sebelum deploy pertama isi `APP_KEY`, `TRUSTED_PROXIES` dan Basic Auth (docs/07 §3.1).
+   - **G1:** SELESAI (workflow rilis memperbarui PR #16 pada 2026-12-11).
+   - **G3:** SELESAI (digest PR #16 bisa ditarik dari GHCR tanpa login, 2026-12-12).
+2. **Sisa Fase 1 (Coolify UI, sekali duduk):** salin `APP_KEY` web ke password manager; ganti password Basic Auth `kasir-latansa` dengan password sendiri; baca subnet `kasir-latansa-net` di terminal server dan kirim ke koordinator untuk `TRUSTED_PROXIES` (docs/07 §3.1).
 3. **Otorisasi rilis pertama (D-08):** merge PR rilis atau minta agent merge. Lalu bersama operator: buat role database (Anda mengetik kata sandi superuser dan kata sandi migrator; simpan kata sandi migrator di password manager), jalankan `kasir:migrate`, `kasir:install`.
 4. **Setelah deploy pertama, di Pengaturan → Backup & Pemulihan:** atur kunci backup (kode pemulihan ditulis di kertas), buat backup sampai VERIFIED, simpan ke drive eksternal dan konfirmasi, jalankan **Uji pemulihan** (G-10).
 5. **Sebelum go-live:** uji perangkat nyata HW-01…HW-06 dan validasi UX (G-11), lalu keputusan go-live.
