@@ -1,0 +1,108 @@
+{
+    "$comment": "Synthetic example of GET /dashboard page props (docs/DASHBOARD-DATA-CONTRACTS.md). Fictional shop, people and figures; series trimmed to a few points. Shared Inertia props (auth, flash) are not shown. tests/Feature/ReportTest.php (FT-RPT-04) compares the real response's shape with this file.",
+    "executive": {
+        "composition": "executive",
+        "period": { "key": "this_month", "from": "2026-12-01", "to": "2026-12-11", "baselineFrom": "2026-11-01", "baselineTo": "2026-11-11" },
+        "range": {
+            "key": "this_month",
+            "from": "2026-12-01",
+            "to": "2026-12-11",
+            "days": 11,
+            "baselineFrom": "2026-11-01",
+            "baselineTo": "2026-11-11",
+            "baselineUntil": null,
+            "granularity": "day",
+            "partial": true,
+            "query": { "period": "this_month" },
+            "presets": ["today", "yesterday", "7d", "30d", "this_month", "last_month", "this_quarter", "this_year", "last_year"],
+            "maxDays": 366,
+            "earliest": "2020-01-01",
+            "error": null
+        },
+        "kpis": {
+            "net": { "value": 18425000, "baseline": 16980500 },
+            "transactions": { "value": 412, "baseline": 398 },
+            "average": { "value": 45303, "baseline": 43065 },
+            "cash": { "value": -15000, "baseline": 0, "closed": 2 },
+            "gross": { "value": 19120000, "baseline": 17450000 },
+            "discount": { "value": 455000, "baseline": 310000 },
+            "returns": { "value": 240000, "baseline": 159500 }
+        },
+        "summary": { "gross": 19120000, "discount": 455000, "returns": 240000, "net": 18425000, "transactions": 412, "average": 45303, "voided": 3, "voidedTotal": 86500 },
+        "trend": {
+            "unit": "day",
+            "points": [
+                { "label": "2026-12-01", "value": 1630000, "baseline": 1512000, "final": true },
+                { "label": "2026-12-02", "value": 1745500, "baseline": 1498000, "final": true },
+                { "label": "2026-12-11", "value": 920000, "baseline": 1610500, "final": false }
+            ]
+        },
+        "mix": {
+            "payments": [
+                { "method": "Tunai", "kind": "cash", "amount": 11250000 },
+                { "method": "QRIS", "kind": "noncash", "amount": 7175000 }
+            ],
+            "categories": [
+                { "category": "Kertas", "amount": 7920000 },
+                { "category": "Alat Tulis", "amount": 6105000 },
+                { "category": "Tanpa kategori", "amount": 4400000 }
+            ]
+        },
+        "top": [
+            { "productId": 1, "code": "P000001", "name": "Kertas HVS A4 70 gsm", "photo": "3f1c0b6e9a2d4c7f8e5b1a0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b", "unit": "rim", "qtyMilli": 96000, "amount": 4992000 },
+            { "productId": 3, "code": "P000003", "name": "Pulpen gel hitam 0,5 mm", "photo": null, "unit": "pcs", "qtyMilli": 410000, "amount": 1845000 }
+        ],
+        "attention": [
+            { "id": "HOME-ATTN-CASH", "count": 2, "total": -15000, "route": "shifts.index", "params": { "status": "CLOSED", "from": "2026-12-01", "to": "2026-12-11" } },
+            { "id": "HOME-ATTN-LOW", "count": 6, "outlet": null, "route": "stock.index", "params": { "filter": "low" } },
+            { "id": "HOME-ATTN-NOPIN", "count": 1, "route": "admin.users.index", "params": { "nopin": 1 } }
+        ],
+        "openShifts": [
+            { "id": 431, "status": "OPEN", "openedAt": "2026-12-11 00:58:12+00", "cashier": "Sari Kasir", "outlet": null, "expectedCash": 1285000 }
+        ],
+        "recent": [
+            { "number": "LTS1-261211-0042", "total": 57500, "at": "2026-12-11 03:41:09+00", "cashier": "Sari Kasir" }
+        ],
+        "costing": {
+            "cost": 13510000,
+            "profit": 4915000,
+            "missingLines": 0,
+            "missingProducts": 0,
+            "baseline": { "cost": 12480000, "profit": 4500500, "missingLines": 0, "missingProducts": 0 }
+        },
+        "stock": {
+            "tracked": 64,
+            "empty": 3,
+            "negative": 0,
+            "low": 6,
+            "inStock": { "numerator": 61, "denominator": 64 },
+            "value": 48210500,
+            "drilldown": { "route": "stock.index", "filters": ["low", "empty", "negative"] }
+        },
+        "can": { "reports": true, "sales": true, "shifts": true, "stock": true, "receive": true, "issue": true, "count": true, "products": true },
+        "setup": [
+            { "key": "device", "label": "Tes scanner & printer", "hint": "Coba scanner dan cetak struk uji di perangkat ini.", "done": null, "href": "/settings/device", "extra": null }
+        ],
+        "outlet": { "id": 1, "name": "Latansa Toko Utama" }
+    },
+    "operational": {
+        "composition": "operational",
+        "date": "2026-12-11",
+        "queues": [
+            { "id": "HOME-ATTN-LOW", "count": 6, "outlet": null, "route": "stock.index", "params": { "filter": "low" } },
+            { "id": "HOME-OPS-NOPHOTO", "count": 18, "route": "products.index", "params": { "status": "active", "sellable": 1, "nophoto": 1 } },
+            { "id": "HOME-ATTN-CASH", "count": 1, "total": -5000, "route": "shifts.show", "params": { "shift": 412 } }
+        ],
+        "openShifts": [
+            { "id": 431, "status": "OPEN", "openedAt": "2026-12-11 00:58:12+00", "cashier": "Sari Kasir", "outlet": null, "expectedCash": 1285000 }
+        ],
+        "documents": [
+            { "type": "TB", "number": "TB-LTS1-261210-0003", "date": "2026-12-10", "at": "2026-12-10 07:15:44+00", "supplier": "CV Contoh Grosir", "reason": null }
+        ],
+        "can": { "reports": true, "sales": true, "shifts": true, "stock": true, "receive": true, "issue": true, "count": true, "products": true },
+        "setup": [
+            { "key": "device", "label": "Tes scanner & printer", "hint": "Coba scanner dan cetak struk uji di perangkat ini.", "done": null, "href": "/settings/device", "extra": null }
+        ],
+        "outlet": { "id": 1, "name": "Latansa Toko Utama" }
+    }
+}

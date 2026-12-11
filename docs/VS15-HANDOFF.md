@@ -120,3 +120,32 @@ Gitleaks dijalankan sebelum setiap push dan di job `secrets` setiap run.
 4. Setelah handback eksekutor Aurra Beauty berhenti mengimplementasi Kasir dan tidak memulai deployment.
 
 Produksi tetap **NO-GO** sampai review kedua independen, persiapan server, otorisasi pemilik, verifikasi backup production dan uji perangkat/UX selesai.
+
+## 7. VS16 — otorisasi sementara setelah reset pemilik (2026-12-11)
+
+Pemilik mengotorisasi lanjutan **backend saja** yang sementara dan eksklusif oleh eksekutor Aurra Beauty. Eksekutor yusufarst siaga. Aktivasi tercatat di issue #17 (2026-12-11).
+
+- **Lingkup:**
+  - perbaikan kebenaran data (KSR-08, KSR-09);
+  - rentang tanggal Beranda dan Laporan;
+  - kontrak data Beranda;
+  - keandalan preview dan data demo sintetis;
+  - registri kemampuan;
+  - dokumen handoff untuk overhaul frontend light mode oleh Antigravity.
+- **Di luar lingkup:**
+  - redesain visual;
+  - merge PR rilis #16;
+  - deployment dan perubahan server;
+  - akses database production;
+  - repository Latansa Jogja.
+- **Hasil:**
+  - PR #22, #23, #24, #25 dan #26;
+  - ringkasan di `docs/STATUS.md` §3b dan 08 §8;
+  - titik awal Antigravity: `docs/ANTIGRAVITY-FRONTEND-HANDOFF.md`.
+- **Selesai bila:**
+  - semua PR VS16 merged dengan `gate` hijau;
+  - komentar checkpoint akhir di issue #17 memuat versi dan SHA-256 COMMON-STANDARD 1.6.0.
+
+  Setelah itu eksekutor Aurra Beauty kembali berhenti mengimplementasi Kasir. Koordinasi deployment kembali ke eksekutor yusufarst.
+
+Produksi tetap **NO-GO**: tampilan ditolak pemilik, rilis butuh otorisasi pemilik.

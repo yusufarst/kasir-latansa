@@ -60,7 +60,8 @@ class UserController
                     'roleLabel' => $u->roleEnum()->label(),
                     'isActive' => $u->is_active,
                     'hasPin' => $u->hasPin(),
-                    'needsPin' => in_array($u->role, ['owner', 'admin'], true) && ! $u->hasPin(),
+                    // The role approves with a PIN (owner, admin); hasPin says whether it is set (REV-09).
+                    'needsPin' => in_array($u->role, ['owner', 'admin'], true),
                     'outlets' => $u->isOwner() ? ['Semua outlet'] : $u->outlets->pluck('code')->all(),
                     'lastLoginAt' => $u->last_login_at?->toIso8601String(),
                 ])->all(),

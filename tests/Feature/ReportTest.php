@@ -437,3 +437,107 @@ describe('FT-RPT-03 periods and stock health (VS16-B)', function () {
         expect($this->actingAs($this->owner)->get('/dashboard')->viewData('page')['props']['stock']['value'])->toBe($value)->toBeGreaterThan(0);
     });
 });
+
+/*
+ * FT-RPT-04 (VS16-D): the Beranda props keep the shape of contracts/dashboard.example.json, the synthetic
+ * example of docs/DASHBOARD-DATA-CONTRACTS.md. Keys and JSON types must match; null is allowed either way
+ * (nullable figures); list items may omit keys that only some example items carry (optional keys).
+ */
+function dashboardShapeDiff(mixed $example, mixed $actual, string $path = '$', bool $extraAllowed = false): array
+{
+    $type = fn (mixed $v): string => match (true) {
+        $v === null => 'null', is_bool($v) => 'bool', is_int($v) => 'int', is_string($v) => 'string',
+        is_array($v) && array_is_list($v) && $v !== [] => 'list', is_array($v) => 'object', default => gettype($v),
+    };
+    // Link parameters are free-form per target list; nullable values match any type.
+    if ($example === null || $actual === null || preg_match('/\.(params|query)$/', $path) === 1) {
+        return [];
+    }
+    if (is_array($example) && array_is_list($example) && $example !== []) {
+        if (! is_array($actual) || ! array_is_list($actual)) {
+            return ["$path: expected a list, got {$type($actual)}"];
+        }
+        $items = array_filter($example, 'is_array');
+        if ($items === []) {
+            $diffs = [];
+            foreach ($actual as $i => $value) {
+                if ($type($value) !== $type($example[0]) && $value !== null) {
+                    $diffs[] = "{$path}[$i]: expected {$type($example[0])}, got {$type($value)}";
+                }
+            }
+
+            return $diffs;
+        }
+        $keys = array_unique(array_merge(...array_map('array_keys', $items)));
+        $required = array_values(array_intersect(...array_map('array_keys', array_values($items))));
+        $diffs = [];
+        foreach ($actual as $i => $item) {
+            if (! is_array($item)) {
+                $diffs[] = "{$path}[$i]: expected an object";
+
+                continue;
+            }
+            foreach (array_diff($required, array_keys($item)) as $missing) {
+                $diffs[] = "{$path}[$i].$missing: missing";
+            }
+            foreach (array_diff(array_keys($item), $keys) as $extra) {
+                $diffs[] = "{$path}[$i].$extra: not in the example";
+            }
+            foreach ($item as $key => $value) {
+                $model = collect($items)->first(fn ($e) => array_key_exists($key, $e) && $e[$key] !== null);
+                if ($model !== null) {
+                    array_push($diffs, ...dashboardShapeDiff($model[$key], $value, "{$path}[$i].$key"));
+                }
+            }
+        }
+
+        return $diffs;
+    }
+    if (is_array($example)) {
+        if (! is_array($actual) || ($actual !== [] && array_is_list($actual))) {
+            return ["$path: expected an object, got {$type($actual)}"];
+        }
+        $diffs = [];
+        foreach ($example as $key => $value) {
+            if (! array_key_exists($key, $actual)) {
+                $diffs[] = "$path.$key: missing";
+            } else {
+                array_push($diffs, ...dashboardShapeDiff($value, $actual[$key], "$path.$key"));
+            }
+        }
+        if (! $extraAllowed) {
+            foreach (array_diff(array_keys($actual), array_keys($example)) as $extra) {
+                $diffs[] = "$path.$extra: not in the example";
+            }
+        }
+
+        return $diffs;
+    }
+
+    return $type($example) === $type($actual) ? [] : ["$path: expected {$type($example)}, got {$type($actual)}"];
+}
+
+describe('FT-RPT-04 Beranda data contract (VS16-D)', function () {
+    it('keeps the shape of contracts/dashboard.example.json for the Owner and Admin Operasional', function () {
+        reportDataset();
+        config(['kasir.flags.KASIR_COSTING' => 'on']); // every figure of the example is present
+        $example = json_decode((string) file_get_contents(base_path('contracts/dashboard.example.json')), true, flags: JSON_THROW_ON_ERROR);
+
+        $owner = $this->actingAs($this->owner)->get('/dashboard?period=this_month')->assertOk()->viewData('page')['props'];
+        $admin = $this->actingAs($this->admin)->get('/dashboard')->assertOk()->viewData('page')['props'];
+
+        // Shared Inertia props (auth, flash, …) sit beside the page props at the top level only.
+        expect(dashboardShapeDiff($example['executive'], $owner, extraAllowed: true))->toBe([])
+            ->and(dashboardShapeDiff($example['operational'], $admin, extraAllowed: true))->toBe([])
+            ->and($owner['composition'])->toBe('executive')->and($admin['composition'])->toBe('operational')
+            // The dataset fills the lists the comparison walks through.
+            ->and($owner['top'])->not->toBeEmpty()->and($owner['recent'])->not->toBeEmpty()->and($owner['openShifts'])->not->toBeEmpty();
+    });
+
+    it('reports a changed key or type as a difference', function () {
+        $example = ['a' => 1, 'b' => ['x' => 'y'], 'c' => [['n' => 1, 'o' => 'p'], ['n' => 2]]];
+        expect(dashboardShapeDiff($example, ['a' => 1, 'b' => ['x' => 'z'], 'c' => [['n' => 3]]]))->toBe([])
+            ->and(dashboardShapeDiff($example, ['a' => 1.5, 'b' => ['x' => 'y'], 'c' => []]))->toBe(['$.a: expected int, got double'])
+            ->and(dashboardShapeDiff($example, ['a' => 1, 'b' => [], 'c' => [['o' => 'p']], 'd' => 0]))->toBe(['$.b.x: missing', '$.c[0].n: missing', '$.d: not in the example']);
+    });
+});
