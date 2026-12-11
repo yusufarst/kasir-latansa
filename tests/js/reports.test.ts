@@ -1,8 +1,12 @@
 // Beranda and Laporan helpers (BR-30 presentation): WIB period presets, the 366-day limit, comparison labels.
 import { describe, expect, it } from 'vitest';
 
+import { formatMonth } from '@/lib/format';
 import {
     addDays,
+    BASELINE_LABEL,
+    PERIOD_LABEL,
+    periodHeading,
     compactMoney,
     detectPreset,
     inclusiveDays,
@@ -97,5 +101,37 @@ describe('queue labels (contract wording)', () => {
         expect(queueText({ id: 'HOME-ATTN-COUNT', count: 1, route: 'stock.counts.show', params: {} }).before).toBe(
             'Hitung stok menunggu posting',
         );
+    });
+});
+
+describe('Beranda periods (VS16-B)', () => {
+    it('names every server preset and its comparison', () => {
+        const keys = [
+            'today',
+            'yesterday',
+            '7d',
+            '30d',
+            'this_month',
+            'last_month',
+            'this_quarter',
+            'this_year',
+            'last_year',
+            'custom',
+        ] as const;
+        for (const key of keys) {
+            expect(PERIOD_LABEL[key]).toMatch(/\S/);
+            expect(BASELINE_LABEL[key]).toMatch(/\S/);
+        }
+    });
+
+    it('writes the context line without "terakhir" for calendar periods', () => {
+        expect(periodHeading('7d', '2026-12-05', '2026-12-11')).toMatch(/^7 hari terakhir · /);
+        expect(periodHeading('this_month', '2026-12-01', '2026-12-11')).toMatch(/^Bulan ini · /);
+        expect(periodHeading('custom', '2026-11-01', '2026-11-30')).toMatch(/^Rentang tanggal · /);
+    });
+
+    it('names a monthly trend bucket', () => {
+        expect(formatMonth('2026-12')).toBe('Desember 2026');
+        expect(formatMonth('2025-01')).toBe('Januari 2025');
     });
 });
