@@ -18,6 +18,10 @@ return [
     'demo_password' => env('DEMO_PASSWORD'),
     'demo_pin' => env('DEMO_PIN'),
 
+    // Days of synthetic history ShowcaseSeeder simulates for the preview dataset (the main outlet gets all
+    // of them, the second outlet up to the last 92). Tests set a short span; ShowcaseSeeder never runs in production.
+    'showcase_days' => (int) env('KASIR_SHOWCASE_DAYS', 425),
+
     // Whole-transaction attempts on a deadlock or serialization failure (docs/03 §5, App\Support\Tx).
     'tx_attempts' => 3,
 
