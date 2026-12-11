@@ -31,6 +31,12 @@ origin="$(bash .devcontainer/preview-origin.sh)"
 
 npm run build
 php artisan migrate --force
-php artisan db:seed --class='Database\Seeders\PreviewSeeder' --force | tee -a storage/logs/demo-accounts.txt
+# An already seeded preview is kept as it is (db:seed itself refuses a database that holds sales).
+if [ "$(PGPASSWORD=preview-only psql -h db -U kasir -d kasir -tAc 'SELECT EXISTS (SELECT 1 FROM sales)')" = "t" ]; then
+    echo "Data demo sudah ada; tidak diubah."
+else
+    php artisan db:seed --class='Database\Seeders\PreviewSeeder' --force | tee -a storage/logs/demo-accounts.txt
+fi
+touch storage/logs/demo-accounts.txt
 chmod 600 storage/logs/demo-accounts.txt
 echo "Pratinjau siap: $origin (port 8000, privat). Akun demo ada di storage/logs/demo-accounts.txt (data sintetis)."
