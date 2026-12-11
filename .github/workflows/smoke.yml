@@ -68,4 +68,5 @@ jobs:
 
       - name: Sibling not deployed yet
         if: env.SIBLING_DEPLOYED != 'true'
-        run: echo "::notice::G-08 skipped: Latansa Jogja is not deployed yet (deployment-first, COMMON-STANDARD §0.2)."
+        run: |
+          echo "::notice::G-08 skipped: Latansa Jogja is not deployed yet (deployment-first, COMMON-STANDARD §0.2)."
