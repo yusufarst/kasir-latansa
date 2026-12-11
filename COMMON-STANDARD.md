@@ -1,6 +1,6 @@
 # COMMON-STANDARD — shared baseline for Latansa applications
 
-**Version 1.6.0 · 2026-12-11** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: planning baseline, owner review pending.
+**Version 1.7.0 · 2026-12-11** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: in force; the overlays of §0.1 and §0.2 take precedence over the sections they name.
 
 This file owns everything the two applications share:
 - principles;
@@ -35,6 +35,41 @@ The owner rejected the visual design of both apps on 2026-12-11 (**VISUAL REJECT
 6. **Preview origin (§12.6).** A preview's public origin is configured explicitly (written from the platform's own variables) and applied to every generated URL, redirect and asset; it is never taken from a forwarded header and is ignored in production. No `localhost` reaches the browser.
 7. **Date ranges (§5.5).** Dashboards and reports offer the presets today, yesterday, 7 and 30 days, this and last month, this quarter, this and last year, and a custom inclusive range of business dates (WIB) of at most 366 days, validated on the server with Indonesian messages; comparisons use the preceding period of the same length; aggregates stay bounded.
 8. **Branding (§6.4).** The original logo is provisioned privately (never in a public repository, its history, images or CI artifacts); without it, branding is not passed and no substitute logo is drawn.
+
+### 0.2 Deployment-first overlay (2026-12-11)
+
+The owner chose to install both apps on the server before the frontend overhaul, so that the overhaul is reviewed on the real infrastructure. These rules take precedence over the sections they name and over §0.1 item 4 where they meet it.
+
+1. **Language (all sections, every agent).** All owner-facing communication is Indonesian: answers, narration before, during and after tool use, task lists, progress updates, warnings, questions, checkpoints, final reports, messages between sessions and between agents, worker reports passed to the owner, owner-facing documents (`docs/STATUS.md`) and the application UI. Code, commands, identifiers, contracts, technical documents and tool output stay in their language and are explained in Indonesian when shown to the owner. Every delegated agent receives this rule.
+2. **Order.**
+   1. Shared infrastructure.
+   2. Kasir Latansa first install, then verification.
+   3. Latansa Jogja first install, then verification.
+   4. Controlled automatic deployment (item 4).
+   5. Antigravity frontend overhaul.
+   6. The owner's visual acceptance (§0.1 item 4) **before operational go-live**.
+
+   One build or deployment at a time (§12.4 item 3).
+3. **Pre-acceptance installation.**
+   - A first install before final acceptance is **pre-acceptance only**: no real business use, no staff accounts beyond the Owner, no synthetic or demo data in production (§12.6), and access restricted until the owner's final acceptance.
+   - Restriction: Coolify HTTP Basic Auth on the app's route, with credentials the owner sets in the Coolify UI and keeps in a password manager; or the app stays stopped between reviews. Never credentials in chat, in a repository or in an agent's hands.
+   - Each first install still needs the owner's explicit release authorization, and its migration a separate authorization (§12.4, §12.10).
+4. **Controlled automatic deployment (§12.3, §12.4).**
+   - **One trigger only:** the Coolify GitHub App source's push event on `main`, filtered by the watch path `deploy/**`. Only the release pull request changes `deploy/**`, and the release workflow opens it only after green CI, with the image pinned by digest; so documentation and other commits never deploy.
+   - No GitHub Actions job calls Coolify, no Coolify token is stored in GitHub, and no second webhook or scheduled deployment exists.
+   - Merging the release pull request remains the release authorization (§12.4 item 2). A standing authorization to merge release pull requests without asking is a proposal, not active, until the owner approves it after both first releases are stable; migrations, money and stock logic, authorization, data deletion or restore, backup policy, infrastructure, DNS, firewall and cost always need their own authorization.
+   - **Webhook delivery.** The Coolify dashboard is reachable only through an SSH tunnel, so GitHub cannot deliver the push event yet. Until the owner decides otherwise, the deployment coordinator queues the deployment through the Coolify MCP after the owner-authorized merge (one deployment, the merged commit). Opening only Coolify's GitHub webhook path on a dedicated hostname, with the dashboard kept closed, is the owner's security decision.
+5. **First-install bootstrap (§12.4 item 4).** For an app whose production database has never been migrated:
+   - the sibling condition is "the sibling's `/up` answers, or the sibling has no deployed application";
+   - the backup condition is replaced by an empty-database attestation (the migration runner reports every migration pending and the schema holds no application table), and the first verified backup is made right after migration and installation, before any business data;
+   - everything else stays: owner release authorization, separate migration authorization with the hash compared, the migration runner, Concurrent builds 1, Kasir first. A gate that cannot be met this way stops the release; it is never skipped silently.
+6. **Resource budgets (§12.8).**
+   - Per project, in total: Kasir Latansa 3 GB RAM and 40 GB storage; Latansa Jogja 3 GB and 40 GB; Pranata UNY 3 GB and 40 GB **reserved only, not deployed**. The remainder of the server is kept for the operating system, Coolify, Traefik, Sentinel, the internal databases, backups and spikes.
+   - **Enforced:** container memory and CPU limits in Coolify; the sum of each project's limits stays within its RAM budget.
+   - **Not enforced:** storage. Docker volumes and host paths have no quota on this server, so the 40 GB figures are planning reservations, watched through Coolify's disk alert (80 %) and the apps' own disk warnings. A report never calls a reservation a limit.
+   - The server has no swap; container memory limits keep an out-of-memory kill inside the offending container. Adding swap is an operating-system change for the owner or the Hostinger Agent.
+   - No image builds on the server or on the owner's laptop: images come from CI (§12.2).
+7. **Infrastructure agents (§12.7).** Within a phase the owner has authorized, the deployment coordinator session may change Coolify through the Coolify MCP, whose token has no root, delete or sensitive-read ability, and the VPS firewall through the Hostinger Connector. It never holds database credentials or production data (§12.10), never runs destructive operations, and reports every change. The domain's authoritative DNS is at Cloudflare, outside the agents' reach: DNS records are created by the owner.
 
 ## 1. Principles
 
@@ -1193,3 +1228,4 @@ The volume and scheduler entries Latansa Jogja had registered in §14 are now sh
 | 1.4.1 | 2026-12-05 | Owner-approved technical UX amendment: a toast never covers a sticky action bar or the primary action (§5.4); preview overlays below the strip, no other strip controls, preview-only controls never in production (§13.3); adaptive model routing (§13) |
 | 1.5.0 | 2026-12-05 | Owner's production data protection directive: database identities and start-up without migrations (§12.3), migration authorization (§12.4), app packages and external copies (§12.5), names (§12.9), production data protection (§12.10); scanner timing and the burst test helper (§8); code graph tool (§13.1) |
 | 1.6.0 | 2026-12-11 | Owner reset overlay (§0.1): visual rejection and new palettes per app, light only, icon rail, freedom with invariants, milestone acceptance on the real app, synthetic demo data, preview origin, date ranges, private branding |
+| 1.7.0 | 2026-12-11 | Owner's Phase 1 infrastructure authorization, deployment-first overlay (§0.2): Indonesian owner communication everywhere, install order, pre-acceptance installation with restricted access, one controlled deployment trigger, first-install bootstrap, project resource budgets with enforced limits kept apart from storage reservations and the Pranata UNY reservation, infrastructure agents and DNS at Cloudflare; header status corrected |

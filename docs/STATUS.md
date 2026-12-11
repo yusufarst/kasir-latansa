@@ -2,23 +2,24 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-11 15:10 WIB (VS16: reset pemilik, backend untuk overhaul frontend Antigravity)
+**Terakhir diperbarui:** 2026-12-11 20:30 WIB (Fase 1: persiapan infrastruktur, COMMON-STANDARD 1.7.0)
 
 ## 1. Ringkasan
 
 | Butir | Status |
 |---|---|
-| Status eksekusi | **VS16 BACKEND SELESAI — SIAP UNTUK OVERHAUL FRONTEND LIGHT MODE OLEH ANTIGRAVITY. VISUAL DITOLAK PEMILIK (2026-12-11)** |
+| Status eksekusi | **FASE 1 INFRASTRUKTUR BERJALAN — TERBLOKIR (INF-01, INF-02).** Backend VS16 selesai; visual tetap DITOLAK pemilik (2026-12-11) |
+| Fase 1 (otorisasi pemilik 2026-12-11) | Strategi deployment-first ([COMMON-STANDARD §0.2](../COMMON-STANDARD.md#02-deployment-first-overlay-2026-12-11)): infrastruktur bersama → instalasi pertama Kasir → Jogja → deployment otomatis terkendali → overhaul Antigravity → penerimaan visual pemilik sebelum go-live operasional. Selesai: Concurrent builds = 1, firewall VPS tersinkron (hanya 22/80/443), project Coolify `kasir-latansa` (environment `production`, kosong). Terblokir: server Coolify tidak terjangkau (INF-01), DNS di Cloudflare (INF-02). Rincian: §3c |
 | Reset pemilik 2026-12-11 | Tampilan kedua aplikasi **VISUAL REJECTED**; persetujuan visual dan palet lama dicabut (COMMON-STANDARD 1.6.0 §0.1). Executor Aurra Beauty mendapat otorisasi sementara untuk lanjutan backend saja; executor yusufarst siaga. Daftar keputusan dan REV-01…14: [OWNER-VISUAL-REJECTION](OWNER-VISUAL-REJECTION.md) |
 | Slice | 17 total (VS0–VS16). VS16: lanjutan backend setelah reset pemilik (kebenaran data, rentang tanggal, kontrak data Beranda, preview dan data demo, registri kemampuan, handoff Antigravity), tanpa redesain visual. Sebelumnya: VS15 baru: remediasi akhir dan integritas data (temuan preflight A1–F1), dikerjakan executor Aurra Beauty sampai handback (issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)) |
 | Merged ke `main` dan CI hijau | VS16: [#24](https://github.com/yusufarst/kasir-latansa/pull/24) dependensi keamanan, [#23](https://github.com/yusufarst/kasir-latansa/pull/23) VS16-B (`2a8239e`), [#22](https://github.com/yusufarst/kasir-latansa/pull/22) VS16-A (`fe8aab5`), [#25](https://github.com/yusufarst/kasir-latansa/pull/25) VS16-C (`d477439`), [#26](https://github.com/yusufarst/kasir-latansa/pull/26) VS16-D (`3aa22f4`). Sebelumnya 16: VS0–VS15. VS15: [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (10:18 WIB) lanjutan KSR-06 [#19](https://github.com/yusufarst/kasir-latansa/pull/19) (13:22 WIB) dan perbaikan uji KSR-07 [#21](https://github.com/yusufarst/kasir-latansa/pull/21) (14:20 WIB); CI `main` hijau di `5576913` |
 | Dikerjakan, belum merged | – |
 | Belum dikerjakan | Overhaul frontend light mode (Antigravity, mulai dari [ANTIGRAVITY-FRONTEND-HANDOFF](ANTIGRAVITY-FRONTEND-HANDOFF.md)); logo privat belum disediakan di sesi cloud ([PREVIEW-GUIDE](PREVIEW-GUIDE.md) §7). Setelah itu, seperti sebelumnya: setup server, rilis pertama dan go-live, semuanya atas otorisasi pemilik) |
 | Progres aktual | Backend VS16: semua merged (A, B, C, D dan dependensi). Run akhir #26 [48747435373](https://github.com/yusufarst/kasir-latansa/actions/runs/48747435373): 752 Pest, 178 Playwright. Frontend: **ditolak**, menunggu overhaul. VS0–VS15: 16/16 merged dan terverifikasi CI. Terverifikasi di production: **0%** |
-| Tugas sekarang | Tidak ada implementasi Kasir oleh executor Aurra Beauty: VS16 selesai, checkpoint di issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17), [VS15-HANDOFF](VS15-HANDOFF.md) §7 |
-| Tugas berikutnya | Antigravity: overhaul frontend light mode dengan data dan invarian tetap utuh. Rilis tetap terpisah; executor yusufarst: review kedua, lalu PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) (image dari `5576913`) hanya atas otorisasi pemilik, termasuk otorisasi migrasi terpisah |
+| Tugas sekarang | Koordinator deployment (akun yusufarst) adalah penulis tunggal repo ini selama Fase 1 (issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)). Executor Aurra Beauty tidak aktif |
+| Tugas berikutnya | Antigravity: overhaul frontend light mode dengan data dan invarian tetap utuh. Rilis tetap terpisah; executor yusufarst: review kedua, lalu PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) ("Release 3aa22f4c12c8", image `ghcr.io/yusufarst/kasir-latansa@sha256:d883f9949ebf5c0d820389222ecee53ddf2dbb5ba15cfd64cdce3229b39d7557` dari `3aa22f4`, 15 migrasi tertunda, hash `84a4bf8d…532f1c`) hanya atas otorisasi pemilik, termasuk otorisasi migrasi terpisah |
 | Biaya tambahan | Rp0 |
-| Kesiapan production | **NO-GO**: tampilan ditolak pemilik, lalu otorisasi rilis pemilik (D-08), setup server dan uji G-07…G-11. CI hijau saja tidak membuktikan kesiapan operasional production |
+| Kesiapan production | **NO-GO** untuk pemakaian operasional: tampilan ditolak pemilik. Instalasi pertama hanya pra-penerimaan (akses dibatasi, tanpa pemakaian bisnis nyata) dan tetap butuh otorisasi rilis (D-08) dan otorisasi migrasi terpisah, setup server dan uji G-07…G-11. CI hijau saja tidak membuktikan kesiapan operasional production |
 
 Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di branch GitHub; *merged* = masuk `main` lewat PR dengan gate `gate` hijau; *production* = terverifikasi di server.
 
@@ -57,6 +58,42 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | KSR-11 | Sedang | VERIFYING | Preview Codespaces (REV-14) | Redirect setelah login bisa ke `localhost` karena forwarder sampai sebagai localhost; diperbaiki dengan origin preview yang dikonfigurasi (merged #25). Terbukti di uji CI; belum dicoba di Codespace nyata, jadi belum SOLVED (§3b) |
 | KSR-12 | Sedang | SOLVED | Audit dependensi (G-03) | Advisory baru Composer membuat job `checks` gagal di semua PR; Laravel 13.46.0 dan Guzzle 8.7.0 lewat [#24](https://github.com/yusufarst/kasir-latansa/pull/24) |
 | KSR-05 | Sedang | FIXED (#14) | HPP dan laba kotor | Stok yang masuk hanya lewat hitung stok (termasuk stok awal registrasi cepat), tanpa harga beli, terjual dengan HPP 0 tanpa tanda "HPP belum lengkap". Sekarang ditandai (cost_missing), sehingga laba kotor tidak terlalu tinggi dan muncul di perhatian Beranda |
+
+### 3c. Fase 1 — persiapan infrastruktur (2026-12-11)
+
+Otorisasi pemilik 2026-12-11: persiapan infrastruktur dan perubahan dokumen non-rilis. **Tidak termasuk:** merge PR rilis #16 (Kasir) atau #22 (Jogja), migrasi production, deployment aplikasi, data sintetis di production, layanan berbayar.
+
+| Butir | Status | Bukti |
+|---|---|---|
+| Concurrent builds = 1 | SELESAI | Coolify server `localhost`: `concurrent_builds` 1 (sebelumnya 2) |
+| Firewall VPS | SELESAI | Firewall Hostinger tersinkron (`is_synced` true), aturan tidak berubah: hanya TCP 22, 80, 443. Port dashboard Coolify dan database tidak dibuka ke publik |
+| Project Coolify | SELESAI | `kasir-latansa`, environment `production`, 0 aplikasi, 0 database. Tidak ada deployment |
+| Metrik Sentinel | BLOCKED | `is_metrics_enabled` tidak bisa diubah lewat MCP (field ditolak API) dan butuh server terjangkau. Pemilik: Coolify → Servers → localhost → Sentinel → aktifkan Metrics setelah INF-01 selesai |
+| Destination `bantukasir-staging` | BLOCKED | MCP tidak menyediakan hapus destination (token tanpa hak hapus). Pemilik: Servers → localhost → Destinations → `bantukasir-staging` → Delete (tanpa resource, aman) |
+| Network, database, aplikasi, storage, variabel Kasir | BLOCKED oleh INF-01 | Coolify menolak: "Server is not functional" |
+| DNS `kasir` dan `app` | BLOCKED oleh INF-02 | — |
+
+**INF-01 — server Coolify `localhost` tidak terjangkau** · Severity: tinggi (memblokir semua provisioning) · Status: **BLOCKED** (butuh pemilik/Hostinger Agent)
+- Gejala: `is_reachable` false, `is_usable` false; dua validasi (12:53 dan 12:58 UTC) gagal; penghitung kegagalan sudah 18 sebelum validasi pertama. Versi Docker yang tercatat masih 29.9.3 (cek terakhir 2026-12-01), jadi pemeriksaan server belum berhasil sejak pemeliharaan VPS. Traefik tetap berjalan; Sentinel tetap mengirim data tetapi tanda tangannya ditolak (sejak 2026-11-29).
+- Dugaan (belum terkonfirmasi): Coolify tidak bisa SSH dari container ke host (`host.docker.internal:22`, user root) setelah upgrade/reboot, misalnya kunci publik Coolify hilang dari `authorized_keys` root, `sshd` menolak login root dengan kunci, atau aturan firewall host (nftables/ufw) memblokir jaringan Docker ke port 22. Firewall Hostinger tidak terlibat: aturannya tetap dan kegagalan terjadi sebelum sinkronisasi.
+- Tindakan: pemilik atau Hostinger Agent memeriksa ketiga dugaan secara read-only, memperbaiki satu penyebab yang terbukti, lalu Coolify → Servers → localhost → Validate. Tanpa reinstall, prune, atau restart Coolify.
+
+**INF-02 — DNS domain dikelola Cloudflare** · Severity: sedang · Status: **BLOCKED** (butuh pemilik)
+- Nameserver `latansajogja.co.id` adalah Cloudflare; root dan `www` aktif lewat proxy Cloudflare. Zona DNS di Hostinger tidak aktif, jadi record `kasir` dan `app` yang ditambahkan di sana tidak berlaku publik (tidak merugikan, tidak dihapus).
+- Tindakan pemilik di Cloudflare: tambah `A kasir` dan `A app` ke IPv4 VPS, proxy **DNS only**, TTL Auto. Jangan ubah root dan `www`.
+
+**Anggaran resource (COMMON-STANDARD §0.2 butir 6)**
+
+| Project | RAM | Penyimpanan | Status |
+|---|---|---|---|
+| Kasir Latansa | 3 GB; limit yang akan **ditegakkan**: web 768 MB + DB 768 MB + ops 512 MB = 2.048 MB | 40 GB, **reservasi, tidak ditegakkan** | Belum dibuat (INF-01) |
+| Latansa Jogja | 3 GB | 40 GB, reservasi | Belum dibuat |
+| Pranata UNY | 3 GB, **reservasi saja** | 40 GB, reservasi | Tidak di-deploy |
+| Sisa server (16 GB RAM, ±200 GB disk) | ±7 GB | ±80 GB | OS, Coolify, Traefik, Sentinel, DB internal, backup, lonjakan |
+
+Swap: tidak ada. Limit memori container membatasi OOM di dalam container yang bermasalah. Rekomendasi: swapfile 4 GB dengan `vm.swappiness` rendah, dikerjakan pemilik atau Hostinger Agent (perubahan OS).
+
+**Deployment otomatis terkendali:** satu pemicu saja, yaitu push event GitHub App Coolify pada `main` dengan watch path `deploy/**`. Hanya PR rilis (dibuat setelah CI hijau, image dengan digest) yang mengubah `deploy/**`, jadi commit dokumen tidak pernah men-deploy. GitHub App belum ada (hanya sumber "Public GitHub"). Selama dashboard Coolify hanya bisa diakses lewat tunnel SSH, webhook GitHub tidak bisa sampai, sehingga koordinator mengantrekan satu deployment lewat MCP setelah merge yang Anda otorisasi.
 
 ### 3b. VS16 — backend setelah reset pemilik (2026-12-11)
 
@@ -237,11 +274,11 @@ Urutan lengkap: `docs/07-DEPLOYMENT.md` §3 (setup sekali) dan §5 (setiap rilis
 1. **GitHub (kapan saja):**
    - **G1:** Settings → Actions → General → izinkan GitHub Actions membuat pull request. Tanpa ini workflow rilis berhenti dengan HTTP 403 dan PR rilis tidak terbuat.
    - **G3:** set package GHCR `kasir-latansa` menjadi **Public** dan tautkan ke repository.
-2. **Setup server lewat Hostinger Agent** (prompt siap salin: docs/07 §12), setiap langkah dengan persetujuan Anda: jaringan, project, database `kasir-db`, folder host `/srv/latansa/kasir/*`, dua aplikasi (`kasir-latansa` web dan `kasir-latansa-ops` worker), variabel, DNS, Concurrent builds = 1.
+2. **Fase 1 (sekarang):** perbaiki INF-01 (koneksi SSH Coolify ke host) dan buat DNS di Cloudflare (INF-02), lalu hapus destination `bantukasir-staging` dan aktifkan Metrics Sentinel (§3c). Setelah INF-01 selesai, koordinator menyiapkan jaringan, database `kasir-db`, dua aplikasi (`kasir-latansa` web dan `kasir-latansa-ops` worker), storage dan variabel tanpa deployment. Folder host `/srv/latansa/kasir/*` dibuat pemilik atau Hostinger Agent (prompt: docs/07 §12). Concurrent builds = 1 sudah selesai. Buat GitHub App Coolify yang hanya terpasang di `kasir-latansa` dan `latansajogja`.
 3. **Otorisasi rilis pertama (D-08):** merge PR rilis atau minta agent merge. Lalu bersama operator: buat role database (Anda mengetik kata sandi superuser dan kata sandi migrator; simpan kata sandi migrator di password manager), jalankan `kasir:migrate`, `kasir:install`.
 4. **Setelah deploy pertama, di Pengaturan → Backup & Pemulihan:** atur kunci backup (kode pemulihan ditulis di kertas), buat backup sampai VERIFIED, simpan ke drive eksternal dan konfirmasi, jalankan **Uji pemulihan** (G-10).
 5. **Sebelum go-live:** uji perangkat nyata HW-01…HW-06 dan validasi UX (G-11), lalu keputusan go-live.
-6. Saran keamanan: batasi Hostinger Connector di sesi coding (connector membuka operasi destruktif VPS); sesi ini hanya memakai operasi baca.
+6. Saran keamanan: batasi Hostinger Connector di sesi coding (connector membuka operasi destruktif VPS). Sesi koordinator deployment hanya memakai operasi tulis dalam fase yang Anda otorisasi (COMMON-STANDARD §0.2 butir 7), tanpa operasi destruktif.
 
 ## 8. Rilis dan gate
 
@@ -257,7 +294,7 @@ Belum ada rilis. Catatan rilis pertama: `docs/RELEASE-NOTES.md`. Digest image da
 | G-06 migrasi expand-only, backup sebelum migrasi | Lulus di kode | Guard migrasi di CI; `kasir:migrate` menolak tanpa backup < 60 menit; PR rilis mencantumkan hash migrasi |
 | G-07 smoke setelah deploy | Menunggu deploy | Workflow `smoke.yml` |
 | G-08 Latansa Jogja tetap normal | Menunggu deploy | Smoke dan cek operator sebelum merge |
-| G-09 tanpa port database publik, limit, Concurrent builds = 1 | Menunggu setup server | docs/07 §3 |
+| G-09 tanpa port database publik, limit, Concurrent builds = 1 | Sebagian: Concurrent builds = 1 dan firewall hanya 22/80/443 (2026-12-11); database dan limit menunggu INF-01 | docs/07 §3, STATUS §3c |
 | G-10 backup < 26 jam, uji pemulihan | Menunggu deploy | Pemilik di Backup & Pemulihan |
 | G-11 perangkat nyata, UXV, performa | Menunggu pemilik | docs/06 §6–§7 |
 | G-12 PR rilis hanya atas otorisasi pemilik | Dijaga | Agent tidak me-merge PR rilis |
