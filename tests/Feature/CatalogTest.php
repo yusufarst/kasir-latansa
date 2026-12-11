@@ -216,7 +216,10 @@ describe('FT-PROD-01', function () {
 
         // A restore of an older package: the last movement and its stock are gone, and the id sequence
         // continues from the restored data, so the next movement gets the same id with another quantity.
+        // The ledger is append-only (INV-10); a restore bypasses the trigger as the superuser does.
+        DB::statement('SET session_replication_role = replica');
         DB::table('stock_movements')->where('id', $mark)->delete();
+        DB::statement('SET session_replication_role = DEFAULT');
         DB::table('stock_balances')->where('product_id', $a->id)->delete();
         DB::statement("SELECT setval(pg_get_serial_sequence('stock_movements', 'id'), ?, false)", [$mark]);
         DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $a->id, 'entered_qty_milli' => 8_000, 'unit_cost' => 1_000]]));

@@ -30,7 +30,7 @@ it('never answers 304 to a copy that misses a movement committed after a later i
     $hold->beginTransaction();
     $held = (int) $hold->query(sprintf(
         "INSERT INTO stock_movements (outlet_id, product_id, type, qty_milli, value, qty_after_milli, value_after, source_type, source_id, document_number, user_id, business_date)
-         VALUES (%d, %d, 'IN', 5000, 5000, 5000, 5000, 'test', 1, 'TEST-1', %d, CURRENT_DATE) RETURNING id",
+         VALUES (%d, %d, 'RECEIVE', 5000, 5000, 5000, 5000, 'stock_document_line', 0, 'TEST-1', %d, CURRENT_DATE) RETURNING id",
         $this->outlet->id, $this->b->id, $this->admin->id,
     ))->fetchColumn();
     $hold->exec(sprintf(
