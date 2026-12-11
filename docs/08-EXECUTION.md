@@ -179,7 +179,7 @@ From VS12 (2026-12-09) Kasir Latansa conforms to COMMON-STANDARD 1.5.0, SHA-256 
 
 From VS16 (2026-12-11) Kasir Latansa conforms to COMMON-STANDARD 1.6.0 (§0.1 owner reset overlay), SHA-256 `226d53bfbd36089cf0480d4208240fc8ad5fed97f3028c0c1ce46b25765d6b56`. Latansa Jogja records the same version and SHA-256 (checkpoint on issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)).
 
-From Phase 1 (2026-12-11) Kasir Latansa conforms to COMMON-STANDARD 1.7.0 (§0.2 deployment-first overlay), SHA-256 `cb950536829c13968184563677b2b7b3a922392e256628e43df2d19c732038cc`. Latansa Jogja adopts the same version and SHA-256 in its Phase 1 documentation pull request.
+From Phase 1 (2026-12-11) Kasir Latansa conforms to COMMON-STANDARD 1.7.0 (§0.2 deployment-first overlay), SHA-256 `0d51bbf27764f23235235c9ce3fd4a9d184a7ddb2a4f4e31d27a0daf55e79102`. Latansa Jogja adopts the same version and SHA-256 in its Phase 1 documentation pull request.
 
 | Slice | PR | Merged (WIB) | Tests | Notes and cuts |
 |---|---|---|---|---|

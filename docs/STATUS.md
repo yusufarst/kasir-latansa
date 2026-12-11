@@ -93,7 +93,7 @@ Otorisasi pemilik 2026-12-11: persiapan infrastruktur dan perubahan dokumen non-
 
 Swap: tidak ada. Limit memori container membatasi OOM di dalam container yang bermasalah. Rekomendasi: swapfile 4 GB dengan `vm.swappiness` rendah, dikerjakan pemilik atau Hostinger Agent (perubahan OS).
 
-**Deployment otomatis terkendali:** satu pemicu saja, yaitu push event GitHub App Coolify pada `main` dengan watch path `deploy/**`. Hanya PR rilis (dibuat setelah CI hijau, image dengan digest) yang mengubah `deploy/**`, jadi commit dokumen tidak pernah men-deploy. GitHub App belum ada (hanya sumber "Public GitHub"). Selama dashboard Coolify hanya bisa diakses lewat tunnel SSH, webhook GitHub tidak bisa sampai, sehingga koordinator mengantrekan satu deployment lewat MCP setelah merge yang Anda otorisasi.
+**Deployment otomatis terkendali:** satu pemicu per aplikasi. Kasir: yaitu push event GitHub App Coolify pada `main` dengan watch path `deploy/**`. Hanya PR rilis (dibuat setelah CI hijau, image dengan digest) yang mengubah `deploy/**`, jadi commit dokumen tidak pernah men-deploy. GitHub App belum ada (hanya sumber "Public GitHub"). Selama dashboard Coolify hanya bisa diakses lewat tunnel SSH, webhook GitHub tidak bisa sampai, sehingga koordinator mengantrekan satu deployment lewat MCP setelah merge yang Anda otorisasi. Jogja memakai `deploy.yml` (API Coolify dari GitHub Environment dengan persetujuan Anda). Ini menyimpang dari COMMON §12.4, jadi Anda memutuskan sebelum rilis pertama Jogja: daftarkan sebagai pengecualian, atau pindah ke pemicu GitHub App.
 
 ### 3b. VS16 — backend setelah reset pemilik (2026-12-11)
 
