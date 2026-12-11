@@ -24,9 +24,9 @@ import {
     BASELINE_LABEL,
     type ExecutiveProps,
     PERIOD_LABEL,
+    periodHeading,
     type PeriodKey,
     percentChange,
-    periodText,
     signedCount,
 } from '@/lib/reports';
 import { differenceWord } from '@/lib/shift';
@@ -150,7 +150,7 @@ export function ExecutiveHome({ data }: { data: ExecutiveProps }) {
                         {outlet.name} ·{' '}
                         {period.key === 'today'
                             ? `Hari ini, s.d. ${formatTime(now)} WIB`
-                            : `${PERIOD_LABEL[period.key]} terakhir · ${periodText(period.from, period.to)}`}
+                            : periodHeading(period.key, period.from, period.to)}
                     </>
                 }
             />

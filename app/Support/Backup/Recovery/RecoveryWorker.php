@@ -568,15 +568,22 @@ final class RecoveryWorker
 
     /**
      * Maintenance is on, so the web app starts no new request; what is already running finishes first. The
-     * numbering fence is taken (it waits for every allocation in flight, and from then on an allocation fails
-     * BUSY instead of issuing a number this recovery would not see), then the worker waits until no session
-     * of the app or ops roles has a transaction open on the live database. Both waits are bounded by
-     * `drain_seconds`; DRAIN_TIMEOUT changes nothing.
+     * web app's role loses CONNECT on the live database (no new session), the numbering fence is taken (it
+     * waits for every allocation in flight, and from then on an allocation fails BUSY instead of issuing a
+     * number this recovery would not see), then the worker waits until no session of the app or ops roles has
+     * a transaction open on the live database. Last, the app role's remaining sessions are ended (VS16-A): a
+     * request admitted before maintenance may sit between two transactions, and without this it could commit
+     * a write after the drain, into a database the switch then retires, after the pre-recovery backup. From
+     * here no write of the web app reaches the live database until CONNECT is given back when maintenance
+     * ends. Every wait is bounded by `drain_seconds`; DRAIN_TIMEOUT changes no data.
      */
     private function drain(): void
     {
         $seconds = max(1, (int) config('backup.recovery.drain_seconds'));
         $deadline = microtime(true) + $seconds;
+        $live = $this->db()->live();
+        $this->db()->appConnect($live, false);
+        RecoveryFaults::check('drain.app_fenced');
         config(['database.connections.'.self::FENCE => config('database.connections.'.$this->connection())]);
         DB::purge(self::FENCE);
         if (! NumberingFence::close(DB::connection(self::FENCE), $seconds)) {
@@ -592,6 +599,13 @@ final class RecoveryWorker
             $this->tick();
             usleep(200_000);
         }
+        while (($left = $this->db()->endAppSessions($live)) > 0) {
+            if (microtime(true) >= $deadline) {
+                throw new RecoveryFailure(RecoveryFailure::DRAIN_TIMEOUT, "{$left} session(s) of the web app did not end after {$seconds} s");
+            }
+            usleep(100_000);
+        }
+        RecoveryFaults::check('drain.sessions_ended');
     }
 
     /** NUMBERING_FAILED unless this worker's session still holds the fence. */
@@ -1313,6 +1327,16 @@ final class RecoveryWorker
     /** @param  array<string, mixed>  $extra */
     private function controlEnd(string $state, string $message, bool $maintenance, array $extra = []): void
     {
+        if (! $maintenance) {
+            // The web app gets CONNECT on the live database back before maintenance lifts (VS16-A); if that
+            // fails, maintenance stays on and the operator sees attention instead of an app that cannot connect.
+            try {
+                $this->db()->appConnect($this->db()->live(), true);
+            } catch (Throwable $e) {
+                $this->quietEvent('recovery.app_connect_failed', ['error' => class_basename($e)]);
+                [$state, $message, $maintenance] = [RecoveryControl::ATTENTION, self::ATTENTION_MESSAGE, true];
+            }
+        }
         $steps = array_map(function ($step) use ($state) {
             if ($step['status'] === 'running') {
                 $step['status'] = $state === RecoveryControl::COMPLETED ? 'done' : 'failed';

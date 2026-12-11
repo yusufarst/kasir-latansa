@@ -79,6 +79,12 @@ export function formatDate(value: string | Date): string {
     return `${p.day} ${MONTHS[Number(p.month) - 1]} ${p.year}`;
 }
 
+/** "Desember 2026" for "2026-12" (a monthly trend bucket). */
+export function formatMonth(value: string): string {
+    const [year, month] = value.split('-');
+    return `${MONTHS[Number(month) - 1]} ${year}`;
+}
+
 /** "08-09-2026". */
 export function formatDateCompact(value: string | Date): string {
     const p = parts(value);
