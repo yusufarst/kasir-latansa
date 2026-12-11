@@ -317,6 +317,27 @@ flowchart LR
   INT["kasir:integrity, saldo sama dengan jumlah pergerakan"] -.-> BAL
 ```
 
+## FLOW-13 Beranda period, comparison and drilldown (VS16-B)
+
+The data contract is [DASHBOARD-DATA-CONTRACTS.md](DASHBOARD-DATA-CONTRACTS.md); the server resolves the range and every figure.
+
+```mermaid
+flowchart LR
+  REQ["Beranda ?period atau ?from&to"] --> RES{"Rentang valid?<br/>tanggal WIB, inklusif, maks. 366 hari"}
+  RES -->|tidak| TODAY["Hari ini + alasan di range.error"]
+  RES -->|ya| RNG["Rentang + pembanding sepanjang sama"]
+  TODAY --> RNG
+  RNG --> GR{"Panjang rentang"}
+  GR -->|1 hari| H["Tren per jam"]
+  GR -->|"sampai 92 hari"| D["Tren per hari"]
+  GR -->|"lebih dari 92 hari"| M["Tren per bulan"]
+  RNG --> KPI["KPI BR-30: kotor, diskon, retur, bersih,<br/>transaksi, rata-rata, selisih kas"]
+  RNG --> MIX["Per metode, per kategori, produk terlaris"]
+  KPI --> RPT["Laporan dengan rentang yang sama"]
+  MIX --> RPT
+  STK["Kesehatan stok: menipis, habis, minus"] --> LST["Daftar Stok dengan filternya"]
+```
+
 ## Failure and recovery map
 
 | Failure | Detected by | User sees (04 §9.5) | Data guarantee ([03](03-DATABASE.md)) | Test |

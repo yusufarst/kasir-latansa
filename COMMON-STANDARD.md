@@ -1,6 +1,6 @@
 # COMMON-STANDARD — shared baseline for Latansa applications
 
-**Version 1.5.0 · 2026-12-05** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: planning baseline, owner review pending.
+**Version 1.6.0 · 2026-12-11** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: planning baseline, owner review pending.
 
 This file owns everything the two applications share:
 - principles;
@@ -22,6 +22,19 @@ Each application's own documents own only app-specific detail and link here as `
 - **Extensions.** An app may add a capability the other does not need only by registering it in §14, with the reason and resource cost. Anything not allowed here or in §14 is out (for example Valkey).
 - **Deviations.** Doing a shared thing differently requires changing this file first.
 - **No shared runtime, package or monorepo.** Shared code named here (scanner module, shared token CSS) is copied into each repository with a header such as `// COMMON-STANDARD 1.4.1 §8`; each app's brand token file is its own and never copied (§6.3). Text is never copied; it is linked.
+
+### 0.1 Owner reset overlay (2026-12-11)
+
+The owner rejected the visual design of both apps on 2026-12-11 (**VISUAL REJECTED**; production **NO-GO** until the owner accepts the real app). Until a later version replaces them, these rules take precedence over the sections they name; everything else stays.
+
+1. **Visual identity (§6.1 – §6.3, §6.6, §7).** The frontend agent chooses a new premium palette per app, different for the two apps; the Warm Bronze and Navy identities and their token values are history, not requirements. **Light mode only**, no theme switcher. Typography stays Inter, self-hosted (§6.5). Motion keeps the reduced-motion and fast-input rules of §7; recipes may change.
+2. **Navigation (§5.3).** A compact icon rail that expands to icon + text; icon-only entries only where the icon is familiar, each with an accessible name, tooltip, focus and a clear active state; on phones labelled entries or a drawer. Menus group real tasks. Routes and permissions do not change for this.
+3. **Freedom with invariants.** The frontend agent may redesign flows end to end, backend included, keeping exact money and quantities, server-side authorization, idempotent commits, the stock ledger and costing, blind cash count, numbering and no dead UI (§1, §3.4, §4), with tests as evidence.
+4. **Acceptance (§10, §12.4).** The owner accepts each milestone (concept; shell and dashboard; complete workflows; final role and device acceptance) on the real interactive app. No test pass, screenshot or earlier approval substitutes. No release before final acceptance.
+5. **Demo data (§12.6).** Previews carry comprehensive synthetic data created through the app's own services: every role, enough history for every period, product images generated or with recorded provenance, empty and error states. Demo data and its seeders refuse production; a preview update never resets existing preview data.
+6. **Preview origin (§12.6).** A preview's public origin is configured explicitly (written from the platform's own variables) and applied to every generated URL, redirect and asset; it is never taken from a forwarded header and is ignored in production. No `localhost` reaches the browser.
+7. **Date ranges (§5.5).** Dashboards and reports offer the presets today, yesterday, 7 and 30 days, this and last month, this quarter, this and last year, and a custom inclusive range of business dates (WIB) of at most 366 days, validated on the server with Indonesian messages; comparisons use the preceding period of the same length; aggregates stay bounded.
+8. **Branding (§6.4).** The original logo is provisioned privately (never in a public repository, its history, images or CI artifacts); without it, branding is not passed and no substitute logo is drawn.
 
 ## 1. Principles
 
@@ -1157,6 +1170,17 @@ The volume and scheduler entries Latansa Jogja had registered in §14 are now sh
 
 **Status:** Kasir Latansa states 1.5.0 from slice VS12. Latansa Jogja adopts it in its next slice and records the SHA-256 of this file.
 
+**Changes for 1.6.0.** They come from the owner's reset of 2026-12-11 (seven decisions, requirement register REV-01 – REV-14). Kasir Latansa publishes the canonical copy; Latansa Jogja consumes the version and SHA-256 and records them in its own status.
+
+| Area | Proposed by | Rule |
+|---|---|---|
+| Visual rejection, palettes per app, light only, icon rail, freedom with invariants, milestone acceptance | Owner decisions 1 – 4, 6 | §0.1 items 1 – 4 |
+| Synthetic demo data, preview origin without localhost | Owner decision 5, REV-13, REV-14; Kasir design (VS16-C) | §0.1 items 5, 6 |
+| Date presets and custom ranges | REV-12; Kasir design (VS16-B) | §0.1 item 7 |
+| Private branding | REV-05, D-10 | §0.1 item 8 |
+
+**Status:** Kasir Latansa states 1.6.0 from slice VS16.
+
 | Version | Date | Change |
 |---|---|---|
 | 1.0.0 | 2026-12-04 | First canonical baseline, reconciled from both planning sets |
@@ -1168,3 +1192,4 @@ The volume and scheduler entries Latansa Jogja had registered in §14 are now sh
 | 1.4.0 | 2026-12-05 | Owner's final correction: independent product identities on one design system, with shared and brand tokens, Latansa Warm Bronze for Kasir Latansa, brand rules, letter-mark favicons and separate token files (§0, §1, §3.6, §5.4, §6.1–§6.4); role labels and least privilege (§4); role start pages (§5.4); a creation sub-item in a navigation group (§5.3); motion verification (§7); DesainPakeAI as a reference only and interactive HTML previews (§13.2, §13.3) |
 | 1.4.1 | 2026-12-05 | Owner-approved technical UX amendment: a toast never covers a sticky action bar or the primary action (§5.4); preview overlays below the strip, no other strip controls, preview-only controls never in production (§13.3); adaptive model routing (§13) |
 | 1.5.0 | 2026-12-05 | Owner's production data protection directive: database identities and start-up without migrations (§12.3), migration authorization (§12.4), app packages and external copies (§12.5), names (§12.9), production data protection (§12.10); scanner timing and the burst test helper (§8); code graph tool (§13.1) |
+| 1.6.0 | 2026-12-11 | Owner reset overlay (§0.1): visual rejection and new palettes per app, light only, icon rail, freedom with invariants, milestone acceptance on the real app, synthetic demo data, preview origin, date ranges, private branding |
