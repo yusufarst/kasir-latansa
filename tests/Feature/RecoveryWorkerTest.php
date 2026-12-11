@@ -851,7 +851,9 @@ describe('FT-RECOVERY-02 a worker that dies at any point of a recovery', functio
         w4Sale();
         expect($this->world->scalar($this->live, "SELECT max(last_no) FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(3);
     })->with([
+        'with the web app fenced off' => ['drain.app_fenced', 'undone'],
         'with the numbering fence taken' => ['drain.fenced', 'undone'],
+        'with the web app sessions ended' => ['drain.sessions_ended', 'undone'],
         'before the pre-recovery backup' => ['phase.backup', 'undone'],
         'with the temporary database made' => ['phase.restore', 'undone'],
         'before the numbering reconciliation' => ['phase.numbering', 'undone'],
@@ -942,6 +944,10 @@ describe('FT-RECOVERY-02 the drain before a recovery', function () {
         $request = w4Start('restore', $this->run);
         $refused = null;
         RecoveryFaults::on('phase.numbering', function () use (&$refused) {
+            // The web app's role is fenced off the live database by now (VS16-A); the numbering fence is its own
+            // second line, so it is proven here with a session the CONNECT fence does not stop (a superuser).
+            config(['database.connections.w4_probe' => $this->world->superuserConnection($this->live)]);
+            DB::setDefaultConnection('w4_probe');
             try {
                 DB::transaction(function () {
                     DB::statement("SET LOCAL lock_timeout = '1s'");
@@ -950,6 +956,9 @@ describe('FT-RECOVERY-02 the drain before a recovery', function () {
                 $refused = 'allocated';
             } catch (QueryException $e) {
                 $refused = $e->errorInfo[0] ?? 'error';
+            } finally {
+                DB::setDefaultConnection('pgsql');
+                DB::purge('w4_probe');
             }
         });
 
@@ -960,6 +969,53 @@ describe('FT-RECOVERY-02 the drain before a recovery', function () {
         DB::purge('pgsql');
         w4Sale();
         expect($this->world->scalar($this->live, "SELECT max(last_no) FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(2);
+    });
+});
+
+describe('FT-RECOVERY-02 the write fence after the drain (VS16-A)', function () {
+    beforeEach(function () {
+        w4Sale();
+        $this->run = w4Backup();
+    });
+
+    it('ends the session of an admitted request and refuses new ones until the recovery ends', function () {
+        $request = w4Start('restore', $this->run);
+        // A request admitted before maintenance: its session is open, between two transactions.
+        $admitted = $this->world->appPdo($this->live);
+        $admitted->query('SELECT 1')->fetchColumn();
+        $seen = [];
+        RecoveryFaults::on('phase.backup', function () use ($admitted, &$seen) {
+            try {
+                $admitted->exec('UPDATE outlets SET name = name WHERE id = 0');
+                $seen['admitted'] = 'wrote';
+            } catch (PDOException) {
+                $seen['admitted'] = 'refused';
+            }
+            try {
+                $this->world->appPdo($this->live)->query('SELECT 1');
+                $seen['new'] = 'connected';
+            } catch (PDOException $e) {
+                $seen['new'] = $e->getMessage();
+            }
+        });
+
+        $request = w4Confirm($request);
+
+        expect($seen['admitted'])->toBe('refused')
+            ->and($seen['new'])->toContain('permission denied for database')
+            ->and($request->status)->toBe('COMPLETED')
+            ->and((int) $this->world->appPdo($this->live)->query('SELECT 1')->fetchColumn())->toBe(1);
+    });
+
+    it('gives the web app its CONNECT back when the recovery fails after the fence', function () {
+        $request = w4Start('restore', $this->run);
+        RecoveryFaults::arm('phase.restore');
+
+        $request = w4Confirm($request);
+
+        expect($request->status)->toBe('FAILED')
+            ->and(RecoveryControl::maintenance())->toBeNull()
+            ->and((int) $this->world->appPdo($this->live)->query('SELECT 1')->fetchColumn())->toBe(1);
     });
 });
 

@@ -110,6 +110,25 @@ final class RecoveryWorld
         );
     }
 
+    /** A session of the web app's role on a database, as an admitted request holds one (VS16-A). */
+    public function appPdo(string $database): PDO
+    {
+        $c = $this->server;
+
+        return new PDO(
+            "pgsql:host={$c['host']};port={$c['port']};dbname={$database}",
+            $this->roles->app,
+            $this->passwords[$this->roles->app],
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+        );
+    }
+
+    /** A Laravel connection config for the suite's superuser on a database (not fenced by CONNECT). */
+    public function superuserConnection(string $database): array
+    {
+        return array_merge($this->server, ['url' => null, 'database' => $database]);
+    }
+
     /** A new live database cloned from the template, with the database-level rights of docs/09 §2. */
     public function liveDatabase(): string
     {

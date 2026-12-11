@@ -181,7 +181,7 @@ describe('FT-PROD-01', function () {
         $this->get("/products/{$product->id}/edit")->assertInertia(fn ($p) => $p->where('categories.0.id', $cat->id));
     });
 
-    it('serves the catalog with the version and the latest stock movement as ETag and looks up barcode before code', function () {
+    it('serves the catalog with an ETag of its content and looks up barcode before code', function () {
         $a = Product::factory()->create(['code' => '12345', 'name' => 'A']);
         $b = Product::factory()->create(['code' => 'B-1', 'name' => 'B']);
         ProductBarcode::query()->create(['product_id' => $b->id, 'code' => '12345', 'created_by' => $this->admin->id]);
@@ -206,6 +206,24 @@ describe('FT-PROD-01', function () {
         $this->getJson('/catalog/lookup?code=b-1')->assertOk()->assertJsonPath('product.id', $b->id)->assertJsonPath('match', 'code');
         $this->getJson('/catalog/lookup?code=1234')->assertNotFound();
         expect($a->id)->toBeInt();
+    });
+
+    it('changes the ETag when a restore lets a movement id come back with other stock (VS16-A)', function () {
+        $a = Product::factory()->create(['name' => 'A']);
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $a->id, 'entered_qty_milli' => 3_000, 'unit_cost' => 1_000]]));
+        $before = $this->getJson('/catalog')->assertOk();
+        $mark = (int) DB::table('stock_movements')->max('id');
+
+        // A restore of an older package: the last movement and its stock are gone, and the id sequence
+        // continues from the restored data, so the next movement gets the same id with another quantity.
+        DB::table('stock_movements')->where('id', $mark)->delete();
+        DB::table('stock_balances')->where('product_id', $a->id)->delete();
+        DB::statement("SELECT setval(pg_get_serial_sequence('stock_movements', 'id'), ?, false)", [$mark]);
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $a->id, 'entered_qty_milli' => 8_000, 'unit_cost' => 1_000]]));
+        expect((int) DB::table('stock_movements')->max('id'))->toBe($mark);
+
+        $after = $this->getJson('/catalog', ['If-None-Match' => $before->headers->get('ETag')])->assertOk();
+        expect(collect($after->json('products'))->firstWhere('id', $a->id)['stockMilli'])->toBe(8_000);
     });
 
     it('opens an exact scanned code and reports a scan miss', function () {
