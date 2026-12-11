@@ -11,10 +11,10 @@ Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalu
 | Status eksekusi | **VS16 BACKEND — VISUAL DITOLAK PEMILIK (2026-12-11); OVERHAUL FRONTEND LIGHT MODE BERIKUTNYA OLEH ANTIGRAVITY** |
 | Reset pemilik 2026-12-11 | Tampilan kedua aplikasi **VISUAL REJECTED**; persetujuan visual dan palet lama dicabut (COMMON-STANDARD 1.6.0 §0.1). Executor Aurra Beauty mendapat otorisasi sementara untuk lanjutan backend saja; executor yusufarst siaga. Daftar keputusan dan REV-01…14: [OWNER-VISUAL-REJECTION](OWNER-VISUAL-REJECTION.md) |
 | Slice | 17 total (VS0–VS16). VS16: lanjutan backend setelah reset pemilik (kebenaran data, rentang tanggal, kontrak data Beranda, preview dan data demo, registri kemampuan, handoff Antigravity), tanpa redesain visual. Sebelumnya: VS15 baru: remediasi akhir dan integritas data (temuan preflight A1–F1), dikerjakan executor Aurra Beauty sampai handback (issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)) |
-| Merged ke `main` dan CI hijau | VS16: [#24](https://github.com/yusufarst/kasir-latansa/pull/24) dependensi keamanan, [#23](https://github.com/yusufarst/kasir-latansa/pull/23) VS16-B (`2a8239e`), [#22](https://github.com/yusufarst/kasir-latansa/pull/22) VS16-A (`fe8aab5`). Sebelumnya 16: VS0–VS15. VS15: [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (10:18 WIB) lanjutan KSR-06 [#19](https://github.com/yusufarst/kasir-latansa/pull/19) (13:22 WIB) dan perbaikan uji KSR-07 [#21](https://github.com/yusufarst/kasir-latansa/pull/21) (14:20 WIB); CI `main` hijau di `5576913` |
-| Dikerjakan, belum merged | VS16-C [#25](https://github.com/yusufarst/kasir-latansa/pull/25) (preview dan data demo), VS16-D [#26](https://github.com/yusufarst/kasir-latansa/pull/26) (registri kemampuan, kontrak data, handoff): menunggu `gate` hijau |
+| Merged ke `main` dan CI hijau | VS16: [#24](https://github.com/yusufarst/kasir-latansa/pull/24) dependensi keamanan, [#23](https://github.com/yusufarst/kasir-latansa/pull/23) VS16-B (`2a8239e`), [#22](https://github.com/yusufarst/kasir-latansa/pull/22) VS16-A (`fe8aab5`), [#25](https://github.com/yusufarst/kasir-latansa/pull/25) VS16-C (`d477439`). Sebelumnya 16: VS0–VS15. VS15: [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (10:18 WIB) lanjutan KSR-06 [#19](https://github.com/yusufarst/kasir-latansa/pull/19) (13:22 WIB) dan perbaikan uji KSR-07 [#21](https://github.com/yusufarst/kasir-latansa/pull/21) (14:20 WIB); CI `main` hijau di `5576913` |
+| Dikerjakan, belum merged | VS16-D [#26](https://github.com/yusufarst/kasir-latansa/pull/26) (registri kemampuan, kontrak data, handoff): menunggu `gate` hijau |
 | Belum dikerjakan | Overhaul frontend light mode (Antigravity, mulai dari [ANTIGRAVITY-FRONTEND-HANDOFF](ANTIGRAVITY-FRONTEND-HANDOFF.md)); logo privat belum disediakan di sesi cloud ([PREVIEW-GUIDE](PREVIEW-GUIDE.md) §7). Setelah itu, seperti sebelumnya: setup server, rilis pertama dan go-live, semuanya atas otorisasi pemilik) |
-| Progres aktual | Backend: VS16-A dan VS16-B merged; VS16-C dan VS16-D di PR. Frontend: **ditolak**, menunggu overhaul. VS0–VS15: 16/16 merged dan terverifikasi CI. Terverifikasi di production: **0%** |
+| Progres aktual | Backend: VS16-A, VS16-B dan VS16-C merged; VS16-D di PR [#26](https://github.com/yusufarst/kasir-latansa/pull/26) (`gate` hijau sebelum pembaruan terakhir: run [48743706499](https://github.com/yusufarst/kasir-latansa/actions/runs/48743706499), 736 Pest, 175 Playwright). Frontend: **ditolak**, menunggu overhaul. VS0–VS15: 16/16 merged dan terverifikasi CI. Terverifikasi di production: **0%** |
 | Tugas sekarang | Executor Aurra Beauty: menyelesaikan VS16 (otorisasi sementara pemilik 2026-12-11, backend saja) sampai handoff Antigravity terverifikasi |
 | Tugas berikutnya | Antigravity: overhaul frontend light mode dengan data dan invarian tetap utuh. Rilis tetap terpisah; executor yusufarst: review kedua, lalu PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) (image dari `5576913`) hanya atas otorisasi pemilik, termasuk otorisasi migrasi terpisah |
 | Biaya tambahan | Rp0 |
@@ -36,7 +36,7 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | VS12 | Merged, CI hijau | [#13](https://github.com/yusufarst/kasir-latansa/pull/13) | Perlindungan data, backup dan pemulihan; lihat §4 |
 | VS13 | Merged, CI hijau | [#14](https://github.com/yusufarst/kasir-latansa/pull/14) | Semua P2 dibangun kecuali pengganti outlet (CAP-06) dan filter outlet laporan: dipotong sesuai default D-02 (satu outlet) |
 | VS14 | Merged, CI hijau | [#15](https://github.com/yusufarst/kasir-latansa/pull/15) | Review visual akhir, gate G-01…G-12, catatan rilis (`docs/RELEASE-NOTES.md`), setup server dan worker ops (docs/07), PR rilis memaku image worker dan mencantumkan hash migrasi |
-| VS16 | Sebagian merged | [#22](https://github.com/yusufarst/kasir-latansa/pull/22), [#23](https://github.com/yusufarst/kasir-latansa/pull/23), [#24](https://github.com/yusufarst/kasir-latansa/pull/24); [#25](https://github.com/yusufarst/kasir-latansa/pull/25), [#26](https://github.com/yusufarst/kasir-latansa/pull/26) terbuka | Backend setelah reset pemilik; lihat §3b. Tanpa redesain visual |
+| VS16 | Sebagian merged | [#22](https://github.com/yusufarst/kasir-latansa/pull/22), [#23](https://github.com/yusufarst/kasir-latansa/pull/23), [#24](https://github.com/yusufarst/kasir-latansa/pull/24), [#25](https://github.com/yusufarst/kasir-latansa/pull/25); [#26](https://github.com/yusufarst/kasir-latansa/pull/26) terbuka | Backend setelah reset pemilik; lihat §3b. Tanpa redesain visual |
 | VS15 | Merged, CI hijau | [#18](https://github.com/yusufarst/kasir-latansa/pull/18), [#19](https://github.com/yusufarst/kasir-latansa/pull/19), [#21](https://github.com/yusufarst/kasir-latansa/pull/21) | Remediasi akhir dan integritas data; lihat §3a. PR rilis #16 diperbarui oleh workflow, tidak di-merge |
 
 ## 3. Isu
@@ -54,7 +54,7 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | KSR-08 | Sedang | SOLVED | Layar Kasir: katalog setelah pemulihan | ETag katalog dari id gerakan stok terakhir bisa sama setelah pemulihan (data berbeda, ETag sama → 304 dengan stok lama); urutan commit juga bisa membuat ETag tertinggal (§3b) |
 | KSR-09 | Tinggi | SOLVED | Pemulihan: pagar tulis saat drain | Sesi aplikasi yang sudah terhubung bisa menulis ke database lama setelah drain dimulai (§3b) |
 | KSR-10 | Rendah | SOLVED | Pengguna: kolom PIN (REV-09) | Kolom PIN menampilkan "—" untuk Owner/Admin Operasional yang sudah punya PIN (§3b) |
-| KSR-11 | Sedang | VERIFYING | Preview Codespaces (REV-14) | Redirect setelah login bisa ke `localhost` karena forwarder sampai sebagai localhost; diperbaiki dengan origin preview yang dikonfigurasi. Terbukti di uji; belum dicoba di Codespace nyata (§3b) |
+| KSR-11 | Sedang | VERIFYING | Preview Codespaces (REV-14) | Redirect setelah login bisa ke `localhost` karena forwarder sampai sebagai localhost; diperbaiki dengan origin preview yang dikonfigurasi (merged #25). Terbukti di uji CI; belum dicoba di Codespace nyata, jadi belum SOLVED (§3b) |
 | KSR-12 | Sedang | SOLVED | Audit dependensi (G-03) | Advisory baru Composer membuat job `checks` gagal di semua PR; Laravel 13.46.0 dan Guzzle 8.7.0 lewat [#24](https://github.com/yusufarst/kasir-latansa/pull/24) |
 | KSR-05 | Sedang | FIXED (#14) | HPP dan laba kotor | Stok yang masuk hanya lewat hitung stok (termasuk stok awal registrasi cepat), tanpa harga beli, terjual dengan HPP 0 tanpa tanda "HPP belum lengkap". Sekarang ditandai (cost_missing), sehingga laba kotor tidak terlalu tinggi dan muncul di perhatian Beranda |
 
@@ -100,16 +100,18 @@ Run sebelumnya (`d045718`) juga 5 gagal, tetapi 2 di antaranya karena kesalahan 
   - diabaikan di production;
   - setup devcontainer bisa diulang tanpa menghapus data.
 - **Uji:** FT-PREVIEW-01 dan E2E-NAV-01 (setiap menu per peran dibuka di dalam aplikasi tanpa memuat ulang halaman).
+- **Bukti:** PR #25 run [48745117092](https://github.com/yusufarst/kasir-latansa/actions/runs/48745117092): `gate` hijau, 749 Pest (termasuk FT-PREVIEW-01 dan ShowcaseSeederTest), 178 Playwright (E2E-NAV-01 lulus untuk ketiga peran di desktop).
+- **Kegagalan CI yang diperbaiki di PR:** dua asersi FT-PREVIEW-01 salah (URL tanpa garis miring akhir; host CI `localhost:8000`). E2E-NAV-01 juga sempat habis waktu untuk owner dan admin. Penyebabnya di uji, bukan aplikasi: submenu dalam grup yang tertutup terpotong dan `inert`, jadi Playwright menganggapnya terlihat tetapi tidak bisa diklik. Uji kini membuka grupnya dulu seperti pengguna.
 - **Yang tersisa:** Codespace nyata belum dicoba dari sesi ini (tidak ada akses).
 
-**Data demo sintetis (VS16-C, #25):** `ShowcaseSeeder` membuat ±70 produk dan riwayat sampai 14 bulan.
+**Data demo sintetis (VS16-C, merged #25):** `ShowcaseSeeder` membuat ±70 produk dan riwayat sampai 14 bulan.
 - Semua data dibuat lewat layanan domain asli, dengan jam uji.
 - Menolak production dan database yang sudah berisi penjualan.
 - Uji: `kasir:integrity` lulus pada riwayat 21 hari; menjalankan seeder kedua kali tidak mengubah apa pun.
 
 **Kontrak data Beranda (VS16-D, #26):**
 - [DASHBOARD-DATA-CONTRACTS](DASHBOARD-DATA-CONTRACTS.md) dan contoh `contracts/dashboard.example.json`.
-- FT-RPT-04 membandingkan props asli dengan contoh.
+- FT-RPT-04 membandingkan props asli dengan contoh. Uji ini langsung menemukan satu selisih: item selisih kas Admin Operasional membawa `total` yang belum ada di contoh. Contoh dan dokumen sudah dilengkapi; kodenya benar.
 - Registri kemampuan `BACKEND-CAPABILITY-MATRIX`: 46 layar, 274 aksi, 121 route, 0 celah.
 
 **Logo privat:** tidak disediakan di sesi cloud dan tidak dimasukkan ke repo. Jalur injeksi aman ada di [PREVIEW-GUIDE](PREVIEW-GUIDE.md). Branding **tidak** dinyatakan lulus.
