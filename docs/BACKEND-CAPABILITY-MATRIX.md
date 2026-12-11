@@ -10,10 +10,11 @@ This document maps every screen action in `contracts/actions.json` to the backen
 |---|---|
 | Screens | 46 |
 | Actions | 274 |
-| Routes | 121 (111 non-system) |
+| Routes | 121 (110 non-system) |
 | Actions without tests | 0 |
-| Test IDs not found in test sources | 4 |
-| Routes without action | 1 |
+| Test IDs not found in test sources | 0 |
+| Manual device checks (docs/06, G-11) | 4 |
+| Routes without action | 0 |
 | Unknown targets | 0 |
 
 ## Roles legend
@@ -649,7 +650,7 @@ No actions.
 | `admin.backup.uploads.chunk` | PUT | `/admin/backup/uploads/{upload}/chunks/{index}` | `backup.manage` | `owner` | P1 | `BKP-UPLOAD` |
 | `admin.backup.uploads.complete` | POST | `/admin/backup/uploads/{upload}/complete` | `backup.manage` | `owner` | P1 | `BKP-UPLOAD` |
 | `admin.recovery.store` | POST | `/admin/recovery` | `backup.manage` | `owner` | P1 | `RCV-START` |
-| `admin.recovery.show` | GET | `/admin/recovery/{request}` | `backup.manage` | `owner` | P1 | - |
+| `admin.recovery.show` | GET | `/admin/recovery/{request}` | `backup.manage` | `owner` | P1 | system |
 | `admin.recovery.confirm` | POST | `/admin/recovery/{request}/confirm` | `backup.manage` | `owner` | P1 | `RCV-CONFIRM`, `RCV-DRILL` |
 | `admin.recovery.cancel` | POST | `/admin/recovery/{request}/cancel` | `backup.manage` | `owner` | P1 | `RCV-CANCEL` |
 | `recovery.status` | GET | `/pemulihan` | `public` | `public` | P1 | system |
@@ -664,17 +665,23 @@ No actions.
 
 None.
 
-### Test IDs not found in test sources (4)
+### Test IDs not found in test sources (0)
+
+None.
+
+### Routes without action (0)
+
+None.
+
+### Unknown targets (0)
+
+None.
+
+## Manual device checks
+
+Not gaps: these IDs are the go-live checks on the real counter and storeroom devices (docs/06-TEST-SECURITY.md, gate G-11), recorded in the go-live checklist rather than in a test file.
 
 - `HW-01`
 - `HW-02`
 - `HW-03`
 - `HW-06`
-
-### Routes without action (1)
-
-- `admin.recovery.show`
-
-### Unknown targets (0)
-
-None.

@@ -93,6 +93,17 @@ describe('FT-ADMIN-01', function () {
             ->where('users.data', fn ($rows) => collect($rows)->pluck('username')->sort()->values()->all() === ['admin_nopin', 'owner1']));
     });
 
+    it('shows the PIN state of each approving role, set or not, and none for a cashier (REV-09)', function () {
+        userWithRole('admin', [$this->lts1], ['username' => 'admin_nopin', 'pin_hash' => null]);
+        userWithRole('admin', [$this->lts1], ['username' => 'admin_pin', 'pin_hash' => Hash::make('482916')]);
+        userWithRole('cashier', [$this->lts1], ['username' => 'kasir1']);
+
+        $rows = collect($this->actingAs($this->owner)->get('/admin/users')->viewData('page')['props']['users']['data'])->keyBy('username');
+        expect($rows['admin_pin'])->toMatchArray(['needsPin' => true, 'hasPin' => true])
+            ->and($rows['admin_nopin'])->toMatchArray(['needsPin' => true, 'hasPin' => false])
+            ->and($rows['kasir1'])->toMatchArray(['needsPin' => false, 'hasPin' => false]);
+    });
+
     it('changes role and outlets, ends that user sessions and audits the change', function () {
         $user = userWithRole('cashier', [$this->lts1], ['username' => 'kasir1']);
         DB::table('sessions')->insert(['id' => 'counter', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time()]);

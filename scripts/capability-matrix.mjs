@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global URL, process, console */
 // Generates contracts/backend-map.json and docs/BACKEND-CAPABILITY-MATRIX.md from the contracts.
 // Usage: node scripts/capability-matrix.mjs [--check]
 import { createHash } from 'node:crypto';
@@ -138,9 +139,12 @@ const screens = contract.screens.map((id) => ({
 }));
 
 const allTests = uniqSorted(actions.flatMap((a) => a.tests.map((t) => t.id)));
+// HW-xx are the go-live device checks of docs/06 (G-11): run by hand on the real devices, never in a test file.
+const isManual = (id) => /^HW-\d+$/.test(id);
+const manualChecks = allTests.filter(isManual);
 const gaps = {
     actionsWithoutTests: actions.filter((a) => a.tests.length === 0).map((a) => a.id),
-    testIdsNotFound: allTests.filter((id) => filesFor(id).length === 0),
+    testIdsNotFound: allTests.filter((id) => !isManual(id) && filesFor(id).length === 0),
     routesWithoutAction: routeNames.filter((n) => !contract.routes[n].sys && !(usedBy[n] ?? []).length).sort(cmp),
     unknownTargets: uniqSorted(
         actions.flatMap((a) => a.routes.filter((r) => !(r in contract.routes)).map((r) => `${a.id}: ${r}`)),
@@ -154,6 +158,7 @@ const map = {
     screens,
     routes,
     actions,
+    manualChecks,
     gaps,
 };
 const mapText = JSON.stringify(map, null, 4) + '\n';
@@ -183,6 +188,7 @@ md.push(
     rowRaw(['Routes', `${routes.length} (${nonSys} non-system)`]),
     rowRaw(['Actions without tests', gaps.actionsWithoutTests.length]),
     rowRaw(['Test IDs not found in test sources', gaps.testIdsNotFound.length]),
+    rowRaw(['Manual device checks (docs/06, G-11)', manualChecks.length]),
     rowRaw(['Routes without action', gaps.routesWithoutAction.length]),
     rowRaw(['Unknown targets', gaps.unknownTargets.length]),
     '',
@@ -261,6 +267,14 @@ gapList('Actions without tests', gaps.actionsWithoutTests);
 gapList('Test IDs not found in test sources', gaps.testIdsNotFound);
 gapList('Routes without action', gaps.routesWithoutAction);
 gapList('Unknown targets', gaps.unknownTargets);
+md.push(
+    '## Manual device checks',
+    '',
+    'Not gaps: these IDs are the go-live checks on the real counter and storeroom devices (docs/06-TEST-SECURITY.md, gate G-11), recorded in the go-live checklist rather than in a test file.',
+    '',
+    ...manualChecks.map((x) => `- ${code(x)}`),
+    '',
+);
 const docText = md.join('\n').replace(/\n+$/, '') + '\n';
 
 // ---- write / check --------------------------------------------------------------------------
