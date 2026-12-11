@@ -8,14 +8,14 @@ Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalu
 
 | Butir | Status |
 |---|---|
-| Status eksekusi | **VS16 BACKEND — VISUAL DITOLAK PEMILIK (2026-12-11); OVERHAUL FRONTEND LIGHT MODE BERIKUTNYA OLEH ANTIGRAVITY** |
+| Status eksekusi | **VS16 BACKEND SELESAI — SIAP UNTUK OVERHAUL FRONTEND LIGHT MODE OLEH ANTIGRAVITY. VISUAL DITOLAK PEMILIK (2026-12-11)** |
 | Reset pemilik 2026-12-11 | Tampilan kedua aplikasi **VISUAL REJECTED**; persetujuan visual dan palet lama dicabut (COMMON-STANDARD 1.6.0 §0.1). Executor Aurra Beauty mendapat otorisasi sementara untuk lanjutan backend saja; executor yusufarst siaga. Daftar keputusan dan REV-01…14: [OWNER-VISUAL-REJECTION](OWNER-VISUAL-REJECTION.md) |
 | Slice | 17 total (VS0–VS16). VS16: lanjutan backend setelah reset pemilik (kebenaran data, rentang tanggal, kontrak data Beranda, preview dan data demo, registri kemampuan, handoff Antigravity), tanpa redesain visual. Sebelumnya: VS15 baru: remediasi akhir dan integritas data (temuan preflight A1–F1), dikerjakan executor Aurra Beauty sampai handback (issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)) |
-| Merged ke `main` dan CI hijau | VS16: [#24](https://github.com/yusufarst/kasir-latansa/pull/24) dependensi keamanan, [#23](https://github.com/yusufarst/kasir-latansa/pull/23) VS16-B (`2a8239e`), [#22](https://github.com/yusufarst/kasir-latansa/pull/22) VS16-A (`fe8aab5`), [#25](https://github.com/yusufarst/kasir-latansa/pull/25) VS16-C (`d477439`). Sebelumnya 16: VS0–VS15. VS15: [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (10:18 WIB) lanjutan KSR-06 [#19](https://github.com/yusufarst/kasir-latansa/pull/19) (13:22 WIB) dan perbaikan uji KSR-07 [#21](https://github.com/yusufarst/kasir-latansa/pull/21) (14:20 WIB); CI `main` hijau di `5576913` |
-| Dikerjakan, belum merged | VS16-D [#26](https://github.com/yusufarst/kasir-latansa/pull/26) (registri kemampuan, kontrak data, handoff): menunggu `gate` hijau |
+| Merged ke `main` dan CI hijau | VS16: [#24](https://github.com/yusufarst/kasir-latansa/pull/24) dependensi keamanan, [#23](https://github.com/yusufarst/kasir-latansa/pull/23) VS16-B (`2a8239e`), [#22](https://github.com/yusufarst/kasir-latansa/pull/22) VS16-A (`fe8aab5`), [#25](https://github.com/yusufarst/kasir-latansa/pull/25) VS16-C (`d477439`), [#26](https://github.com/yusufarst/kasir-latansa/pull/26) VS16-D (`3aa22f4`). Sebelumnya 16: VS0–VS15. VS15: [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (10:18 WIB) lanjutan KSR-06 [#19](https://github.com/yusufarst/kasir-latansa/pull/19) (13:22 WIB) dan perbaikan uji KSR-07 [#21](https://github.com/yusufarst/kasir-latansa/pull/21) (14:20 WIB); CI `main` hijau di `5576913` |
+| Dikerjakan, belum merged | – |
 | Belum dikerjakan | Overhaul frontend light mode (Antigravity, mulai dari [ANTIGRAVITY-FRONTEND-HANDOFF](ANTIGRAVITY-FRONTEND-HANDOFF.md)); logo privat belum disediakan di sesi cloud ([PREVIEW-GUIDE](PREVIEW-GUIDE.md) §7). Setelah itu, seperti sebelumnya: setup server, rilis pertama dan go-live, semuanya atas otorisasi pemilik) |
-| Progres aktual | Backend: VS16-A, VS16-B dan VS16-C merged; VS16-D di PR [#26](https://github.com/yusufarst/kasir-latansa/pull/26) (`gate` hijau sebelum pembaruan terakhir: run [48743706499](https://github.com/yusufarst/kasir-latansa/actions/runs/48743706499), 736 Pest, 175 Playwright). Frontend: **ditolak**, menunggu overhaul. VS0–VS15: 16/16 merged dan terverifikasi CI. Terverifikasi di production: **0%** |
-| Tugas sekarang | Executor Aurra Beauty: menyelesaikan VS16 (otorisasi sementara pemilik 2026-12-11, backend saja) sampai handoff Antigravity terverifikasi |
+| Progres aktual | Backend VS16: semua merged (A, B, C, D dan dependensi). Run akhir #26 [48747435373](https://github.com/yusufarst/kasir-latansa/actions/runs/48747435373): 752 Pest, 178 Playwright. Frontend: **ditolak**, menunggu overhaul. VS0–VS15: 16/16 merged dan terverifikasi CI. Terverifikasi di production: **0%** |
+| Tugas sekarang | Tidak ada implementasi Kasir oleh executor Aurra Beauty: VS16 selesai, checkpoint di issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17), [VS15-HANDOFF](VS15-HANDOFF.md) §7 |
 | Tugas berikutnya | Antigravity: overhaul frontend light mode dengan data dan invarian tetap utuh. Rilis tetap terpisah; executor yusufarst: review kedua, lalu PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) (image dari `5576913`) hanya atas otorisasi pemilik, termasuk otorisasi migrasi terpisah |
 | Biaya tambahan | Rp0 |
 | Kesiapan production | **NO-GO**: tampilan ditolak pemilik, lalu otorisasi rilis pemilik (D-08), setup server dan uji G-07…G-11. CI hijau saja tidak membuktikan kesiapan operasional production |
@@ -36,7 +36,7 @@ Arti tingkatan: *lokal* = dikerjakan dan diuji di sesi cloud; *pushed* = ada di 
 | VS12 | Merged, CI hijau | [#13](https://github.com/yusufarst/kasir-latansa/pull/13) | Perlindungan data, backup dan pemulihan; lihat §4 |
 | VS13 | Merged, CI hijau | [#14](https://github.com/yusufarst/kasir-latansa/pull/14) | Semua P2 dibangun kecuali pengganti outlet (CAP-06) dan filter outlet laporan: dipotong sesuai default D-02 (satu outlet) |
 | VS14 | Merged, CI hijau | [#15](https://github.com/yusufarst/kasir-latansa/pull/15) | Review visual akhir, gate G-01…G-12, catatan rilis (`docs/RELEASE-NOTES.md`), setup server dan worker ops (docs/07), PR rilis memaku image worker dan mencantumkan hash migrasi |
-| VS16 | Sebagian merged | [#22](https://github.com/yusufarst/kasir-latansa/pull/22), [#23](https://github.com/yusufarst/kasir-latansa/pull/23), [#24](https://github.com/yusufarst/kasir-latansa/pull/24), [#25](https://github.com/yusufarst/kasir-latansa/pull/25); [#26](https://github.com/yusufarst/kasir-latansa/pull/26) terbuka | Backend setelah reset pemilik; lihat §3b. Tanpa redesain visual |
+| VS16 | Merged, CI hijau | [#22](https://github.com/yusufarst/kasir-latansa/pull/22), [#23](https://github.com/yusufarst/kasir-latansa/pull/23), [#24](https://github.com/yusufarst/kasir-latansa/pull/24), [#25](https://github.com/yusufarst/kasir-latansa/pull/25), [#26](https://github.com/yusufarst/kasir-latansa/pull/26) | Backend setelah reset pemilik; lihat §3b. Tanpa redesain visual |
 | VS15 | Merged, CI hijau | [#18](https://github.com/yusufarst/kasir-latansa/pull/18), [#19](https://github.com/yusufarst/kasir-latansa/pull/19), [#21](https://github.com/yusufarst/kasir-latansa/pull/21) | Remediasi akhir dan integritas data; lihat §3a. PR rilis #16 diperbarui oleh workflow, tidak di-merge |
 
 ## 3. Isu
@@ -91,7 +91,7 @@ Run sebelumnya (`d045718`) juga 5 gagal, tetapi 2 di antaranya karena kesalahan 
 
 **KSR-10 — kolom PIN (Rendah, SOLVED)**
 - **Penyebab (terbukti dari kode):** daftar pengguna hanya mengirim `needsPin` untuk peran penyetuju yang *belum* punya PIN, sehingga PIN yang sudah diatur tampil sebagai "—". Sekarang `needsPin` berarti peran itu menyetujui dengan PIN, dan `hasPin` menyatakan apakah PIN sudah diatur.
-- **Perbaikan dan uji:** di VS16-D (#26), uji AdminUsersTest baru.
+- **Perbaikan dan uji:** di VS16-D (merged #26), uji AdminUsersTest baru.
 - Layar Pengguna sendiri sudah ada (Pengaturan → Pengguna, Owner). Screenshot pemilik untuk REV-09 berasal dari Latansa Jogja.
 
 **KSR-11 — origin preview (Sedang, VERIFYING)**
