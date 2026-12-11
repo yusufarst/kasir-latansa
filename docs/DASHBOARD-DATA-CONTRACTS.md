@@ -12,7 +12,7 @@ Sources of truth stay where they are: metric definitions in `docs/01-PRODUCT.md`
 | Query | `period` (one of §2), `from`, `to` (`YYYY-MM-DD`, WIB, for `custom`). Anything else is ignored. |
 | Scope | The current outlet only (`ResolveOutlet`; the outlet switcher changes it). Every figure is for that outlet. |
 | Owner | `composition: "executive"` (W-12): figures, trend, mix, top products, attention, stock health, costing |
-| Admin Operasional | `composition: "operational"` (W-12A): today's work queues, open shifts, recent documents; no period, no money totals |
+| Admin Operasional | `composition: "operational"` (W-12A): today's work queues, open shifts, recent documents; no period and no sales figures (the only amount is today's cash difference on `HOME-ATTN-CASH`, with `shift.manage`) |
 | Kasir | No Beranda; the start page is the counter (`pos.index`) |
 
 Props present only with a permission are `null` or `[]` otherwise, never a placeholder: `costing` (`reports.costing` and flag `KASIR_COSTING`), `stock` (`stock.view`), `stock.value` (costing), `openShifts` and the cash item (`shift.manage`), `recent` (`sales.view_all`), queues per the permission of the list they open. `can` lists what the viewer may open, so a figure links only where its target is allowed.
@@ -75,7 +75,7 @@ Counted with exactly the base and filters of the stock list (`StockController`),
 
 ## 6. Attention and queues
 
-`attention[]` (executive, most serious first) and `queues[]` (operational) share one shape: `{ id, count, route, params, outlet?, total? }`. `id` is the contract action (`HOME-ATTN-CASH`, `HOME-ATTN-NEG`, `HOME-ATTN-VOIDS`, `HOME-ATTN-LOW`, `HOME-ATTN-COUNT`, `HOME-ATTN-UNPRICED`, `HOME-ATTN-NOPIN`, `HOME-OPS-NOPHOTO`); `queueText()` in `lib/reports.ts` gives its Indonesian text. `route` and `params` open the list that shows the same `count`. An item exists only when its count is above zero and the viewer may open its list.
+`attention[]` (executive, most serious first) and `queues[]` (operational) share one shape: `{ id, count, route, params, outlet?, total? }`. `id` is the contract action (`HOME-ATTN-CASH`, `HOME-ATTN-NEG`, `HOME-ATTN-VOIDS`, `HOME-ATTN-LOW`, `HOME-ATTN-COUNT`, `HOME-ATTN-UNPRICED`, `HOME-ATTN-NOPIN`, `HOME-OPS-NOPHOTO`); `queueText()` in `lib/reports.ts` gives its Indonesian text. `route` and `params` open the list that shows the same `count`. An item exists only when its count is above zero and the viewer may open its list. `HOME-ATTN-CASH` carries `total`, the signed sum of the cash differences (period for the Owner, today for Admin Operasional), and opens the shift itself when there is only one.
 
 `openShifts[] = { id, status, openedAt, cashier, outlet, expectedCash }` (BR-09 above). `recent[]`: the last five completed sales `{ number, total, at, cashier }`. `setup[]`: the setup checklist, only items the viewer can act on; `done: null` means the browser decides (device test).
 

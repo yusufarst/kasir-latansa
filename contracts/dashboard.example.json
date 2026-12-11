@@ -90,7 +90,8 @@
         "date": "2026-12-11",
         "queues": [
             { "id": "HOME-ATTN-LOW", "count": 6, "outlet": null, "route": "stock.index", "params": { "filter": "low" } },
-            { "id": "HOME-OPS-NOPHOTO", "count": 18, "route": "products.index", "params": { "status": "active", "sellable": 1, "nophoto": 1 } }
+            { "id": "HOME-OPS-NOPHOTO", "count": 18, "route": "products.index", "params": { "status": "active", "sellable": 1, "nophoto": 1 } },
+            { "id": "HOME-ATTN-CASH", "count": 1, "total": -5000, "route": "shifts.show", "params": { "shift": 412 } }
         ],
         "openShifts": [
             { "id": 431, "status": "OPEN", "openedAt": "2026-12-11 00:58:12+00", "cashier": "Sari Kasir", "outlet": null, "expectedCash": 1285000 }
