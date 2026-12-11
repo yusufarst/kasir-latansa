@@ -8568,6 +8568,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -8626,6 +8627,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -8692,6 +8694,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -8892,6 +8895,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -8952,6 +8956,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -9022,6 +9027,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -9086,6 +9092,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -9156,6 +9163,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -9198,6 +9206,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
@@ -9229,6 +9238,7 @@
                 {
                     "id": "FT-PROD-01",
                     "files": [
+                        "tests/Concurrency/CatalogEtagTest.php",
                         "tests/Concurrency/CatalogRaceTest.php",
                         "tests/Feature/CatalogTest.php",
                         "tests/Feature/LabelTest.php",
