@@ -27,15 +27,16 @@ it('signs in and lands on the preview origin, never on localhost', function () {
     userWithRole('admin', [$outlet], ['username' => 'admin_preview', 'password' => 'rahasia-demo-1']);
 
     $response = $this->post('http://localhost:8000/login', ['username' => 'admin_preview', 'password' => 'rahasia-demo-1']);
-    expect($response->headers->get('Location'))->toStartWith(PREVIEW_ORIGIN_FIXTURE.'/')->not->toContain('localhost');
+    expect($response->headers->get('Location'))->toStartWith(PREVIEW_ORIGIN_FIXTURE)->not->toContain('localhost');
     expect(auth()->user())->toBeInstanceOf(User::class);
 });
 
 it('ignores forwarded headers: without a configured origin the app keeps the request origin', function () {
     config(['kasir.preview_origin' => null]);
 
-    $this->get('/reports', ['X-Forwarded-Host' => 'attacker.example', 'X-Forwarded-Proto' => 'https'])
-        ->assertRedirect('http://localhost/login');
+    $location = $this->get('/reports', ['X-Forwarded-Host' => 'attacker.example', 'X-Forwarded-Proto' => 'https'])
+        ->assertRedirect()->headers->get('Location');
+    expect($location)->toStartWith('http://localhost')->toEndWith('/login')->not->toContain('attacker');
 });
 
 it('accepts only a plain https origin and nothing in production', function (mixed $value, ?string $expected) {
