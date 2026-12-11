@@ -181,6 +181,20 @@ Recovery (owner or Hostinger Agent, nothing else changed):
 3. `sshd -t`, then `systemctl reload ssh` (reload, not restart). Confirm with `sshd -T -C user=root,addr=<new container address>,laddr=<new local address>,host=x | grep permitrootlogin` (expect `without-password`), and that external root login is still refused.
 4. Coolify → Servers → localhost → Validate.
 
+### 3.3 Public GitHub webhook endpoint (2026-12-11)
+
+One endpoint serves the GitHub App `latansa-production-deployer` for both repositories: `https://webhook.latansajogja.co.id`. In Coolify’s GitHub App form it is the custom webhook endpoint, entered without `/webhooks` and without a trailing slash. DNS is a Cloudflare `A` record, DNS only. The Traefik dynamic configuration `latansa-github-webhook.yaml` (Coolify → Servers → localhost → Proxy → Dynamic Configurations) does three things:
+- **Event route.** Only `POST /webhooks/source/github/events` on that host reaches Coolify (`http://coolify:8080`), behind a rate limit and a 25 MB body limit. Coolify checks `X-Hub-Signature-256` against the app’s webhook secret.
+- **Setup callbacks.** `GET /webhooks/source/github/redirect` and `/install` need a signed-in Coolify session and a one-time state (Coolify 4.7.6 `routes/webhooks.php`), so Traefik answers them with a temporary redirect to the owner’s SSH tunnel origin (`http://localhost:18000`). If the tunnel port changes, change the `replacement` in that file.
+- **Everything else.** Every other path and method on the host falls to Coolify’s 503 catch-all. The dashboard, API, MCP and websockets stay behind the tunnel, and port 8000 stays closed.
+
+Auto-deploy stays off on both applications (Coolify deploys a push only when `is_auto_deploy_enabled` is true) until the owner authorizes it. Verified 2026-12-11:
+- Let’s Encrypt certificate;
+- an unsigned or wrongly signed event is rejected;
+- callbacks answer 302 to the tunnel;
+- `/`, `/login`, `/api/*`, `/mcp`, `/app/`, `/terminal/ws` and other webhook paths answer 503;
+- only ports 22, 80 and 443 are open publicly.
+
 ## 4. Environment variables (names only)
 
 | Group | Variables |
