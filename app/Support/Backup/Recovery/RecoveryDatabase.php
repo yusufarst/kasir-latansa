@@ -94,6 +94,32 @@ final class RecoveryDatabase
         $this->adminDb()->unprepared('ALTER DATABASE '.$this->quote($name).' WITH ALLOW_CONNECTIONS '.($allow ? 'true' : 'false'));
     }
 
+    /**
+     * The write fence of the drain (VS16-A): whether the web app's role may open sessions on a database. A
+     * REVOKE stops new sessions only; the drain then ends the sessions the role still has. GRANT is idempotent,
+     * and the app role always holds CONNECT on the live database outside a recovery (docs/09 §2).
+     */
+    public function appConnect(string $name, bool $allow): void
+    {
+        $db = $this->quote($name);
+        $app = $this->quote($this->roles->app);
+        $this->adminDb()->unprepared($allow ? "GRANT CONNECT ON DATABASE {$db} TO {$app}" : "REVOKE CONNECT ON DATABASE {$db} FROM {$app}");
+    }
+
+    /** Ends the web app's sessions on a database; returns how many are still there. */
+    public function endAppSessions(string $name): int
+    {
+        $this->adminDb()->select(
+            'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ? AND usename = ? AND pid <> pg_backend_pid()',
+            [$this->name($name), $this->name($this->roles->app)],
+        );
+
+        return (int) $this->adminDb()->selectOne(
+            'SELECT count(*) AS n FROM pg_stat_activity WHERE datname = ? AND usename = ? AND pid <> pg_backend_pid()',
+            [$this->name($name), $this->name($this->roles->app)],
+        )->n;
+    }
+
     public function rename(string $from, string $to): void
     {
         $this->adminDb()->unprepared('ALTER DATABASE '.$this->quote($from).' RENAME TO '.$this->quote($to));
