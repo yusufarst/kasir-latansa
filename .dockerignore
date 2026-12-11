@@ -13,6 +13,8 @@ tests
 docs
 deploy
 scripts
+# The post-deploy smoke runs inside the worker as a Coolify scheduled task (docs/07 §5).
+!scripts/smoke.sh
 coverage
 test-results
 playwright-report

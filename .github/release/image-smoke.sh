@@ -40,6 +40,9 @@ for path in .env tests docs node_modules; do
   ! compose exec -T app test -e "/var/www/html/$path" || fail "the image contains $path"
 done
 
+# The server-side smoke (docs/07 §5) runs scripts/smoke.sh inside the image with curl.
+compose exec -T app sh -c 'command -v curl > /dev/null && sh -n /var/www/html/scripts/smoke.sh' || fail 'scripts/smoke.sh or curl missing in the image'
+
 # Synthetic data for E2E-POS-01 and FT-DEPLOY-01 (fictional users; DemoSeeder refuses production).
 compose exec -T app php artisan db:seed --class='Database\Seeders\DemoSeeder' --force > /dev/null || fail 'DemoSeeder failed'
 

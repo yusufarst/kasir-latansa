@@ -167,7 +167,7 @@ jobs:
           - **Release notes** (scope, P2 cuts, known limits; G-05): [docs/RELEASE-NOTES.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/RELEASE-NOTES.md)
           - **Gates on this commit:** ci \`gate\` green (checks, e2e, secrets); image smoke passed (migrations from empty, \`/up\`, \`/version\`, \`kasir:integrity\`, non-root, no \`.env\`/tests/docs); E2E-POS-01 passed against the image. [Run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
 
-          **Merging this pull request deploys production.** Merge only on the owner's authorization (D-08), after the checks of docs/07 §5: no deployment queued or running for either app, Latansa Jogja answers on \`/up\`, a verified backup less than 26 hours old (60 minutes when the release has migrations).
+          **Merging this pull request deploys production.** Merge only on the owner's authorization (D-08), after the checks of docs/07 §5: no deployment queued or running for either app, Latansa Jogja answers on \`/up\` once it is deployed, a verified backup less than 26 hours old (60 minutes when the release has migrations).
 
           ### Commits $since
           $commits

@@ -1,6 +1,6 @@
 # COMMON-STANDARD — shared baseline for Latansa applications
 
-**Version 1.7.1 · 2026-12-11** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: in force; the overlays of §0.1 and §0.2 take precedence over the sections they name.
+**Version 1.8.0 · 2026-12-12** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: in force; the overlays of §0.1 and §0.2 take precedence over the sections they name.
 
 This file owns everything the two applications share:
 - principles;
@@ -46,13 +46,16 @@ The owner chose to install both apps on the server before the frontend overhaul,
    2. Kasir Latansa first install, then verification.
    3. Latansa Jogja first install, then verification.
    4. Controlled automatic deployment (item 4).
-   5. Antigravity frontend overhaul.
-   6. The owner's visual acceptance (§0.1 item 4) **before operational go-live**.
+   5. Backend Completeness Gate (item 8), per app.
+   6. Antigravity frontend overhaul.
+   7. The owner's visual acceptance (§0.1 item 4) **before operational go-live**.
 
    One build or deployment at a time (§12.4 item 3).
 3. **Pre-acceptance installation.**
    - A first install before final acceptance is **pre-acceptance only**: no real business use, no staff accounts beyond the Owner, no synthetic or demo data in production (§12.6), and access restricted until the owner's final acceptance.
    - Restriction: Coolify HTTP Basic Auth on the app's route, with credentials the owner sets in the Coolify UI and keeps in a password manager; or the app stays stopped between reviews. Never credentials in chat, in a repository or in an agent's hands.
+   - **Authenticated smoke while restricted.** The public smoke in GitHub Actions checks only the edge (HTTPS redirect, a trusted certificate, the restriction answering 401) and reports the application checks as NOT VERIFIED. The application checks run on the server: a Coolify scheduled task of the app's worker runs the app's smoke script through the proxy, with the Basic Auth credential in that worker's Coolify variable `SMOKE_BASIC_AUTH`, which only the owner sets. The coordinator runs the task and reads its result; the credential never appears in GitHub, a log or an agent's hands. A post-deploy check (G-07) passes only on a successful authenticated run.
+   - **Trusted proxies.** `TRUSTED_PROXIES` is the subnet of the app's Coolify destination network, the only path from Traefik to the container; never `*` or a public range.
    - Each first install still needs the owner's explicit release authorization, and its migration a separate authorization (§12.4, §12.10).
 4. **Controlled automatic deployment (§12.3, §12.4).**
    - **One trigger only:** the Coolify GitHub App source's push event on `main`, filtered by the watch path `deploy/**`. Only the release pull request changes `deploy/**`, and the release workflow opens it only after green CI, with the image pinned by digest; so documentation and other commits never deploy.
@@ -64,6 +67,7 @@ The owner chose to install both apps on the server before the frontend overhaul,
    - the sibling condition is "the sibling's `/up` answers, or the sibling has no deployed application";
    - the backup condition is replaced by an empty-database attestation (the migration runner reports every migration pending and the schema holds no application table), and the first verified backup is made right after migration and installation, before any business data;
    - everything else stays: owner release authorization, separate migration authorization with the hash compared, the migration runner, Concurrent builds 1, Kasir first. A gate that cannot be met this way stops the release; it is never skipped silently.
+   - The sibling checks of the public smoke are skipped, with a notice, until the sibling's first deployment is recorded in the app's repository.
 6. **Resource budgets (§12.8).**
    - Per project, in total: Kasir Latansa 3 GB RAM and 40 GB storage; Latansa Jogja 3 GB and 40 GB; Pranata UNY 3 GB and 40 GB **reserved only, not deployed**. The remainder of the server is kept for the operating system, Coolify, Traefik, Sentinel, the internal databases, backups and spikes.
    - **Enforced:** container memory and CPU limits in Coolify; the sum of each project's limits stays within its RAM budget.
@@ -71,6 +75,13 @@ The owner chose to install both apps on the server before the frontend overhaul,
    - The server has no swap; container memory limits keep an out-of-memory kill inside the offending container. Adding swap is an operating-system change for the owner or the Hostinger Agent.
    - No image builds on the server or on the owner's laptop: images come from CI (§12.2).
 7. **Infrastructure agents (§12.7).** Within a phase the owner has authorized, the deployment coordinator session may change Coolify through the Coolify MCP, whose token has no root, delete or sensitive-read ability, and the VPS firewall through the Hostinger Connector. It never holds database credentials or production data (§12.10), never runs destructive operations, and reports every change. The domain's authoritative DNS is at Cloudflare, outside the agents' reach: DNS records are created by the owner.
+
+8. **Backend Completeness Gate (item 2, step 5).** Neither app is handed to the frontend overhaul until its backend is complete and independently verified:
+   - **Scope.** Every approved business requirement of the app's product document (each BR rule and owner decision), and every essential addition the owner approved in writing, recorded there with its date. Nothing else enters by implication.
+   - **Traceability.** A requirements matrix in the app's documents maps each requirement to its contract actions or routes, its server-side authorization, its persistence and audit, and its test IDs, with one status: DONE (implemented end to end on the server and tested), CUT (an owner-approved cut, with its date) or MISSING. The gate needs no MISSING.
+   - **Completeness.** No dead menu, button or route: every contract action has a handler, server-side authorization and a test, and every business workflow runs end to end through the app's own services. Data integrity holds: the integrity command passes on realistic synthetic data, and the money, stock ledger, costing, numbering, idempotency and reconciliation invariants have tests.
+   - **Independent verification.** A reviewer that did not implement the work (a read-only audit session or the second review) checks the matrix against the code, the tests and the running app. Each finding goes to the app's STATUS with a severity; every blocker is fixed and re-verified by that reviewer. Auditors stay read-only and are not interrupted; implementers do not repeat an audit in progress, they take its findings.
+   - **Result.** The app's STATUS shows the matrix summary and the independent report, and the owner is told the gate passed. The overhaul may then change screens and flows within §0.1 item 3, but drops no requirement; a backend regression reopens the gate.
 
 ## 1. Principles
 
@@ -1231,3 +1242,4 @@ The volume and scheduler entries Latansa Jogja had registered in §14 are now sh
 | 1.6.0 | 2026-12-11 | Owner reset overlay (§0.1): visual rejection and new palettes per app, light only, icon rail, freedom with invariants, milestone acceptance on the real app, synthetic demo data, preview origin, date ranges, private branding |
 | 1.7.0 | 2026-12-11 | Owner's Phase 1 infrastructure authorization, deployment-first overlay (§0.2): Indonesian owner communication everywhere, install order, pre-acceptance installation with restricted access, one controlled deployment trigger, first-install bootstrap, project resource budgets with enforced limits kept apart from storage reservations and the Pranata UNY reservation, infrastructure agents and DNS at Cloudflare; header status corrected |
 | 1.7.1 | 2026-12-11 | §0.2 item 4: the owner's webhook decision recorded (one public GitHub event route on a dedicated hostname, setup callbacks through the tunnel, auto-deploy still off). No other rule changes. |
+| 1.8.0 | 2026-12-12 | §0.2: Backend Completeness Gate (item 8) before the frontend overhaul, with requirements traceability and independent verification (item 2 order); authenticated server-side smoke while Basic Auth restricts an app and the narrowest `TRUSTED_PROXIES` (item 3); sibling smoke checks skipped until the sibling's first deployment (item 5). |
