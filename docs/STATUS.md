@@ -2,7 +2,7 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-12 03:45 WIB (Fase 1: `TRUSTED_PROXIES`, smoke terautentikasi, Backend Completeness Gate)
+**Terakhir diperbarui:** 2026-12-12 05:30 WIB (Fase 1 selesai sampai gerbang otorisasi rilis; PR rilis #16 dibuat ulang)
 
 ## 1. Ringkasan
 
@@ -78,7 +78,7 @@ Otorisasi pemilik 2026-12-11: persiapan infrastruktur dan perubahan dokumen non-
 | Deployment | TIDAK ADA | Daftar deployment Coolify kosong. Folder `deploy/` baru ada di PR rilis #16, jadi aplikasi tidak bisa dibangun sebelum rilis diotorisasi |
 | Sumber GitHub App | SELESAI | App `latansa-production-deployer` terdaftar dan terhubung; hanya bisa mengakses `kasir-latansa` dan `latansajogja` (daftar repository dari Coolify). Kedua aplikasi Kasir dipindah ke app ini 2026-12-12 dengan auto-deploy tetap mati; Coolify menerima perpindahan hanya bila app terhubung. Daftar deployment tetap kosong |
 | Basic Auth web | SELESAI, sementara | Aktif di `kasir-latansa` (user `latansa`), berlaku saat deploy pertama. Password awal dibuat skrip dan tidak pernah tampil; sesuai COMMON §0.2 butir 3 pemilik menggantinya dengan password sendiri di Coolify dan menyimpannya di password manager. Lihat INF-04 |
-| PR rilis #16 | SIAP, belum di-merge | "Release 5f50dd5336e0": gate hijau, image `sha256:c372ca5b…` bisa ditarik tanpa login dari GHCR, 15 migrasi dengan hash `84a4bf8d…` (tidak berubah), kode di luar `deploy/` identik dengan `main`. Dicek ulang 2026-12-12: `mergeable` true, gate hijau; laporan mergeable=false tidak bisa direproduksi (GitHub menghitung ulang setelah `main` bergerak, tidak ada konflik: `main` tidak mengubah `deploy/`). PR ini akan dibuat ulang otomatis setelah perubahan smoke di-merge (image baru, kode aplikasi sama, hash migrasi tetap). Merge, migrasi dan deploy tetap butuh otorisasi terpisah |
+| PR rilis #16 | SIAP, belum di-merge | Dibuat ulang otomatis setelah PR #32 dan #34: "Release c852e3ba4e60", gate hijau, `mergeable` true (status UNSTABLE hanya karena satu run `ci` non-wajib menunggu persetujuan). Image `sha256:bfd81f41…` (berisi `scripts/smoke.sh`, dicek image smoke) bisa ditarik dari GHCR tanpa login. 15 migrasi, hash `84a4bf8d…` tidak berubah. Kode aplikasi identik dengan `5f50dd5`; perbedaan dengan `main` hanya `deploy/`. Laporan mergeable=false sebelumnya tidak bisa direproduksi dan tidak ada konflik. Merge, migrasi dan deploy tetap butuh otorisasi terpisah |
 | Metrik Sentinel | SELESAI | Diaktifkan pemilik. Data masuk tiap 5 menit: CPU 3–7%, memori ±1,2 GB dari 15,6 GB, disk 2,5% |
 | Destination `bantukasir-staging` | SELESAI | Dihapus pemilik. Destination tersisa: `coolify` (bawaan) dan `kasir-latansa-net` |
 | DNS lama `staging` | SELESAI | Dua record staging lama dihapus pemilik di Cloudflare; nama `staging`, `kasirstaging`, `bantukasir`, `multiplecorp` tidak lagi resolve. Sertifikat Let’s Encrypt lama untuk `staging` masih tersimpan di Traefik tanpa router (tidak dipakai, habis 2027-02-19); dibiarkan karena menghapusnya berarti menyunting penyimpanan sertifikat Traefik |
