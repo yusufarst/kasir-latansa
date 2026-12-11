@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Reports;
 
 use App\Support\OutletContext;
 use App\Support\Permissions;
+use App\Support\Reports\DateRange;
 use App\Support\Reports\Metrics;
 use App\Support\Reports\ReportCsv;
 use App\Support\Shifts\ShiftCash;
@@ -74,15 +75,22 @@ class ReportController
         $costing = Permissions::flagOn('KASIR_COSTING') && Permissions::has($request->user(), 'reports.costing');
         $data = $request->validate([
             'tab' => ['nullable', Rule::in(self::TABS)],
+            'period' => ['nullable', Rule::in([...DateRange::PRESETS, 'custom'])],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
-        ], ['to.after_or_equal' => 'Tanggal akhir sebelum tanggal awal.', 'from.*' => 'Tanggal tidak valid.', 'to.date_format' => 'Tanggal tidak valid.']);
+        ], ['to.after_or_equal' => 'Tanggal akhir sebelum tanggal awal.', 'from.*' => 'Tanggal tidak valid.', 'to.date_format' => 'Tanggal tidak valid.', 'period.in' => 'Periode tidak dikenal.']);
         $tab = $data['tab'] ?? 'summary';
         abort_if($tab === 'profit' && ! $costing, 403);
 
-        $today = CarbonImmutable::now('Asia/Jakarta')->toDateString();
+        $now = CarbonImmutable::now('Asia/Jakarta');
+        $today = $now->toDateString();
         $from = $data['from'] ?? $today;
         $to = $data['to'] ?? ($data['from'] ?? $today);
+        // VS16-B: a preset from Beranda's range (period=this_month, …) names the same WIB dates; explicit dates win.
+        if (! isset($data['from']) && ! isset($data['to']) && ($data['period'] ?? 'custom') !== 'custom') {
+            $preset = DateRange::preset($data['period'], $now);
+            [$from, $to] = [$preset->from, $preset->to];
+        }
         if ($from > $to) {
             throw ValidationException::withMessages(['to' => 'Tanggal akhir sebelum tanggal awal.']);
         }

@@ -18,23 +18,18 @@ use Illuminate\Support\Facades\Route;
  */
 final class Dashboard
 {
+    /** The periods of the original three buttons; DateRange::PRESETS and `custom` are accepted too (VS16-B). */
     public const PERIODS = ['today' => 1, '7d' => 7, '30d' => 30];
 
     /** @param  list<int>  $outlets */
     public function __construct(private User $user, private array $outlets, private CarbonImmutable $now) {}
 
-    public function executive(string $period): array
+    /** @param  ?array{field: string, message: string}  $rangeError */
+    public function executive(DateRange $range, ?array $rangeError = null): array
     {
-        $days = self::PERIODS[$period];
-        $today = $this->now->toDateString();
-        $from = $this->now->subDays($days - 1)->toDateString();
-        // Baseline (docs/03 §9): the preceding period of the same length; for today, yesterday up to now.
-        [$bFrom, $bTo, $until] = $days === 1
-            ? [$this->now->subDay()->toDateString(), $this->now->subDay()->toDateString(), $this->now->subDay()->utc()->toIso8601String()]
-            : [$this->now->subDays(2 * $days - 1)->toDateString(), $this->now->subDays($days)->toDateString(), null];
-
-        $current = new Metrics($this->outlets, $from, $today);
-        $baseline = new Metrics($this->outlets, $bFrom, $bTo, $until);
+        [$from, $to, $bFrom, $bTo] = [$range->from, $range->to, $range->baselineFrom, $range->baselineTo];
+        $current = new Metrics($this->outlets, $from, $to);
+        $baseline = new Metrics($this->outlets, $bFrom, $bTo, $range->baselineUntil);
         $sum = $current->summary();
         $base = $baseline->summary();
         $cash = $current->cashDifference();
@@ -44,24 +39,29 @@ final class Dashboard
 
         return [
             'composition' => 'executive',
-            'period' => ['key' => $period, 'from' => $from, 'to' => $today, 'baselineFrom' => $bFrom, 'baselineTo' => $bTo],
+            'period' => ['key' => $range->key, 'from' => $from, 'to' => $to, 'baselineFrom' => $bFrom, 'baselineTo' => $bTo],
+            'range' => $range->toArray() + ['error' => $rangeError],
             'kpis' => [
                 'net' => ['value' => $sum['net'], 'baseline' => $hasBase ? $base['net'] : null],
                 'transactions' => ['value' => $sum['transactions'], 'baseline' => $hasBase ? $base['transactions'] : null],
                 'average' => ['value' => $sum['average'], 'baseline' => $base['transactions'] > 0 ? $base['average'] : null],
                 'cash' => ['value' => $cash['total'], 'baseline' => $baseCash['closed'] > 0 ? $baseCash['total'] : null, 'closed' => $cash['closed']],
+                'gross' => ['value' => $sum['gross'], 'baseline' => $hasBase ? $base['gross'] : null],
+                'discount' => ['value' => $sum['discount'], 'baseline' => $hasBase ? $base['discount'] : null],
+                'returns' => ['value' => $sum['returns'], 'baseline' => $hasBase ? $base['returns'] : null],
             ],
             'summary' => $sum,
-            'trend' => $this->trend($current, $baseline, $days, $from, $bFrom),
+            'trend' => $this->trend($range, $current, $baseline),
             'mix' => ['payments' => $current->payments(), 'categories' => $current->categories()],
             'top' => $current->products(5),
-            'attention' => $this->attention($from, $today, $sum['voided'], $cash),
+            'attention' => $this->attention($from, $to, $sum['voided'], $cash),
             'openShifts' => $this->openShifts(),
             'recent' => Permissions::has($this->user, 'sales.view_all') ? DB::table('sales as s')->join('users as u', 'u.id', '=', 's.user_id')
                 ->whereIn('s.outlet_id', $this->outlets)->where('s.status', 'COMPLETED')->orderByDesc('s.id')->limit(5)
                 ->get(['s.number', 's.grand_total as total', 's.created_at as at', 'u.name as cashier'])
                 ->map(fn ($r) => ['number' => $r->number, 'total' => (int) $r->total, 'at' => $r->at, 'cashier' => $r->cashier])->all() : [],
-            'costing' => $costing ? $current->costing() : null,
+            'costing' => $costing ? $current->costing() + ['baseline' => $hasBase ? $baseline->costing() : null] : null,
+            'stock' => $this->stockHealth($costing),
             'can' => $this->can(),
             'setup' => $this->setup(),
         ];
@@ -95,30 +95,87 @@ final class Dashboard
         ];
     }
 
-    private function trend(Metrics $current, Metrics $baseline, int $days, string $from, string $bFrom): array
+    /**
+     * Net sales per bucket of the range and of its baseline, aligned by position (docs/DASHBOARD-DATA-CONTRACTS.md
+     * §4). `value` is null for a bucket that has not started yet; `final` is false for the bucket still running.
+     */
+    private function trend(DateRange $range, Metrics $current, Metrics $baseline): array
     {
-        if ($days === 1) {
-            $hour = (int) $this->now->format('G');
+        $today = $this->now->toDateString();
+        if ($range->granularity === 'hour') {
+            $isToday = $range->from === $today;
+            $hour = $isToday ? (int) $this->now->format('G') : 23;
             $cur = $current->trend(true);
-            $base = (new Metrics($this->outlets, $bFrom, $bFrom))->trend(true); // the whole of yesterday as the comparison line
+            $base = (new Metrics($this->outlets, $range->baselineFrom, $range->baselineFrom))->trend(true); // the whole comparison day
             $points = [];
             for ($h = 0; $h <= 23; $h++) {
                 $key = sprintf('%02d', $h);
-                $points[] = ['label' => $key.':00', 'value' => $h <= $hour ? ($cur[$key] ?? 0) : null, 'baseline' => $base[$key] ?? 0, 'final' => $h < $hour];
+                $points[] = ['label' => $key.':00', 'value' => $h <= $hour ? ($cur[$key] ?? 0) : null, 'baseline' => $base[$key] ?? 0, 'final' => ! $isToday || $h < $hour];
             }
 
             return ['unit' => 'hour', 'points' => $points];
         }
         $cur = $current->trend(false);
         $base = $baseline->trend(false);
+        if ($range->granularity === 'month') {
+            $month = fn (array $days) => array_reduce(array_keys($days), function ($carry, $d) use ($days) {
+                $carry[substr($d, 0, 7)] = ($carry[substr($d, 0, 7)] ?? 0) + $days[$d];
+
+                return $carry;
+            }, []);
+            [$cur, $base] = [$month($cur), $month($base)];
+            $start = CarbonImmutable::parse($range->from)->startOfMonth();
+            $bStart = CarbonImmutable::parse($range->baselineFrom)->startOfMonth();
+            $count = (int) $start->diffInMonths(CarbonImmutable::parse($range->to)->startOfMonth()) + 1;
+            $points = [];
+            for ($i = 0; $i < $count; $i++) {
+                $m = $start->addMonthsNoOverflow($i)->format('Y-m');
+                $b = $bStart->addMonthsNoOverflow($i)->format('Y-m');
+                $points[] = ['label' => $m, 'value' => $cur[$m] ?? 0, 'baseline' => $b <= substr($range->baselineTo, 0, 7) ? ($base[$b] ?? 0) : null, 'final' => $m < substr($today, 0, 7)];
+            }
+
+            return ['unit' => 'month', 'points' => $points];
+        }
         $points = [];
-        for ($i = 0; $i < $days; $i++) {
-            $d = CarbonImmutable::parse($from)->addDays($i)->toDateString();
-            $b = CarbonImmutable::parse($bFrom)->addDays($i)->toDateString();
-            $points[] = ['label' => $d, 'value' => $cur[$d] ?? 0, 'baseline' => $base[$b] ?? 0, 'final' => $i < $days - 1];
+        for ($i = 0; $i < $range->days(); $i++) {
+            $d = CarbonImmutable::parse($range->from)->addDays($i)->toDateString();
+            $b = CarbonImmutable::parse($range->baselineFrom)->addDays($i)->toDateString();
+            $points[] = ['label' => $d, 'value' => $cur[$d] ?? 0, 'baseline' => $b <= $range->baselineTo ? ($base[$b] ?? 0) : null, 'final' => $d < $today];
         }
 
         return ['unit' => 'day', 'points' => $points];
+    }
+
+    /**
+     * Stock health of the outlets in scope (stock.view), counted with the stock list's base and filters
+     * (StockController): tracked products that are active or still hold stock; `empty` qty = 0, `negative`
+     * qty < 0, `low` active with a minimum and qty ≤ minimum (it includes empty and negative ones, as the list
+     * filter does). `inStock` is the share with qty > 0. The stock value at moving-average cost (Σ positive
+     * balances) is for costing viewers only (R7, R8). Each count opens its list (`drilldown`).
+     */
+    private function stockHealth(bool $costing): ?array
+    {
+        if (! Permissions::has($this->user, 'stock.view')) {
+            return null;
+        }
+        $row = DB::table('products as p')->crossJoin('outlets as o')->whereIn('o.id', $this->outlets)
+            ->leftJoin('stock_balances as sb', fn ($j) => $j->on('sb.product_id', '=', 'p.id')->whereColumn('sb.outlet_id', 'o.id'))
+            ->where('p.track_stock', true)
+            ->where(fn ($w) => $w->where('p.is_active', true)->orWhere('sb.qty_milli', '<>', 0))
+            ->selectRaw('count(*) AS tracked,
+                count(*) FILTER (WHERE coalesce(sb.qty_milli, 0) = 0) AS empty,
+                count(*) FILTER (WHERE coalesce(sb.qty_milli, 0) < 0) AS negative,
+                count(*) FILTER (WHERE p.is_active AND p.min_stock_milli > 0 AND coalesce(sb.qty_milli, 0) <= p.min_stock_milli) AS low')->first();
+        $tracked = (int) $row->tracked;
+        $empty = (int) $row->empty;
+        $negative = (int) $row->negative;
+
+        return [
+            'tracked' => $tracked, 'empty' => $empty, 'negative' => $negative, 'low' => (int) $row->low,
+            'inStock' => ['numerator' => $tracked - $empty - $negative, 'denominator' => $tracked],
+            'value' => $costing ? (int) DB::table('stock_balances')->whereIn('outlet_id', $this->outlets)->where('qty_milli', '>', 0)->sum('value') : null,
+            'drilldown' => ['route' => 'stock.index', 'filters' => ['low', 'empty', 'negative']],
+        ];
     }
 
     /** Perlu perhatian, most serious first; each item carries the count its target list shows. */

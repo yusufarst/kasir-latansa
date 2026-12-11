@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, useId, useRef, useState } from 'react';
 
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDate, formatMoney, formatMonth } from '@/lib/format';
 import { compactMoney, niceCeil, shortDay } from '@/lib/reports';
 import { cn } from '@/lib/utils';
 
@@ -12,13 +12,21 @@ export type TrendPoint = { label: string; value: number | null; baseline: number
  * day is hatched and explained by a note; the peak is labelled directly; a tooltip follows the pointer, a
  * touch or the arrow keys; a table for screen readers carries every value. Geometry is display only.
  */
+export type TrendUnit = 'hour' | 'day' | 'month';
+
+const UNIT_WORDS: Record<TrendUnit, { per: string; each: string; head: string; running: string }> = {
+    hour: { per: 'per jam', each: 'jam', head: 'Jam', running: 'Jam berjalan' },
+    day: { per: 'per hari', each: 'hari', head: 'Tanggal', running: 'Hari berjalan' },
+    month: { per: 'per bulan', each: 'bulan', head: 'Bulan', running: 'Bulan berjalan' },
+};
+
 export function TrendChart({
     points,
     unit,
     compareLabel,
 }: {
     points: TrendPoint[];
-    unit: 'hour' | 'day';
+    unit: TrendUnit;
     compareLabel: string;
 }) {
     const tableId = useId();
@@ -42,9 +50,12 @@ export function TrendChart({
     );
     const lastWithValue = withValue.length ? withValue[withValue.length - 1].i : 0;
 
-    const name = (p: TrendPoint) => (unit === 'hour' ? `Pukul ${p.label}` : formatDate(p.label));
+    const words = UNIT_WORDS[unit];
+    const name = (p: TrendPoint) =>
+        unit === 'hour' ? `Pukul ${p.label}` : unit === 'month' ? formatMonth(p.label) : formatDate(p.label);
     const tick = (p: TrendPoint, i: number) => {
         if (unit === 'hour') return i % 6 === 0 ? p.label.slice(0, 2) : null;
+        if (unit === 'month') return n <= 12 || i % 3 === 0 ? formatMonth(p.label).slice(0, 3) : null;
         if (n <= 7) return shortDay(p.label);
         return i % 5 === 0 || i === n - 1 ? shortDay(p.label) : null;
     };
@@ -84,7 +95,7 @@ export function TrendChart({
     const shown = active === null ? null : points[active];
     const align = active === null ? 'center' : active < n * 0.25 ? 'start' : active > n * 0.75 ? 'end' : 'center';
     const summary = peak
-        ? `Penjualan bersih tertinggi ${formatMoney(peak.p.value ?? 0)} pada ${unit === 'hour' ? `pukul ${peak.p.label}` : formatDate(peak.p.label)}.`
+        ? `Penjualan bersih tertinggi ${formatMoney(peak.p.value ?? 0)} pada ${unit === 'hour' ? `pukul ${peak.p.label}` : name(peak.p)}.`
         : 'Belum ada penjualan pada periode ini.';
 
     return (
@@ -100,7 +111,7 @@ export function TrendChart({
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                     <span aria-hidden className="size-2.5 rounded-[2px] border border-chart-1" style={HATCH} />
-                    {unit === 'hour' ? 'Jam berjalan' : 'Hari berjalan'}, belum final
+                    {words.running}, belum final
                 </span>
             </div>
 
@@ -121,7 +132,7 @@ export function TrendChart({
                         ref={plot}
                         tabIndex={0}
                         role="group"
-                        aria-label={`Grafik penjualan bersih ${unit === 'hour' ? 'per jam' : 'per hari'}. ${summary} Gunakan panah kiri dan kanan untuk membaca tiap ${unit === 'hour' ? 'jam' : 'hari'}; rinciannya ada di tabel.`}
+                        aria-label={`Grafik penjualan bersih ${words.per}. ${summary} Gunakan panah kiri dan kanan untuk membaca tiap ${words.each}; rinciannya ada di tabel.`}
                         aria-describedby={tableId}
                         className="relative h-44 touch-pan-y rounded-sm outline-offset-4"
                         onPointerMove={(e) => setActive(indexAt(e))}
@@ -242,9 +253,7 @@ export function TrendChart({
                                     <span>{shown.baseline === null ? '–' : formatMoney(shown.baseline)}</span>
                                 </div>
                                 {shown.value !== null && !shown.final && (
-                                    <div className="mt-1 text-muted-foreground">
-                                        {unit === 'hour' ? 'Jam' : 'Hari'} berjalan, belum final
-                                    </div>
+                                    <div className="mt-1 text-muted-foreground">{words.running}, belum final</div>
                                 )}
                             </div>
                         )}
@@ -267,11 +276,11 @@ export function TrendChart({
             <div className="sr-only">
                 <table id={tableId} data-testid="trend-table">
                     <caption>
-                        Penjualan bersih {unit === 'hour' ? 'per jam' : 'per hari'} dan pembandingnya ({compareLabel})
+                        Penjualan bersih {words.per} dan pembandingnya ({compareLabel})
                     </caption>
                     <thead>
                         <tr>
-                            <th scope="col">{unit === 'hour' ? 'Jam' : 'Tanggal'}</th>
+                            <th scope="col">{words.head}</th>
                             <th scope="col">Penjualan bersih</th>
                             <th scope="col">{compareLabel}</th>
                         </tr>
@@ -279,7 +288,7 @@ export function TrendChart({
                     <tbody>
                         {points.map((p) => (
                             <tr key={p.label}>
-                                <th scope="row">{unit === 'hour' ? p.label : formatDate(p.label)}</th>
+                                <th scope="row">{unit === 'hour' ? p.label : name(p)}</th>
                                 <td>
                                     {p.value === null ? 'Belum ada' : formatMoney(p.value)}
                                     {p.value !== null && !p.final ? ' (belum final)' : ''}
