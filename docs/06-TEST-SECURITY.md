@@ -104,6 +104,7 @@ Nothing runs on the planning laptop or the production VPS: tests execute in a Cl
 | E2E-ADMIN-01 | Outlet settings, payment methods, units; create user (copy temporary password), reset, deactivate; setup checklist (P2) |
 | E2E-DEVICE-01 | Device page: scanner diagnostics, sound toggle, paper width, test receipt |
 | E2E-UI-01 | **(both)** Per role: a reachability crawler opens every navigation entry and sub-item, and every visible control on key screens maps to a contract action (no dead controls). Layout at 360×800: no horizontal page scroll, primary action visible, touch targets ≥ 44 px, inputs 16 px. axe: no serious or critical violation on key pages. Writes the screenshot pack of key screens at both viewports (kept 7 days) |
+| E2E-NAV-01 | **(desktop)** Per role, clicking every sidebar entry is an in-app visit: no full page load, no other origin, no page error (REV-10, REV-14); the Owner's Pengguna page lists the accounts (REV-09). With FT-PREVIEW-01: in the preview Codespace redirects, the intended URL and asset URLs use the configured public origin, never localhost, and no forwarded header is trusted for it |
 
 ## 6. Hardware checklist (real devices, before go-live)
 
