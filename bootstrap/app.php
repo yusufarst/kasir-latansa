@@ -3,6 +3,7 @@
 use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\PreviewOrigin;
 use App\Http\Middleware\RecoveryMaintenance;
 use App\Http\Middleware\RequestId;
 use App\Http\Middleware\RequireCurrentSchema;
@@ -29,7 +30,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // COMMON-STANDARD §3.6 order: RequestId → SecurityHeaders → session and
         // authentication → EnsureActiveUser → EnsurePasswordChanged → scope →
         // HandleInertiaRequests.
-        $middleware->prepend([RequestId::class, SecurityHeaders::class, RecoveryMaintenance::class, RequireCurrentSchema::class]);
+        // PreviewOrigin first: the preview Codespace's public origin, before anything builds a URL (REV-14).
+        $middleware->prepend([PreviewOrigin::class, RequestId::class, SecurityHeaders::class, RecoveryMaintenance::class, RequireCurrentSchema::class]);
         $middleware->encryptCookies(except: ['sidebar_state']);
         $middleware->trustProxies(at: array_filter(explode(',', (string) env('TRUSTED_PROXIES', ''))) ?: null);
 

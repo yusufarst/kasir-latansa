@@ -18,6 +18,10 @@ return [
     'demo_password' => env('DEMO_PASSWORD'),
     'demo_pin' => env('DEMO_PIN'),
 
+    // Preview Codespace only: its public https origin, written by .devcontainer/post-create.sh. Absolute
+    // URLs use it instead of the forwarder's localhost (App\Http\Middleware\PreviewOrigin). Ignored in production.
+    'preview_origin' => env('KASIR_PREVIEW_ORIGIN'),
+
     // Whole-transaction attempts on a deadlock or serialization failure (docs/03 §5, App\Support\Tx).
     'tx_attempts' => 3,
 
