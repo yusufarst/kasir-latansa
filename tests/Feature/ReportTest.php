@@ -7,6 +7,7 @@ use App\Models\Shift;
 use App\Models\Unit;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
+use App\Support\Reports\DateRange;
 use App\Support\Stock\Receiving;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
@@ -355,5 +356,84 @@ describe('HOME-SETUP and HOME-ATTN-NOPIN (CAP-49)', function () {
         expect($attention($this->owner))->toBeNull();
         $this->admin->forceFill(['pin_hash' => null, 'is_active' => false])->save(); // inactive approvers are not counted
         expect($attention($this->owner))->toBeNull();
+    });
+});
+
+describe('FT-RPT-03 periods and stock health (VS16-B)', function () {
+    it('equals the reports for every preset and a custom range, and states its comparison period', function () {
+        reportDataset();
+        foreach ([...DateRange::PRESETS, 'custom'] as $key) {
+            $query = $key === 'custom' ? 'period=custom&from=2026-12-01&to=2026-12-05' : "period=$key";
+            $props = $this->actingAs($this->owner)->get("/dashboard?$query")->assertOk()->viewData('page')['props'];
+            $range = $props['range'];
+            $report = $this->actingAs($this->owner)->get("/reports?from={$range['from']}&to={$range['to']}")->viewData('page')['props']['summary'];
+            expect($range['key'])->toBe($key)->and($range['error'])->toBeNull()
+                ->and($props['period']['from'])->toBe($range['from'])
+                ->and($props['kpis']['net']['value'])->toBe($report['net'])
+                ->and($props['kpis']['gross']['value'])->toBe($report['gross'])
+                ->and($props['kpis']['returns']['value'])->toBe($report['returns'])
+                ->and(collect($props['mix']['payments'])->sum('amount'))->toBe($report['net']);
+            // The same preset opens Laporan on the same dates.
+            if ($key !== 'custom') {
+                $this->actingAs($this->owner)->get("/reports?period=$key")->assertInertia(fn (Assert $p) => $p->where('period', ['from' => $range['from'], 'to' => $range['to']]));
+            }
+        }
+
+        $custom = $this->actingAs($this->owner)->get('/dashboard?period=custom&from=2026-12-01&to=2026-12-05')->viewData('page')['props'];
+        expect(array_intersect_key($custom['range'], array_flip(['from', 'to', 'days', 'baselineFrom', 'baselineTo', 'granularity', 'partial', 'query'])))->toBe([
+            'from' => '2026-12-01', 'to' => '2026-12-05', 'days' => 5, 'baselineFrom' => '2026-11-26', 'baselineTo' => '2026-11-30',
+            'granularity' => 'day', 'partial' => true, 'query' => ['period' => 'custom', 'from' => '2026-12-01', 'to' => '2026-12-05'],
+        ])
+            // 4 December: 18.000 + 5.000; 5 December: 30.000 net. The baseline holds no sale.
+            ->and(collect($custom['trend']['points'])->pluck('value', 'label')->all())->toBe(['2026-12-01' => 0, '2026-12-02' => 0, '2026-12-03' => 0, '2026-12-04' => 23_000, '2026-12-05' => 30_000])
+            ->and($custom['trend']['points'][4]['final'])->toBeFalse()
+            ->and($custom['kpis']['net']['baseline'])->toBeNull();
+    });
+
+    it('shows a running year per month, and yesterday per hour with every hour final', function () {
+        reportDataset();
+        $year = $this->actingAs($this->owner)->get('/dashboard?period=this_year')->viewData('page')['props']['trend'];
+        expect($year['unit'])->toBe('month')->and($year['points'])->toHaveCount(12)
+            ->and($year['points'][11])->toBe(['label' => '2026-12', 'value' => 53_000, 'baseline' => 0, 'final' => false])
+            ->and($year['points'][10]['final'])->toBeTrue();
+
+        $yesterday = $this->actingAs($this->owner)->get('/dashboard?period=yesterday')->viewData('page')['props'];
+        expect($yesterday['trend']['unit'])->toBe('hour')
+            ->and($yesterday['trend']['points'][10]['value'])->toBe(18_000)
+            ->and($yesterday['trend']['points'][23]['final'])->toBeTrue()
+            ->and($yesterday['kpis']['net']['value'])->toBe(23_000);
+    });
+
+    it('falls back to today with an Indonesian reason for an invalid range', function (string $query, string $field, string $message) {
+        atWib('2026-12-05 15:00');
+        $range = $this->actingAs($this->owner)->get("/dashboard?$query")->assertOk()->viewData('page')['props']['range'];
+        expect($range['key'])->toBe('today')->and($range['error'])->toBe(['field' => $field, 'message' => $message]);
+    })->with([
+        ['period=custom&from=2026-12-05&to=2026-12-01', 'to', 'Tanggal akhir sebelum tanggal awal.'],
+        ['period=custom&from=2025-01-01&to=2026-12-05', 'to', 'Rentang paling lama 366 hari.'],
+        ['period=custom&from=2026-12-01&to=2026-12-06', 'to', 'Tanggal akhir tidak boleh melewati hari ini.'],
+        ['period=minggu-lalu', 'period', 'Periode tidak dikenal.'],
+        ['period=custom&from=2026-12-01', 'to', 'Isi tanggal akhir.'],
+        ['period=custom&from=2026-02-30&to=2026-12-05', 'from', 'Tanggal tidak valid. Gunakan format tanggal yang benar.'],
+        ['period=custom&from=2019-12-31&to=2020-01-05', 'from', 'Tanggal awal terlalu lama.'],
+    ]);
+
+    it('counts stock health with the stock list filters and shows its value only with costing', function () {
+        reportDataset();
+        config(['kasir.flags.KASIR_COSTING' => 'off']);
+        $kopi = Product::factory()->create(['name' => 'Kopi sachet', 'price' => 2_000, 'unit_id' => $this->pulpen->unit_id]); // tracked, never received: empty
+        $stock = $this->actingAs($this->owner)->get('/dashboard')->viewData('page')['props']['stock'];
+        $list = fn (string $filter) => $this->actingAs($this->owner)->getJson("/stock?filter=$filter")->json('total');
+        expect($stock['low'])->toBe($list('low'))
+            ->and($stock['empty'])->toBe($list('empty'))
+            ->and($stock['negative'])->toBe($list('negative'))
+            ->and($stock['empty'])->toBe(1)
+            ->and($stock['inStock'])->toBe(['numerator' => 2, 'denominator' => 3])
+            ->and($stock['value'])->toBeNull(); // no value without costing
+        expect($kopi->id)->toBeInt();
+
+        config(['kasir.flags.KASIR_COSTING' => 'on']);
+        $value = (int) DB::table('stock_balances')->where('outlet_id', $this->outlet->id)->where('qty_milli', '>', 0)->sum('value');
+        expect($this->actingAs($this->owner)->get('/dashboard')->viewData('page')['props']['stock']['value'])->toBe($value)->toBeGreaterThan(0);
     });
 });
