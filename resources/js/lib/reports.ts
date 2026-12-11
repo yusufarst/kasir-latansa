@@ -66,20 +66,66 @@ export type SetupItem = {
     extra: { label: string; href: string } | null;
 };
 
-export type PeriodKey = 'today' | '7d' | '30d';
+/** The presets of App\Support\Reports\DateRange and `custom` (VS16-B, docs/DASHBOARD-DATA-CONTRACTS.md §2). */
+export type PeriodKey =
+    | 'today'
+    | 'yesterday'
+    | '7d'
+    | '30d'
+    | 'this_month'
+    | 'last_month'
+    | 'this_quarter'
+    | 'this_year'
+    | 'last_year'
+    | 'custom';
+
+export type Kpi = { value: number; baseline: number | null };
+
+/** The resolved range; `error` holds the Indonesian reason when the requested range was refused and today is shown. */
+export type DateRangeProps = {
+    key: PeriodKey;
+    from: string;
+    to: string;
+    days: number;
+    baselineFrom: string;
+    baselineTo: string;
+    baselineUntil: string | null;
+    granularity: 'hour' | 'day' | 'month';
+    partial: boolean;
+    query: Record<string, string>;
+    presets: Exclude<PeriodKey, 'custom'>[];
+    maxDays: number;
+    earliest: string;
+    error: { field: 'period' | 'from' | 'to'; message: string } | null;
+};
+
+/** Stock health of the outlet in scope (stock.view); `value` only with costing. */
+export type StockHealth = {
+    tracked: number;
+    empty: number;
+    negative: number;
+    low: number;
+    inStock: { numerator: number; denominator: number };
+    value: number | null;
+    drilldown: { route: 'stock.index'; filters: ('low' | 'empty' | 'negative')[] };
+};
 
 export type ExecutiveProps = {
     composition: 'executive';
     period: { key: PeriodKey; from: string; to: string; baselineFrom: string; baselineTo: string };
+    range: DateRangeProps;
     kpis: {
-        net: { value: number; baseline: number | null };
-        transactions: { value: number; baseline: number | null };
-        average: { value: number; baseline: number | null };
-        cash: { value: number; baseline: number | null; closed: number };
+        net: Kpi;
+        transactions: Kpi;
+        average: Kpi;
+        cash: Kpi & { closed: number };
+        gross: Kpi;
+        discount: Kpi;
+        returns: Kpi;
     };
     summary: Summary;
     trend: {
-        unit: 'hour' | 'day';
+        unit: 'hour' | 'day' | 'month';
         points: { label: string; value: number | null; baseline: number | null; final: boolean }[];
     };
     mix: {
@@ -90,7 +136,8 @@ export type ExecutiveProps = {
     attention: Queue[];
     openShifts: OpenShift[];
     recent: { number: string; total: number; at: string; cashier: string }[];
-    costing: Costing | null;
+    costing: (Costing & { baseline: Costing | null }) | null;
+    stock: StockHealth | null;
     can: HomeCan;
     setup: SetupItem[];
     outlet: { id: number; name: string };
@@ -114,12 +161,36 @@ export type OperationalProps = {
     outlet: { id: number; name: string };
 };
 
-export const PERIOD_LABEL: Record<PeriodKey, string> = { today: 'Hari ini', '7d': '7 hari', '30d': '30 hari' };
+export const PERIOD_LABEL: Record<PeriodKey, string> = {
+    today: 'Hari ini',
+    yesterday: 'Kemarin',
+    '7d': '7 hari',
+    '30d': '30 hari',
+    this_month: 'Bulan ini',
+    last_month: 'Bulan lalu',
+    this_quarter: 'Kuartal ini',
+    this_year: 'Tahun ini',
+    last_year: 'Tahun lalu',
+    custom: 'Rentang tanggal',
+};
 export const BASELINE_LABEL: Record<PeriodKey, string> = {
     today: 'kemarin',
+    yesterday: 'hari sebelumnya',
     '7d': '7 hari sebelumnya',
     '30d': '30 hari sebelumnya',
+    this_month: 'bulan lalu',
+    last_month: 'bulan sebelumnya',
+    this_quarter: 'kuartal lalu',
+    this_year: 'tahun lalu',
+    last_year: 'tahun sebelumnya',
+    custom: 'periode sebelumnya',
 };
+
+/** The Beranda context line for a period other than today: "7 hari terakhir · …", "Bulan ini · …". */
+export function periodHeading(key: PeriodKey, from: string, to: string): string {
+    const label = key === '7d' || key === '30d' ? `${PERIOD_LABEL[key]} terakhir` : PERIOD_LABEL[key];
+    return `${label} · ${periodText(from, to)}`;
+}
 
 /** Contract labels of the Beranda queues and attention items (HOME-ATTN-*, HOME-OPS-NOPHOTO). */
 export function queueText(q: Queue): { before: string; n: number | null; after: string } {
