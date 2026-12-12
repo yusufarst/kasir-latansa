@@ -111,6 +111,15 @@ final class ProductWriter
         $priceGiven = array_key_exists('price', $data) && $data['price'] !== null;
         self::guardPrice($user, $priceGiven ? $data['price'] : null, $locked->price);
         self::guardUnit((int) $data['unit_id'], (int) $data['min_stock_milli']);
+        if ((int) $data['unit_id'] !== (int) $locked->unit_id) {
+            // KASIR-GAP-003 (docs/03 products.unit_id): FOR UPDATE conflicts with the FOR KEY SHARE that every new
+            // movement, sale, document or count line takes on the product through its foreign key, so the check
+            // below sees each one that committed first and any later one waits for this transaction.
+            DB::select('SELECT 1 FROM products WHERE id = ? FOR UPDATE', [$locked->id]);
+            if (self::unitLocked($locked->id)) {
+                throw ValidationException::withMessages(['unit_id' => 'Satuan tidak bisa diubah setelah ada transaksi.']);
+            }
+        }
         $code = ($data['code'] ?? '') === '' ? $locked->code : $data['code'];
         self::guardCode($code, $locked->id);
         $barcodes = self::guardBarcodes($data['barcodes'], $locked->id);
@@ -170,6 +179,18 @@ final class ProductWriter
         CatalogVersion::bump();
 
         return $locked;
+    }
+
+    /** The unit is fixed once the product has a stock movement, a sale line, a stock document line or a count line. */
+    public static function unitLocked(int $productId): bool
+    {
+        foreach (['stock_movements', 'sale_lines', 'stock_document_lines', 'stock_count_lines'] as $table) {
+            if (DB::table($table)->where('product_id', $productId)->exists()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function toggle(User $user, Product $product): Product

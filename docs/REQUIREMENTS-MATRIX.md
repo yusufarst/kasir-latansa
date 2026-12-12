@@ -33,7 +33,7 @@ Statuses:
 | KASIR-DEF-005 | P0 | 4 | MISSING; accounting option MISSING-DECISION | | | |
 | KASIR-DEF-006 | P0 | 4 | MISSING | | | |
 | KASIR-GAP-002 | P0 | 4 | MISSING | | | |
-| KASIR-GAP-003 | P0 | 4 | MISSING | | | |
+| KASIR-GAP-003 | P0 | 4 | DONE | A product's unit cannot change once it has a stock movement, sale line, stock document line or count line: 422 on `unit_id` in Indonesian, nothing written or audited; the check holds a FOR UPDATE lock so a concurrent first movement cannot slip past; the form disables the select with a helper; a product without history still changes unit | `ProductWriter::update`, `ProductWriter::unitLocked`, `ProductController::edit` (`unitLocked`), `pages/products/form.tsx`, `contracts/actions.json` PF-SAVE, docs/03 | FT-PROD-01 (CatalogTest) |
 | KASIR-GAP-014 | P0 | 4 | MISSING | | | |
 | KASIR-DEF-007 | P1 | 4 | DONE | Removing a pack, used or not, deactivates it (never a DELETE, which the production role may not run); its barcodes are released; its name can be reused; FT-DB-01 maps every delete call site of the code to its table | `ProductWriter::syncPacks`, `config/kasir.php` (unchanged list), docs/09 §2.1, docs/03 | FT-DB-01 (DatabaseRolesTest, as `kasir_app`), FT-PROD-02 (ProductPackTest) |
 | KASIR-DEF-002 | P0 | 5 | MISSING | | | |

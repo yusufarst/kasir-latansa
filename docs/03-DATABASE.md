@@ -149,7 +149,8 @@ products
   code                text 1–30, uq lower(code); 'P' + 6 digits from sequence product_code_seq when empty (BR-19)
   name                text 1–120, ix lower(name)
   category_id         fk, null
-  unit_id             fk; fixed after the first stock movement or sale line
+  unit_id             fk; fixed after the first stock movement, sale line, stock document line or count line
+                      (ProductWriter::unitLocked under FOR UPDATE, KASIR-GAP-003)
   price               bigint = 0, ck >= 0, ix (list sort); 0 = unpriced and not sellable (BR-20, R6)
   min_stock_milli     bigint = 0, ck >= 0
   track_stock         boolean = true
