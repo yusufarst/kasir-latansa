@@ -18,6 +18,9 @@ test.describe('E2E-UI-01 shell', () => {
         await page.goto('/login');
         await expect(page).toHaveTitle('Masuk · Kasir Latansa');
         await expect(page.getByRole('heading', { name: 'Masuk ke Kasir Latansa' })).toBeVisible();
+        // FT-BRAND-01 (D-10): no logo is provisioned in CI, so the sign-in page shows the wordmark.
+        await expect(page.locator('img[src*="/media/brand/"]')).toHaveCount(0);
+        await expect(page.getByText('Kasir Latansa', { exact: true }).filter({ visible: true }).first()).toBeVisible();
         await expectNoDeadControls(page);
         await expectAccessible(page);
         if (info.project.name === 'phone') await expectPhoneLayout(page);
@@ -40,6 +43,11 @@ test.describe('E2E-UI-01 shell', () => {
 
             // Skip link, then the account page as the landing fallback until start pages exist.
             await expect(page).toHaveTitle(/ · Kasir Latansa$/);
+            // FT-BRAND-01: without a provisioned logo the sidebar (top bar on phones) shows the wordmark.
+            await expect(page.locator('img[src*="/media/brand/"]')).toHaveCount(0);
+            await expect(
+                page.getByText('Kasir Latansa', { exact: true }).filter({ visible: true }).first(),
+            ).toBeVisible();
             await expectNoDeadControls(page);
             await expectAccessible(page);
             if (info.project.name === 'phone') await expectPhoneLayout(page);
