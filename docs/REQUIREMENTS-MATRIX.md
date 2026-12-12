@@ -12,7 +12,7 @@ Statuses:
 | OPTIONAL | Done only if the owner asks for it |
 | CUT | Removed with the owner's approval (date given) |
 
-**Last updated:** 2026-12-12 (batch 2: accounts and backup)
+**Last updated:** 2026-12-12 (batch 3: cash and blind count)
 
 ## 1. Audit items (Kasir and shared)
 
@@ -27,9 +27,9 @@ Statuses:
 | KASIR-NEW-03 | P1 | 2 | DONE | After a recovery no session or "remember me" cookie from before it is accepted: sessions are not in a package and every remember token is cleared | `RecoveryWorker::keepAccess`, `BackupEngine::EXCLUDED_DATA` | FT-RECOVERY-01 (RecoveryWorkerTest) |
 | KASIR-NEW-08 | P1 | 2 | DONE | A package proves it was made by this installation (manifest HMAC under a key derived from APP_KEY, previous keys still verify); any other package runs only after the Owner confirms its origin, audited and checked again before the restore; a dump whose script changes the role or the session user, manages or grants roles, uses ALTER SYSTEM or COPY PROGRAM is refused before any database is touched | `PackageSignature`, `PackageWriter::finish`, `RecoveryWorker::checkOrigin`, `RecoveryDatabase::checkScript`, `RecoveryController::confirm`, `pages/admin/recovery.tsx`; docs/09 §6.2, §9 | FT-BACKUP-02 (BackupPackageTest), FT-BACKUP-03 (RecoveryWorkerTest) |
 | KASIR-GAP-001 | P0 | 2 | DONE | Every Backup & Pemulihan warning of docs/09 §6.4 (no key, failed, overdue, no external copy, disk high, worker stale) reaches the Owner's Beranda as one attention item that names them and opens Backup & Pemulihan; never for a role without backup.manage | `Dashboard::backupQueue` (HOME-ATTN-BACKUP), `contracts/actions.json`, `dashboard.example.json`, `home-parts.tsx` | FT-RPT-02 (ReportTest), E2E-RPT-01, Vitest `reports.test.ts` |
-| KASIR-DEF-004 | P0 | 3 | MISSING | | | |
-| KASIR-NEW-05 | P0 | 3 | MISSING | | | |
-| KASIR-GAP-005 | P0 | 3 | MISSING | | | |
+| KASIR-DEF-004 | P0 | 3 | DONE | Until a shift is counted, the person counting it sees none of the figures the expected cash is made of: cash sales, cash refunds, cash in, cash out, the sales total and the non-cash split are withheld by the server ("Muncul setelah dihitung"); a supervisor (shift.manage) still sees them on someone else's shift; a resumed shift is blind again | `ShiftSummary::for`, `shift-figures.tsx` (`Hidden`), `pages/shifts/show.tsx` | FT-SHIFT-01 (ShiftCashTest), E2E-SHIFT-01 |
+| KASIR-NEW-05 | P0 | 3 | DONE | The cash-movement reply never carries the expected cash; it carries only `drawer_negative`, which drives the CASH-SUBMIT warning | `ShiftCash::move`, `cash-movement-dialog.tsx`, `contracts/actions.json` CASH-SUBMIT | FT-SHIFT-01 (ShiftCashTest) |
+| KASIR-GAP-005 | P0 | 3 | DONE | Laporan has a "Kas masuk/keluar" tab: Σ per reason and direction per day (the shift's business date), Σ per reason over the period equal to Σ cash in and cash out of those shifts, the movements with their notes (latest 500, opening the shift), and a CSV export with the same figures and notes (formula-guarded) | `ReportController::cash`, `ReportCsv::cash`, `report-tabs.tsx` (`CashTab`), `lib/navigation.ts`, `contracts/actions.json` RPT-TAB, docs/01 BR-30 | FT-RPT-01 (ReportTest), E2E-RPT-01 |
 | KASIR-DEF-005 | P0 | 4 | MISSING; accounting option MISSING-DECISION | | | |
 | KASIR-DEF-006 | P0 | 4 | MISSING | | | |
 | KASIR-GAP-002 | P0 | 4 | MISSING | | | |

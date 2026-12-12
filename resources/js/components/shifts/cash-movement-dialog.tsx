@@ -18,7 +18,8 @@ import { type CashDirection, type CashReason, OPEN_CASH_EVENT, reasonsFor } from
 import { cn } from '@/lib/utils';
 import { store } from '@/routes/shifts/cash-movements';
 
-type Reply = { cash_movement_id: number; expected_cash: number; replayed?: boolean };
+// The reply carries no expected cash (blind count, BR-09): only whether the drawer would now be short.
+type Reply = { cash_movement_id: number; drawer_negative: boolean; replayed?: boolean };
 type Body = { direction: CashDirection; amount: number; reason: CashReason; note: string | null } & Record<
     string,
     unknown
@@ -82,7 +83,7 @@ function CashMovementDialog({
             case 'success': {
                 toast.success(`Kas ${word} ${formatMoney(sent)} tercatat.`);
                 // CASH-SUBMIT: a cash out above the expected cash is a warning, never a block.
-                if (direction === 'out' && out.result.expected_cash < 0)
+                if (direction === 'out' && out.result.drawer_negative)
                     toast.warning(
                         'Kas keluar lebih besar dari uang yang seharusnya ada di laci. Periksa lagi hitungannya.',
                     );

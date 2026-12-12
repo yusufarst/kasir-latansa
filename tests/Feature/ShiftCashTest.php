@@ -6,6 +6,7 @@ use App\Models\Shift;
 use App\Models\Unit;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
+use App\Support\Shifts\ShiftCash;
 use App\Support\Stock\Receiving;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
@@ -50,14 +51,50 @@ function shiftCall(User $user, Shift $shift, string $action, array $body = [])
 
 describe('FT-SHIFT-01 (cash movements)', function () {
     it('records cash in and out of the own open shift and changes the expected cash', function () {
-        shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'in', 'amount' => 50_000, 'reason' => 'tambah_modal'])
-            ->assertOk()->assertJson(['expected_cash' => 250_000]);
-        shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'out', 'amount' => 80_000, 'reason' => 'beli_keperluan'])
-            ->assertOk()->assertJson(['expected_cash' => 170_000]);
+        shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'in', 'amount' => 50_000, 'reason' => 'tambah_modal'])->assertOk();
+        expect(ShiftCash::totals($this->shift->id)['expected_cash'])->toBe(250_000);
+        shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'out', 'amount' => 80_000, 'reason' => 'beli_keperluan'])->assertOk();
+        expect(ShiftCash::totals($this->shift->id)['expected_cash'])->toBe(170_000);
         shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'out', 'amount' => 1_000, 'reason' => 'lainnya'])
             ->assertStatus(422)->assertJsonPath('error.fields.note', ['Tulis keterangan untuk alasan Lainnya.']);
 
         expect(DB::table('cash_movements')->count())->toBe(2)->and(auditEvents('cash.moved'))->toHaveCount(2);
+    });
+
+    it('cash movement reply carries no expected cash for the shift owner', function () {
+        // KASIR-NEW-05: the reply says only whether the drawer would be short, for the CASH-SUBMIT warning.
+        $in = shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'in', 'amount' => 50_000, 'reason' => 'tambah_modal'])->assertOk();
+        expect($in->json())->not->toHaveKey('expected_cash')->and($in->json('drawer_negative'))->toBeFalse();
+        $out = shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'out', 'amount' => 300_000, 'reason' => 'setor_owner'])->assertOk();
+        expect($out->json())->not->toHaveKey('expected_cash')->and($out->json('drawer_negative'))->toBeTrue()
+            ->and(json_encode($out->json()))->not->toContain('-50000');
+    });
+
+    it('hides every component of the expected cash from the cashier of an OPEN shift', function () {
+        // KASIR-DEF-004: float 200.000 + cash sale 115.000 + QRIS 115.000 + cash in 50.000 − cash out 30.000.
+        sell($this->kasir, 1, [['payment_method_id' => $this->cash, 'tendered' => 115_000]]);
+        sell($this->kasir, 1, [['payment_method_id' => $this->qris, 'amount' => 115_000]]);
+        shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'in', 'amount' => 50_000, 'reason' => 'tambah_modal'])->assertOk();
+        shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'out', 'amount' => 30_000, 'reason' => 'beli_keperluan'])->assertOk();
+
+        $blind = fn (Assert $p) => $p->where('shift.openingFloat', 200_000)
+            ->where('shift.cashSales', null)->where('shift.cashRefunds', null)->where('shift.cashIn', null)->where('shift.cashOut', null)
+            ->where('shift.expectedCash', null)->where('shift.difference', null)
+            ->where('shift.sales.completed', 2)->where('shift.sales.total', null)->where('shift.noncash', null);
+        $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $blind($p->component('shifts/show')));
+        $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}/close")->assertInertia(fn (Assert $p) => $blind($p->component('shifts/close')));
+
+        // A supervisor (shift.manage) sees the full breakdown of someone else's open shift.
+        $this->actingAs($this->admin)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $p
+            ->where('shift.cashSales', 115_000)->where('shift.cashIn', 50_000)->where('shift.cashOut', 30_000)
+            ->where('shift.expectedCash', 335_000)->where('shift.sales.total', 230_000)->where('shift.noncash', [['method' => 'QRIS', 'amount' => 115_000]]));
+
+        // Once counted, the cashier sees every figure; a resumed shift is blind again.
+        shiftCall($this->kasir, $this->shift, 'count', ['counted_cash' => 335_000])->assertOk()->assertJson(['expected_cash' => 335_000, 'difference' => 0]);
+        $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $p
+            ->where('shift.cashSales', 115_000)->where('shift.cashIn', 50_000)->where('shift.expectedCash', 335_000)->where('shift.sales.total', 230_000));
+        shiftCall($this->kasir, $this->shift, 'resume')->assertOk();
+        $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $blind($p));
     });
 
     it('refuses cash movements into another user\'s shift and into a counted shift', function () {

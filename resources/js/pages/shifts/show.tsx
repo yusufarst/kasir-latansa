@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { PrintRecap } from '@/components/shifts/print-recap';
-import { CashFigures, NoncashLine, Row, type ShiftSummary } from '@/components/shifts/shift-figures';
+import { CashFigures, Hidden, NoncashLine, Row, type ShiftSummary } from '@/components/shifts/shift-figures';
 import { Difference, StatusBadge } from '@/components/shifts/shift-status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -78,7 +78,8 @@ export default function ShiftShow({ shift, cashMovements, counts, sales, can }: 
                     <CashFigures shift={shift} />
                     {shift.expectedCash === null && (
                         <p className="mt-3 text-sm text-muted-foreground">
-                            Uang yang seharusnya ada di laci muncul setelah uang dihitung (hitungan buta).
+                            Penjualan tunai, kas masuk dan keluar, dan uang yang seharusnya ada di laci muncul setelah
+                            uang dihitung (hitungan buta).
                         </p>
                     )}
                     {shift.note && (
@@ -98,7 +99,9 @@ export default function ShiftShow({ shift, cashMovements, counts, sales, can }: 
                         )}
                         <Row label="Transaksi selesai">{shift.sales.completed}</Row>
                         {shift.sales.voided > 0 && <Row label="Dibatalkan">{shift.sales.voided}</Row>}
-                        <Row label="Total penjualan">{formatMoney(shift.sales.total)}</Row>
+                        <Row label="Total penjualan" testId="sales-total">
+                            {shift.sales.total === null ? <Hidden /> : formatMoney(shift.sales.total)}
+                        </Row>
                     </dl>
                     <div className="mt-3">
                         <NoncashLine shift={shift} />
