@@ -183,6 +183,7 @@
     "SESSION_EXPIRED": { "http": 419, "msg": "Sesi berakhir. Muat ulang halaman, lalu masuk lagi." },
     "RATE_LIMITED": { "http": 429, "msg": "Terlalu banyak percobaan. Coba lagi dalam {detik} detik." },
     "SERVER_ERROR": { "http": 500, "msg": "Terjadi kesalahan di server. Data Anda masih aman di layar ini. Coba lagi." },
+    "DATA_CHECK": { "http": 409, "msg": "Data ini tidak bisa disimpan karena melanggar aturan pencatatan. Tidak ada yang berubah. Laporkan ke Owner bila terulang.", "note": "a database CHECK constraint (SQLSTATE 23514) refused the write; the transaction rolled back and the cause is logged" },
     "BUSY": { "http": 503, "msg": "Sistem sedang sibuk. Coba lagi sebentar.", "note": "lock or statement timeout; the client retries as in RC-07 with the same client_uuid" },
     "NO_BACKUP_KEY": { "http": 409, "msg": "Atur kunci backup dulu sebelum membuat backup." },
     "BACKUP_RUNNING": { "http": 409, "msg": "Backup atau pemulihan lain sedang berjalan. Tunggu sampai selesai." },
