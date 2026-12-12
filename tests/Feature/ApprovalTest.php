@@ -125,12 +125,15 @@ describe('FT-APPR-01', function () {
         $token = approve($this->kasir, $this->admin)->assertOk()->json('token');
         // The database keeps an approval's approver (restrict on delete); the row can only go missing outside the app.
         expect(fn () => DB::transaction(fn () => DB::table('users')->where('id', $this->admin->id)->delete()))->toThrow(QueryException::class);
+        // Foreign keys off for this session only, to stand for a row lost outside the app.
         DB::statement('SET session_replication_role = replica');
-        DB::table('users')->where('id', $this->admin->id)->delete();
-        DB::statement('SET session_replication_role = DEFAULT');
-
-        expect(consume($token, $this->kasir, $this->outlet->id))->toBe('APPROVAL_INVALID')
-            ->and(DB::table('approvals')->whereNotNull('used_at')->count())->toBe(0);
+        try {
+            DB::table('users')->where('id', $this->admin->id)->delete();
+            expect(consume($token, $this->kasir, $this->outlet->id))->toBe('APPROVAL_INVALID')
+                ->and(DB::table('approvals')->whereNotNull('used_at')->count())->toBe(0);
+        } finally {
+            DB::statement('SET session_replication_role = DEFAULT');
+        }
     });
 
     it('refuses an expired token', function () {

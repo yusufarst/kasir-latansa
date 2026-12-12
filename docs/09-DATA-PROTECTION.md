@@ -130,6 +130,7 @@ Libsodium is built into PHP; no custom cryptography.
   - the header's SHA-256 bound as additional data to every chunk.
 
   This means the server can make backups without the code, a truncated or altered file is rejected, and a header from one package cannot be combined with another package's body.
+- **Proof of origin.** Sealing needs only the public key, so anyone holding it could build a package. `manifest.json` therefore carries `signature`: an HMAC-SHA256 of the canonical manifest (header fields, every member's size and SHA-256, the info) under a key derived from `APP_KEY`, which is never in a package or the database and which the Owner keeps for disaster recovery (§10). Keys in `APP_PREVIOUS_KEYS` still verify. A package without a matching signature (made before this check, or by an installation with another `APP_KEY`) is shown as not signed, and runs only after the Owner ticks *Saya memastikan backup ini berasal dari toko ini*; the confirmation is audited (`recovery.confirmed` with `origin` and `origin_accepted`) and checked again by the worker before the restore (`ORIGIN_UNCONFIRMED`).
 - **Changing the key** creates a new key pair. Older packages still need the older code; the page lists which key each package uses.
 
 ### 6.3 Making a backup
@@ -214,14 +215,16 @@ Only the Owner, through Pengaturan → Backup & Pemulihan; never automatic, neve
    - full decryption with every chunk authenticated;
    - every member checksum;
    - the archive allowlist: no absolute paths, no `..`, no links, sizes as in the manifest;
-   - the schema version: equal to or older than this release. A newer one is refused.
+   - the schema version: equal to or older than this release. A newer one is refused;
+   - the signature (§6.2): signed by this installation, or not.
 3. **Show** the package time, size, counts (products, sales, documents) and the last number per outlet. Also show what will be lost: sales, documents and changes recorded after that time, counted on the live database. The package time has one-second resolution, so a record made in the same second counts as lost (`>=`): the count may be one too high, never too low.
-4. **Confirm:** the Owner's password is required again (`password.confirm`, within 5 minutes), then the word `PULIHKAN` typed exactly.
+4. **Confirm:** the Owner's password is required again (`password.confirm`, within 5 minutes), then the word `PULIHKAN` typed exactly. A package this installation did not sign also needs the origin confirmation of §6.2 (a drill too).
 5. **Capacity:** free disk must be at least 2.5 × the decrypted size, else `DISK_LOW` and nothing changes.
 6. **Maintenance:** the worker writes `control/recovery.json`. The web app then answers every request except the recovery progress page with the maintenance page "Sedang memulihkan data".
 7. **Pre-recovery backup** of the live database and files (§6.3), verified.
 8. **Restore into isolation:**
    - `createdb kasir_r_<timestamp>`, owned by `kasir_owner`;
+   - first the dump is rendered as the SQL `pg_restore` would run; a statement outside the `COPY` data that changes the role or the session user (`SET`/`RESET ROLE`, `SESSION AUTHORIZATION`, `set_config('role', …)`), manages roles, grants role membership, uses `ALTER SYSTEM` or `COPY … PROGRAM` refuses the package (`SCRIPT_REFUSED`) before anything reaches a database;
    - `pg_restore --exit-on-error --no-owner --role=kasir_owner` into it;
    - older-schema packages are then migrated forward with this release's migrations;
    - files extracted into `files/.restore-<timestamp>/`.

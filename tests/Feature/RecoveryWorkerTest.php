@@ -534,6 +534,50 @@ describe('FT-BACKUP-03 packages the recovery refuses', function () {
     });
 });
 
+describe('FT-BACKUP-03 a package this installation did not sign (KASIR-NEW-08)', function () {
+    it('shows the origin, and runs a package another key signed only once the Owner confirms where it comes from', function () {
+        w4Sale();
+        $run = w4Backup();
+        $drill = w4Start('drill', $run);
+        expect($drill->summary['package']['origin'])->toBe('signed');
+        expect(w4Confirm($drill, null)->status)->toBe('COMPLETED');
+
+        // The same package read by an installation with another APP_KEY: the signature does not match.
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.previous_keys' => []]);
+        $request = w4Start('drill', $run);
+        expect($request->status)->toBe('VALIDATED')->and($request->summary['package']['origin'])->toBe('invalid');
+
+        $confirm = fn (array $extra) => $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => time()])
+            ->post('/admin/recovery/'.$request->uuid.'/confirm', ['client_uuid' => (string) Str::uuid()] + $extra);
+        $confirm([])->assertSessionHasErrors('accept_origin');
+        $confirm(['accept_origin' => false])->assertSessionHasErrors('accept_origin');
+        expect(w4Fresh($request)->status)->toBe('VALIDATED');
+
+        $confirm(['accept_origin' => true])->assertSessionHasNoErrors();
+        $this->worker->processRecoveryRequests();
+        $request = w4Fresh($request);
+        expect($request->status)->toBe('COMPLETED')->and($request->summary['origin_accepted_by'])->toBe($this->owner->id);
+        $audit = json_decode((string) $this->world->scalar($this->live, "SELECT data FROM audit_logs WHERE event = 'recovery.confirmed' AND subject_label = '{$request->uuid}'"), true);
+        expect($audit)->toMatchArray(['origin' => 'invalid', 'origin_accepted' => true]);
+    });
+
+    it('stops with ORIGIN_UNCONFIRMED when the worker finds an unsigned package nobody vouched for', function () {
+        w4Sale();
+        $before = w4Fingerprint($this->live);
+        $files = scandir($this->root.'/files');
+        config(['app.key' => null, 'app.previous_keys' => []]);
+        $run = w4Craft();
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+        $request = w4Start('restore', $run);
+        expect($request->summary['package']['origin'])->toBe('unsigned');
+        // A confirmation recorded without the origin, as a request confirmed before this check existed would be.
+        DB::table('recovery_requests')->where('id', $request->id)->update(['status' => 'CONFIRMED', 'confirmed_by' => $this->owner->id, 'confirmed_at' => now()]);
+        $this->worker->processRecoveryRequests();
+
+        w4ExpectUntouched($request, 'ORIGIN_UNCONFIRMED', $before, $files);
+    });
+});
+
 describe('FT-RECOVERY-01 numbering after a recovery', function () {
     it('blocks the numbering when the register is missing, until the floors are set from paper and unblocked', function () {
         w4Sale();

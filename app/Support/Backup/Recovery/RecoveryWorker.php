@@ -16,6 +16,7 @@ use App\Support\Backup\OpsLock;
 use App\Support\Backup\OpsWorker;
 use App\Support\Backup\Package;
 use App\Support\Backup\PackageException;
+use App\Support\Backup\PackageSignature;
 use App\Support\Backup\Pg;
 use App\Support\Backup\Uploads;
 use App\Support\NumberingFence;
@@ -248,6 +249,8 @@ final class RecoveryWorker
                 'schema_version' => (string) ($header['schema_version'] ?? ''),
                 'pg_version' => (string) ($header['pg_version'] ?? ''),
                 'same_instance' => $this->sameInstance($header),
+                // KASIR-NEW-08: made by this installation (signed), or not; anything else needs the Owner's word.
+                'origin' => PackageSignature::status($manifest),
             ],
             'counts' => (array) ($info['counts'] ?? []),
             'last_numbers' => (array) ($info['numbering'] ?? []),
@@ -257,6 +260,22 @@ final class RecoveryWorker
             'disk' => ['needed_bytes' => $needed, 'free_bytes' => $free === null ? 0 : (int) $free, 'ok' => $free !== null && $free >= $needed],
             'lost' => $lost,
         ];
+    }
+
+    /**
+     * KASIR-NEW-08: a package this installation did not sign is restored only when the Owner confirmed its origin
+     * (RecoveryController::confirm records who); checked on the extracted manifest, right before pg_restore.
+     */
+    private function checkOrigin(RecoveryRequest $request, array $manifest): void
+    {
+        if (PackageSignature::status($manifest) === PackageSignature::SIGNED) {
+            return;
+        }
+        $summary = json_decode((string) DB::connection($this->connection())->table('recovery_requests')->where('id', $request->id)->value('summary'), true);
+        $accepted = is_array($summary) ? ($summary['origin_accepted_by'] ?? null) : null;
+        if ($accepted === null) {
+            throw new RecoveryFailure(RecoveryFailure::ORIGIN_UNCONFIRMED, 'package '.PackageSignature::status($manifest));
+        }
     }
 
     private function sameInstance(array $header): bool
@@ -320,6 +339,8 @@ final class RecoveryWorker
             $this->step($request, 'extract');
             $phase = 'extract';
             $manifest = $this->extract($path, $pair, $names['restore_dir']);
+            $this->checkOrigin($request, $manifest);
+            $db->checkScript($names['restore_dir'].'/'.Package::DB_DUMP);
 
             $this->step($request, 'restore');
             $phase = 'restore';

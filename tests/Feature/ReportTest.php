@@ -202,7 +202,7 @@ describe('FT-RPT-02', function () {
         atWib('2026-12-05 15:00');
         $this->actingAs($this->owner)->get('/dashboard')->assertInertia(fn (Assert $p) => $p
             ->where('summary.transactions', 0)->where('kpis.net', ['value' => 0, 'baseline' => null])->where('top', [])
-            ->where('attention', fn ($items) => collect($items)->pluck('id')->all() === ['HOME-ATTN-LOW', 'HOME-ATTN-NOPIN'])); // Buku tulis: 0 of minimum 5; the owner and the admin have no PIN yet
+            ->where('attention', fn ($items) => collect($items)->pluck('id')->all() === ['HOME-ATTN-BACKUP', 'HOME-ATTN-LOW', 'HOME-ATTN-NOPIN'])); // no backup yet; Buku tulis: 0 of minimum 5; the owner and the admin have no PIN yet
 
         DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 99_000, 'unit_cost' => 2_000]]));
         reportShift($this->admin, 0);
@@ -547,7 +547,7 @@ describe('FT-RPT-02 backup attention (HOME-ATTN-BACKUP)', function () {
         expect(backupItem($this->owner))->toBe([
             'id' => 'HOME-ATTN-BACKUP', 'count' => 4, 'warnings' => ['NO_KEY', 'BACKUP_OVERDUE', 'EXTERNAL_OVERDUE', 'WORKER_STALE'],
             'route' => 'admin.backup.index', 'params' => [],
-        ])->and(backupItem($this->admin))->toBeNull()->and(backupItem($this->kasir))->toBeNull();
+        ])->and(backupItem($this->admin))->toBeNull(); // Kasir has no Beranda; Admin Operasional lacks backup.manage
     });
 
     it('shows a failed backup on the next load and drops it once a later backup is verified', function () {
