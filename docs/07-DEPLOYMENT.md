@@ -51,7 +51,7 @@ flowchart LR
 - Gitleaks;
 - a final `gate` job that needs all of the above.
 
-**`release.yml`** runs on pushes to `main` outside `deploy/` and `docs/`:
+**`release.yml`** runs on pushes to `main` outside `deploy/` and `docs/`, in two jobs (KASIR-NEW-06): `build` (steps 1–2, read-only token) runs everything that executes third-party code, the Docker build, npm install scripts and Playwright, records the image ID right after the build and hands the saved image on as a one-day artifact; `release` (steps 3–4, the write token) runs only the runner's own Docker and `gh`, loads the image and pushes it only when its ID is the one built and smoked. A Vitest check (`tests/js/workflows.test.ts`) fails when a job that may write runs npm, npx, Composer, Playwright or a setup action.
 1. Builds the root `Dockerfile`: base `serversideup/php:8.4-fpm-nginx` pinned by digest, `APP_VERSION` set to the commit SHA.
 2. Runs the image smoke with PostgreSQL 18 through Docker Compose:
    - migrations from empty;
@@ -80,7 +80,7 @@ Implementation notes (VS11):
 
 - **Workflow permissions:**
   - Default `contents: read`.
-  - Only the release job gets `packages: write`, `contents: write`, `pull-requests: write` and `statuses: write`.
+  - Only the `release` job of `release.yml` gets `packages: write`, `contents: write`, `pull-requests: write`, `statuses: write` (and `actions: read` to fetch the image artifact); it runs no third-party code. The `build` job before it has `contents: read`.
   - No `pull_request_target`, no deployment credentials in GitHub and no self-hosted runner.
   - Actions are pinned by commit SHA. Dependabot security updates are never auto-merged.
 - **Branch protection on `main`:**
