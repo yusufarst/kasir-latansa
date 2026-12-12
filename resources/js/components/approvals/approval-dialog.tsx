@@ -26,6 +26,15 @@ export const APPROVAL_LABEL = {
 } as const;
 export type ApprovalAction = keyof typeof APPROVAL_LABEL;
 
+/** Who may approve each action (contracts/permissions.json approvals.actions approver_needs). */
+const APPROVER_ROLES: Record<ApprovalAction, string> = {
+    'sales.void': 'Admin Operasional atau Owner',
+    'sales.return': 'Admin Operasional atau Owner',
+    'pos.discount': 'Admin Operasional atau Owner',
+    'products.quick_register': 'Admin Operasional atau Owner',
+    'stock.receive_cancel': 'Owner',
+};
+
 export type Approved = { token: string; approver: string };
 
 /** A value of the binds: a scalar, or (for a key of permissions.json list_binds) a list of rows. */
@@ -187,7 +196,7 @@ export function ApprovalDialog({
             open
             onOpenChange={(next) => !next && onBack()}
             title="Perlu persetujuan"
-            description={`Perlu persetujuan Admin Operasional atau Owner untuk ${APPROVAL_LABEL[action]}.`}
+            description={`Perlu persetujuan ${APPROVER_ROLES[action]} untuk ${APPROVAL_LABEL[action]}.`}
             busy={busy}
             footer={footer}
         >
@@ -252,7 +261,7 @@ export function ApprovalDialog({
 
                 {approvers.length === 0 ? (
                     <p role="status" className="text-sm text-muted-foreground">
-                        Belum ada Admin Operasional atau Owner dengan PIN yang bisa menyetujui di outlet ini.
+                        Belum ada {APPROVER_ROLES[action]} dengan PIN yang bisa menyetujui di outlet ini.
                     </p>
                 ) : (
                     <>
