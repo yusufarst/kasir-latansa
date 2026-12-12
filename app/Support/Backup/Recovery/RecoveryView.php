@@ -35,6 +35,7 @@ final class RecoveryView
             'summary' => $request->summary,
             'checks' => array_values((array) ($result['checks'] ?? [])),
             'numbering' => $result['numbering'] ?? null,
+            'backup_key' => isset($result['backup_key']) ? ['changed' => (bool) ($result['backup_key']['changed'] ?? false), 'active' => $result['backup_key']['active'] ?? null] : null,
             'pre_backup' => isset($result['pre_backup']['file_name']) ? ['file_name' => $result['pre_backup']['file_name']] : null,
             'previous_database' => $request->previous_database ?? ($result['previous_database'] ?? null),
             'previous_files' => $request->previous_files,

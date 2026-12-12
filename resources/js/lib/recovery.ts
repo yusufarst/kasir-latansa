@@ -82,6 +82,8 @@ export type RecoveryRequest = {
     summary: Summary | null;
     checks: Check[];
     numbering: NumberingResult | null;
+    /** The key active before a restore stays active; changed says the package had another one. */
+    backup_key: { changed: boolean; active: string | null } | null;
     pre_backup: { file_name: string } | null;
     previous_database: string | null;
     previous_files: string | null;

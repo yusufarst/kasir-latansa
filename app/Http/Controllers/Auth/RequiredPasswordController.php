@@ -27,10 +27,16 @@ class RequiredPasswordController extends Controller
         return Inertia::render('auth/required-password');
     }
 
+    /**
+     * Only a user who must replace a temporary password may use this form: it asks for no current
+     * password, so anyone else changes theirs on the profile security page.
+     */
     public function update(Request $request): RedirectResponse
     {
-        $data = $request->validate(['password' => $this->passwordRules()]);
         $user = $request->user();
+        abort_unless($user->must_change_password, 403);
+
+        $data = $request->validate(['password' => $this->passwordRules()]);
 
         if (Hash::check($data['password'], $user->password)) {
             throw ValidationException::withMessages(['password' => 'Gunakan kata sandi yang berbeda dari kata sandi sementara.']);

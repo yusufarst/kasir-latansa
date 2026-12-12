@@ -27,6 +27,7 @@ use App\Support\Stock\Receiving;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\RecoveryWorld;
@@ -239,6 +240,8 @@ describe('FT-RECOVERY-01 a recovery', function () {
 
         // Numbers issued after the backup are never reissued: the counter is raised above the register.
         expect($this->world->scalar($this->live, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(2);
+        expect($request->result['backup_key']['changed'])->toBeFalse()
+            ->and($this->world->scalar($this->live, "SELECT count(*) FROM audit_logs WHERE event = 'backup.key_kept'"))->toBe(0);
         expect($request->result['numbering']['blocked'])->toBeFalse()->and($request->result['numbering']['register'])->toBe('ok');
 
         // The restore guard of docs/09 §4 still holds in the new database: the identity cannot be changed.
@@ -255,6 +258,51 @@ describe('FT-RECOVERY-01 a recovery', function () {
         DB::purge('pgsql');
         w4Sale();
         expect($this->world->scalar($this->live, "SELECT last_no FROM document_sequences WHERE doc_type = 'SALE'"))->toBe(3);
+
+        // The bookkeeping of the previous database came along whole, and the next backup gets a free id.
+        expect($request->result['carried'])->not->toHaveKey('error')
+            ->and($request->result['carried']['backup_runs'])->toBe(1)
+            ->and(w4Backup()->status)->toBe('VERIFIED');
+    });
+
+    it('keeps the backup key that was active before it and signs every device in again (NEW-02, NEW-03)', function () {
+        $keyA = BackupEncryptionKey::query()->where('active', true)->value('key_id');
+        $this->owner->forceFill(['remember_token' => 'token-sebelum-backup'])->saveQuietly();
+        $run = w4Backup();
+
+        // After the package: the Owner replaces the key and signs in on a device with "remember me".
+        $codeB = BackupKey::generateCode();
+        $params = BackupKey::newParameters();
+        $publicB = BackupKey::publicKey(BackupKey::keyPair($codeB, $params));
+        $keyB = BackupKey::keyId($publicB);
+        DB::transaction(function () use ($publicB, $params) {
+            BackupEncryptionKey::query()->where('active', true)->update(['active' => false]);
+            BackupEncryptionKey::query()->create([
+                'key_id' => BackupKey::keyId($publicB), 'public_key' => $publicB, 'salt' => $params['salt'],
+                'opslimit' => $params['opslimit'], 'memlimit' => $params['memlimit'], 'active' => true, 'created_by' => $this->owner->id,
+            ]);
+        });
+        $this->owner->forceFill(['remember_token' => 'token-setelah-backup'])->saveQuietly();
+
+        $request = w4Confirm(w4Start('restore', $run));
+        expect([$request->status, $request->failure_reason])->toBe(['COMPLETED', null]);
+
+        expect($this->world->scalar($this->live, 'SELECT key_id FROM backup_keys WHERE active'))->toBe($keyB)
+            ->and((int) $this->world->scalar($this->live, 'SELECT count(*) FROM backup_keys WHERE active'))->toBe(1)
+            ->and($this->world->scalar($this->live, 'SELECT active FROM backup_keys WHERE key_id = ?', [$keyA]))->toBeFalse()
+            ->and($request->result['backup_key'])->toEqualCanonicalizing(['restored' => $keyA, 'active' => $keyB, 'changed' => true])
+            ->and((int) $this->world->scalar($this->live, "SELECT count(*) FROM audit_logs WHERE event = 'backup.key_kept' AND data->>'active_key_id' = ? AND data->>'package_key_id' = ?", [$keyB, $keyA]))->toBe(1);
+
+        // Neither remember-me token opens a session any more.
+        DB::purge('pgsql');
+        $provider = Auth::guard('web')->getProvider();
+        expect($this->world->scalar($this->live, 'SELECT count(*) FROM users WHERE remember_token IS NOT NULL'))->toBe(0)
+            ->and($provider->retrieveByToken($this->owner->id, 'token-sebelum-backup'))->toBeNull()
+            ->and($provider->retrieveByToken($this->owner->id, 'token-setelah-backup'))->toBeNull();
+
+        // The bookkeeping of the previous database came along, and the next backup is sealed to the key that stayed active.
+        expect($request->result['carried'])->not->toHaveKey('error');
+        expect(w4Backup()->key_id)->toBe($keyB);
     });
 
     it('restores a package made before VS15: the older schema is migrated forward and register lines without a code still count', function () {
