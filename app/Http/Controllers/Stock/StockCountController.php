@@ -86,7 +86,9 @@ class StockCountController
             ->leftJoin('stock_balances as b', fn ($j) => $j->on('b.product_id', '=', 'l.product_id')->where('b.outlet_id', $outlet->id()))
             ->where('l.stock_document_id', $document->id)->orderByDesc('l.counted_at')->orderByDesc('l.id')
             ->get(['l.id', 'l.product_id', 'p.code', 'p.name', 'p.photo_sha256', 'u.code as unit', 'u.allows_decimal', 'l.counted_qty_milli', 'l.system_qty_milli',
-                'l.version', 'l.counted_at', 'w.name as counter', 'l.delta_qty_milli', DB::raw('coalesce(b.qty_milli, 0) AS current_milli')]);
+                'l.version', 'l.counted_at', 'w.name as counter', 'l.delta_qty_milli', DB::raw('coalesce(b.qty_milli, 0) AS current_milli'),
+                // KASIR-DEF-006: counted again by another document after this line was saved (StockCount::recounted).
+                DB::raw(StockCount::RECOUNTED_SQL.' AS recounted')]);
         $draft = $document->status === 'DRAFT';
 
         return Inertia::render('stock/count', [
@@ -103,7 +105,7 @@ class StockCountController
                     'id' => (int) $l->id, 'productId' => (int) $l->product_id, 'code' => $l->code, 'name' => $l->name, 'photo' => $l->photo_sha256,
                     'unit' => $l->unit, 'allowsDecimal' => (bool) $l->allows_decimal, 'countedMilli' => (int) $l->counted_qty_milli,
                     'systemMilli' => (int) $l->system_qty_milli, 'deltaMilli' => $delta, 'version' => (int) $l->version,
-                    'countedAt' => $l->counted_at, 'counter' => $l->counter,
+                    'countedAt' => $l->counted_at, 'counter' => $l->counter, 'recounted' => $draft && (bool) $l->recounted,
                     'currentMilli' => $draft ? (int) $l->current_milli : null,
                     'afterMilli' => $draft ? (int) $l->current_milli + $delta : null,
                 ];

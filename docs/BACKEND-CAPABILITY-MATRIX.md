@@ -9,8 +9,8 @@ This document maps every screen action in `contracts/actions.json` to the backen
 | Item | Count |
 |---|---|
 | Screens | 46 |
-| Actions | 275 |
-| Routes | 121 (110 non-system) |
+| Actions | 278 |
+| Routes | 122 (111 non-system) |
 | Actions without tests | 0 |
 | Test IDs not found in test sources | 0 |
 | Manual device checks (docs/06, G-11) | 4 |
@@ -344,6 +344,9 @@ Roles are computed from `contracts/permissions.json` with feature flags at their
 | Action ID | Label | Type | Permission | Roles | Route(s) / client handler | Effect | Tests |
 |---|---|---|---|---|---|---|---|
 | `DOC-ITEM` | Baris produk | link | `stock.view` | `owner`, `admin` | `stock.items.show` | GET | `E2E-INV-01` |
+| `DOC-CANCEL` | Batal penerimaan | form | `stock.receive_cancel\|approval:stock.receive_cancel` | `owner`, `admin` | `approvals.store`, `stock.documents.cancel` | BK-... reason batal_penerimaan removing every TB line at its own quantity and value; TB CANCELLED; last purchase cost from the latest posted costed receipt; audit; idempotent client_uuid | `E2E-INV-01`, `FT-INV-01` |
+| `DOC-SUPPLIER-RETURN` | Retur ke pemasok | link | `stock.issue` | `owner`, `admin` | `stock.issue.create` | GET with receipt; the issue draft gets reason Retur ke pemasok and the receipt number | `E2E-INV-01` |
+| `DOC-SOURCE` | Dokumen asal / Dibatalkan dengan | link | `stock.view` | `owner`, `admin` | `stock.documents.show` | GET | `E2E-INV-01` |
 | `DOC-BACK` | Kembali | link | `stock.view` | `owner`, `admin` | `stock.documents.index` | GET | `E2E-INV-01` |
 
 ## SCR-PRODUCTS
@@ -569,7 +572,7 @@ No actions.
 | `pos.index` | GET | `/pos` | `pos.sell` | `owner`, `admin`, `cashier` | P1 | `CLOSE-BACK-POS`, `CLOSE-NEW`, `CMDK-NAV`, `SHELL-BOTTOM-NAV`, `SHELL-NAV-POS` |
 | `pos.checkout` | POST | `/pos/checkout` | `pos.sell` | `owner`, `admin`, `cashier` | P1 | `PAY-SUBMIT` |
 | `pos.checkout.status` | GET | `/pos/checkout/{clientUuid}` | `pos.sell` | `owner`, `admin`, `cashier` | P1 | `POS-PENDING-RECHECK` |
-| `approvals.store` | POST | `/approvals` | `auth` | `owner`, `admin`, `cashier` | P1 | `APPR-SUBMIT`, `DISC-APPLY` |
+| `approvals.store` | POST | `/approvals` | `auth` | `owner`, `admin`, `cashier` | P1 | `APPR-SUBMIT`, `DISC-APPLY`, `DOC-CANCEL` |
 | `shifts.index` | GET | `/shifts` | `shift.own\|shift.manage` | `owner`, `admin`, `cashier` | P1 | `CMDK-NAV`, `HOME-ATTN-CASH`, `HOME-KPI-CASH`, `HOME-SHIFT-MORE`, `SALES-TAB-SHIFTS`, `SHELL-NAV-SUB`, `SHIFTS-FILTER` |
 | `shifts.store` | POST | `/shifts` | `shift.own` | `owner`, `admin`, `cashier` | P1 | `POS-OPEN-SHIFT` |
 | `shifts.show` | GET | `/shifts/{shift}` | `shift.own\|shift.manage` | `owner`, `admin`, `cashier` | P1 | `HOME-ATTN-CASH`, `HOME-OPEN-SHIFT`, `RPT-DRILL`, `SALE-SHIFT`, `SHELL-SHIFT-SUMMARY`, `SHIFTS-OPEN` |
@@ -590,10 +593,11 @@ No actions.
 | `stock.items.show` | GET | `/stock/items/{product}` | `stock.view` | `owner`, `admin` | P1 | `CMDK-RECORD`, `DOC-ITEM`, `ITEM-MORE`, `PF-STOCK`, `RPT-DRILL`, `STOCK-OPEN`, `STOCK-SEARCH` |
 | `stock.receive.create` | GET | `/stock/receive` | `stock.receive` | `owner`, `admin` | P1 | `CMDK-ACTION`, `CMDK-NAV`, `HOME-OPS-ACTION`, `HOME-SETUP`, `ITEM-RECEIVE`, `SHELL-BOTTOM-NAV`, `SHELL-NAV-SUB`, `STOCK-RECEIVE` |
 | `stock.receive.store` | POST | `/stock/receive` | `stock.receive` | `owner`, `admin` | P1 | `RCV-SUBMIT` |
-| `stock.issue.create` | GET | `/stock/issue` | `stock.issue` | `owner`, `admin` | P1 | `CMDK-NAV`, `HOME-OPS-ACTION`, `ITEM-ISSUE`, `SHELL-NAV-SUB`, `STOCK-ISSUE` |
+| `stock.issue.create` | GET | `/stock/issue` | `stock.issue` | `owner`, `admin` | P1 | `CMDK-NAV`, `DOC-SUPPLIER-RETURN`, `HOME-OPS-ACTION`, `ITEM-ISSUE`, `SHELL-NAV-SUB`, `STOCK-ISSUE` |
 | `stock.issue.store` | POST | `/stock/issue` | `stock.issue` | `owner`, `admin` | P1 | `ISS-SUBMIT` |
 | `stock.documents.index` | GET | `/stock/documents` | `stock.view` | `owner`, `admin` | P1 | `CMDK-NAV`, `DOC-BACK`, `DOCS-FILTER`, `DOCS-MORE`, `HOME-OPS-DOCS`, `SHELL-NAV-SUB`, `STOCK-DOCS` |
-| `stock.documents.show` | GET | `/stock/documents/{number}` | `stock.view` | `owner`, `admin` | P1 | `CMDK-RECORD`, `DOCS-OPEN`, `HOME-OPS-DOCS`, `ISS-VIEW-DOC`, `ITEM-DOC`, `RCV-VIEW-DOC` |
+| `stock.documents.show` | GET | `/stock/documents/{number}` | `stock.view` | `owner`, `admin` | P1 | `CMDK-RECORD`, `DOC-SOURCE`, `DOCS-OPEN`, `HOME-OPS-DOCS`, `ISS-VIEW-DOC`, `ITEM-DOC`, `RCV-VIEW-DOC` |
+| `stock.documents.cancel` | POST | `/stock/documents/{number}/cancel` | `stock.receive_cancel\|approval:stock.receive_cancel` | `owner`, `admin` | P1 | `DOC-CANCEL` |
 | `stock.counts.index` | GET | `/stock/counts` | `stock.count` | `owner`, `admin` | P1 | `CMDK-ACTION`, `CMDK-NAV`, `COUNTS-FILTER`, `COUNTS-MORE`, `HOME-OPS-ACTION`, `SHELL-BOTTOM-NAV`, `SHELL-NAV-SUB`, `STOCK-COUNT` |
 | `stock.counts.store` | POST | `/stock/counts` | `stock.count` | `owner`, `admin` | P1 | `COUNTS-START`, `ITEM-COUNT` |
 | `stock.counts.show` | GET | `/stock/counts/{count}` | `stock.count` | `owner`, `admin` | P1 | `COUNT-RELOAD`, `COUNT-REVIEW`, `COUNTS-OPEN`, `HOME-ATTN-COUNT` |

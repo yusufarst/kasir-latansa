@@ -27,6 +27,7 @@ use App\Support\Sales\SaleVoid;
 use App\Support\Shifts\ShiftCash;
 use App\Support\Stock\Issue;
 use App\Support\Stock\Receiving;
+use App\Support\Stock\StockCorrection;
 use App\Support\Stock\StockCount;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -1077,14 +1078,24 @@ class ShowcaseSeeder extends Seeder
         }
     }
 
-    /** Deactivates the products that were phased out (BR-21): they keep their history and any stock. */
+    /**
+     * Deactivates the products that were phased out (BR-21): they keep their history; what is left on the shelf
+     * is first counted out to zero by the Owner, since a product with stock cannot be deactivated (KASIR-GAP-014).
+     */
     private function retire(User $by): void
     {
+        $owner = User::query()->where('role', 'owner')->orderBy('id')->firstOrFail();
         foreach ($this->meta as $id => $m) {
-            if ($m['retire'] && $m['active']) {
-                DB::transaction(fn () => ProductWriter::toggle($by, Product::query()->findOrFail($id)));
-                $this->meta[$id]['active'] = false;
+            if (! $m['retire'] || ! $m['active']) {
+                continue;
             }
+            foreach (DB::table('stock_balances')->where('product_id', $id)->where('qty_milli', '<>', 0)->orderBy('outlet_id')->get() as $balance) {
+                StockCorrection::commit($owner, Outlet::query()->findOrFail($balance->outlet_id), [
+                    'client_uuid' => (string) Str::uuid(), 'product_id' => $id, 'counted_qty_milli' => 0,
+                ]);
+            }
+            DB::transaction(fn () => ProductWriter::toggle($by, Product::query()->findOrFail($id)));
+            $this->meta[$id]['active'] = false;
         }
     }
 

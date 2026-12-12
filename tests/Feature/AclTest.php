@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\URL;
  * start pages, owner-only permissions and feature flags. FT-ACL-02: R2 and R3.
  */
 
-const OWNER_ONLY = ['users.manage', 'settings.manage', 'audit.view', 'reports.costing'];
+const OWNER_ONLY = ['users.manage', 'settings.manage', 'audit.view', 'reports.costing', 'stock.receive_cancel'];
 
 beforeEach(function () {
     $this->outlet = Outlet::factory()->create(['code' => 'LTS1']);

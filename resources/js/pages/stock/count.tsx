@@ -338,7 +338,8 @@ function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
                     const list = (e.body?.details?.lines ?? []) as { product_id: number; available_milli: number }[];
                     setShort(new Map(list.map((l) => [l.product_id, l.available_milli])));
                 }
-                if (e.code === 'DOCUMENT_STATE') router.reload({ ...RELOAD });
+                // DOCUMENT_STATE, or a 422 such as a line counted again elsewhere (KASIR-DEF-006): show the sheet as it is now.
+                if (e.code === 'DOCUMENT_STATE' || e.status === 422) router.reload({ ...RELOAD });
                 const fields = (e.body?.fields ?? {}) as Record<string, string[] | string>;
                 const field = fields.lines;
                 setPostError(e.status === 422 ? (Array.isArray(field) ? field[0] : (field ?? e.message)) : e.message);
@@ -367,7 +368,8 @@ function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
             case 'rejected': {
                 const e = out.error as HttpError;
                 setCancelError(e.message);
-                if (e.code === 'DOCUMENT_STATE') router.reload({ ...RELOAD });
+                // DOCUMENT_STATE, or a 422 such as a line counted again elsewhere (KASIR-DEF-006): show the sheet as it is now.
+                if (e.code === 'DOCUMENT_STATE' || e.status === 422) router.reload({ ...RELOAD });
                 return;
             }
             default:

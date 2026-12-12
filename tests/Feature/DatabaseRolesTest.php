@@ -1,5 +1,10 @@
 <?php
 
+use App\Models\Outlet;
+use App\Models\Product;
+use App\Models\ProductBarcode;
+use App\Models\ProductPack;
+use App\Support\Catalog\ReferenceData;
 use App\Support\Ops\DatabaseRoles;
 use App\Support\Ops\PendingMigrations;
 use App\Support\Ops\SystemIdentity;
@@ -177,13 +182,24 @@ describe('database roles (FT-DB-01)', function () {
     });
 
     it('keeps every table that the code deletes from in the allowlist', function () {
-        // The call sites of app/ that delete or detach rows, and the table each one writes to. A new site
-        // fails here until its table is added to config kasir.db.app_delete_tables (or the site is removed).
+        // Every call site of app/ that deletes or detaches rows, by a fragment of its line, and the table it
+        // writes to (KASIR-DEF-007). A new site, in a known file or not, fails here until it is mapped and its
+        // table is in config kasir.db.app_delete_tables (or the site is removed).
         $known = [
-            'app/Support/Stock/StockCount.php' => 'stock_count_lines',
-            'app/Support/Catalog/ProductWriter.php' => 'product_barcodes',
-            'app/Support/Sessions.php' => 'sessions',
-            'app/Http/Controllers/Admin/UserController.php' => 'user_outlets',
+            'app/Support/Stock/StockCount.php' => ["DB::table('stock_count_lines')" => 'stock_count_lines'],
+            'app/Support/Catalog/ProductWriter.php' => [
+                "ProductBarcode::query()->where('product_id', \$locked->id)->whereNull('pack_id')" => 'product_barcodes',
+                "ProductBarcode::query()->where('pack_id', \$pack->id)->delete()" => 'product_barcodes',
+                '$current->delete()' => 'product_barcodes', // $current is the pack's ProductBarcode (syncPackBarcode)
+            ],
+            'app/Support/Sessions.php' => [
+                "DB::table('sessions')->where('user_id', \$user->id)->delete()" => 'sessions',
+                "DB::table('sessions')->where('user_id', \$user->id)->where('id', '!=', " => 'sessions',
+            ],
+            'app/Http/Controllers/Admin/UserController.php' => [
+                '$user->outlets()->sync(' => 'user_outlets',
+                '$locked->outlets()->sync(' => 'user_outlets',
+            ],
         ];
         // Not business data: the files volume (PruneFiles), the ops worker's own files and bookkeeping, and this guard.
         $ignored = ['app/Console/Commands/PruneFiles.php', 'app/Console/Guarded/', 'app/Support/Ops/', 'app/Support/Backup/'];
@@ -199,20 +215,58 @@ describe('database roles (FT-DB-01)', function () {
                     continue 2;
                 }
             }
-            if (preg_match('/(->|::)(delete|forceDelete|detach|sync|syncWithoutDetaching|destroy|truncate)\(|DELETE\s+FROM|TRUNCATE\s/i', (string) file_get_contents($file->getPathname()))) {
-                $sites[] = $relative;
+            foreach (file($file->getPathname()) as $n => $line) {
+                if (preg_match('/(->|::)(delete|forceDelete|detach|sync|syncWithoutDetaching|destroy|truncate)\(|DELETE\s+FROM|TRUNCATE\s/i', $line)) {
+                    $sites[$relative][] = [$n + 1, $line];
+                }
             }
         }
-        sort($sites);
+        ksort($sites);
 
-        $expectedSites = array_keys($known);
-        sort($expectedSites);
-        expect($sites)->toBe($expectedSites);
-        foreach ($known as $table) {
-            expect(config('kasir.db.app_delete_tables'))->toContain($table);
+        $expectedFiles = array_keys($known);
+        sort($expectedFiles);
+        expect(array_keys($sites))->toBe($expectedFiles);
+        foreach ($sites as $file => $lines) {
+            expect($lines)->toHaveCount(count($known[$file]), "delete sites in {$file}");
+            foreach ($lines as [$n, $line]) {
+                $tables = array_values(array_filter($known[$file], fn ($fragment) => str_contains($line, $fragment), ARRAY_FILTER_USE_KEY));
+                expect($tables)->toHaveCount(1, "{$file}:{$n} maps to one table")
+                    ->and(config('kasir.db.app_delete_tables'))->toContain($tables[0]);
+            }
         }
+        // Business records are deactivated, never deleted: product packs among them (docs/09 §2.1).
+        expect(config('kasir.db.app_delete_tables'))->not->toContain('product_packs');
         // What the framework drivers delete: sessions, the database cache and its locks, the queue tables.
         expect(config('kasir.db.app_delete_tables'))->toContain('sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'password_reset_tokens');
+    });
+
+    it('removes an unused pack under the production role (KASIR-DEF-007)', function () {
+        // The whole product form request runs as kasir_app, which may not DELETE from product_packs.
+        $this->withoutVite();
+        $previous = config('database.default');
+        config(['database.default' => 'dp_app']);
+        try {
+            ReferenceData::install();
+            $outlet = Outlet::factory()->create();
+            $admin = userWithRole('admin', [$outlet]);
+            $this->actingAs($admin);
+            $name = 'Pack sandbox '.bin2hex(random_bytes(3));
+            $code = 'DPK'.bin2hex(random_bytes(4));
+            $this->post('/products', productPayload(['name' => $name, 'packs' => [['id' => null, 'name' => 'Dus', 'factor' => 12, 'barcode' => $code]], 'sync_packs' => true]))
+                ->assertSessionHasNoErrors();
+            $product = Product::query()->where('name', $name)->sole();
+            $pack = ProductPack::query()->where('product_id', $product->id)->sole();
+
+            $payload = productPayload(['name' => $name, 'packs' => [], 'sync_packs' => true]);
+            unset($payload['client_uuid']);
+            $this->put("/products/{$product->id}", $payload + ['version' => $product->fresh()->version])->assertSessionHasNoErrors()->assertRedirect();
+
+            expect($pack->fresh()->is_active)->toBeFalse()
+                ->and(ProductBarcode::query()->where('code', $code)->exists())->toBeFalse()
+                ->and(ProductPack::query()->where('product_id', $product->id)->count())->toBe(1);
+        } finally {
+            config(['database.default' => $previous]);
+        }
     });
 
     it('stops kasir_app from creating, dropping, truncating or altering anything', function () {

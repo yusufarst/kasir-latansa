@@ -41,6 +41,7 @@ use App\Http\Controllers\Settings\DeviceController;
 use App\Http\Controllers\Shifts\CashMovementController;
 use App\Http\Controllers\Shifts\ShiftCloseController;
 use App\Http\Controllers\Shifts\ShiftController;
+use App\Http\Controllers\Stock\ReceiptCancelController;
 use App\Http\Controllers\Stock\StockController;
 use App\Http\Controllers\Stock\StockCorrectionController;
 use App\Http\Controllers\Stock\StockCountController;
@@ -141,6 +142,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/stock/receive', [StockReceiveController::class, 'create'])->name('stock.receive.create');
         Route::post('/stock/receive', [StockReceiveController::class, 'store'])->name('stock.receive.store');
     });
+    // KASIR-GAP-002: cancelling a receipt needs the Owner (directly or by PIN approval).
+    Route::post('/stock/documents/{number}/cancel', ReceiptCancelController::class)->middleware('perm:stock.receive_cancel|approval:stock.receive_cancel')->name('stock.documents.cancel');
     // Issue and count (VS8).
     Route::middleware('perm:stock.issue')->group(function () {
         Route::get('/stock/issue', [StockIssueController::class, 'create'])->name('stock.issue.create');

@@ -111,6 +111,19 @@ final class ProductWriter
         $priceGiven = array_key_exists('price', $data) && $data['price'] !== null;
         self::guardPrice($user, $priceGiven ? $data['price'] : null, $locked->price);
         self::guardUnit((int) $data['unit_id'], (int) $data['min_stock_milli']);
+        if ((int) $data['unit_id'] !== (int) $locked->unit_id) {
+            // KASIR-GAP-003 (docs/03 products.unit_id): FOR UPDATE conflicts with the FOR KEY SHARE that every new
+            // movement, sale, document or count line takes on the product through its foreign key, so the check
+            // below sees each one that committed first and any later one waits for this transaction.
+            DB::select('SELECT 1 FROM products WHERE id = ? FOR UPDATE', [$locked->id]);
+            if (self::unitLocked($locked->id)) {
+                throw ValidationException::withMessages(['unit_id' => 'Satuan tidak bisa diubah setelah ada transaksi.']);
+            }
+        }
+        if ($locked->track_stock && ! $data['track_stock'] && self::holdsStock($locked->id)) {
+            // KASIR-GAP-014: switching tracking off would hide a balance from the ledger and the stock value.
+            throw ValidationException::withMessages(['track_stock' => self::HOLDS_STOCK]);
+        }
         $code = ($data['code'] ?? '') === '' ? $locked->code : $data['code'];
         self::guardCode($code, $locked->id);
         $barcodes = self::guardBarcodes($data['barcodes'], $locked->id);
@@ -172,9 +185,40 @@ final class ProductWriter
         return $locked;
     }
 
+    /** The unit is fixed once the product has a stock movement, a sale line, a stock document line or a count line. */
+    public static function unitLocked(int $productId): bool
+    {
+        foreach (['stock_movements', 'sale_lines', 'stock_document_lines', 'stock_count_lines'] as $table) {
+            if (DB::table($table)->where('product_id', $productId)->exists()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public const HOLDS_STOCK = 'Produk ini masih punya stok. Koreksi stoknya ke 0 lewat Hitung stok dulu.';
+
+    /**
+     * A balance that is not zero in any outlet (quantity or value). Takes the product FOR UPDATE first: that conflicts
+     * with the FOR KEY SHARE a new stock movement takes on the product through its foreign key, so the check sees
+     * every movement that committed before it and a later one waits for the caller's transaction.
+     */
+    public static function holdsStock(int $productId): bool
+    {
+        DB::select('SELECT 1 FROM products WHERE id = ? FOR UPDATE', [$productId]);
+
+        return DB::table('stock_balances')->where('product_id', $productId)
+            ->where(fn ($q) => $q->where('qty_milli', '!=', 0)->orWhere('value', '!=', 0))->exists();
+    }
+
     public static function toggle(User $user, Product $product): Product
     {
         $locked = Product::query()->whereKey($product->id)->lock('for no key update')->firstOrFail();
+        if ($locked->is_active && $locked->track_stock && self::holdsStock($locked->id)) {
+            // KASIR-GAP-014: an inactive product drops out of the stock list and value; correct it to 0 first.
+            throw ValidationException::withMessages(['product' => self::HOLDS_STOCK]);
+        }
         $locked->forceFill(['is_active' => ! $locked->is_active, 'updated_by' => $user->id, 'version' => $locked->version + 1])->save();
         Audit::record($locked->is_active ? 'product.activated' : 'product.deactivated', $locked, [], $locked->code);
         CatalogVersion::bump();
@@ -190,9 +234,10 @@ final class ProductWriter
      *
      * Packs are matched by id. Documents keep a snapshot of the pack name and factor, so a rename is always safe.
      * The factor of a pack that any stock document line references is locked: changing it would silently change
-     * the meaning of open drafts and of "= n pcs" on history. Removing such a pack deactivates it (the row stays
-     * for the FK, its barcodes are released); an unused pack is deleted. Adding a name that an inactive pack
-     * already has reactivates that pack when the factor is the same. Removals run first so a name can be re-added.
+     * the meaning of open drafts and of "= n pcs" on history. Removing a pack deactivates it, used or not (the row
+     * stays, docs/09 §2.1; its barcodes are released). Adding a name that an inactive pack already has reactivates
+     * that pack (a used one only with the same factor); renaming an active pack to it releases the inactive pack's
+     * name. Removals run first so a name can be re-added.
      *
      * @param  list<array{id: ?int, name: string, factor: int, barcode: ?string}>  $packs
      * @param  list<string>  $plainBarcodes  the product's own barcodes of this save
@@ -222,12 +267,9 @@ final class ProductWriter
                 continue;
             }
             ProductBarcode::query()->where('pack_id', $pack->id)->delete();
-            if ($used->has($pack->id)) {
-                $pack->forceFill(['is_active' => false])->save();
-            } else {
-                $pack->delete();
-            }
-            Audit::record('product.pack_removed', $product, ['name' => $pack->name, 'factor_milli' => $pack->factor_milli, 'deactivated' => $used->has($pack->id)], $product->code);
+            // A pack is a business record (docs/09 §2.1, KASIR-DEF-007): removing it always deactivates it.
+            $pack->forceFill(['is_active' => false])->save();
+            Audit::record('product.pack_removed', $product, ['name' => $pack->name, 'factor_milli' => $pack->factor_milli, 'deactivated' => true, 'used' => $used->has($pack->id)], $product->code);
         }
 
         foreach ($packs as $i => $row) {
@@ -237,6 +279,13 @@ final class ProductWriter
                 throw ValidationException::withMessages(["packs.$i.name" => 'Kemasan ini sudah tidak ada. Muat ulang halaman.']);
             }
             $sameName = $existing->first(fn (ProductPack $k) => $k->id !== $pack?->id && mb_strtolower($k->name) === mb_strtolower($row['name']));
+            if ($sameName !== null && ! $sameName->is_active && $pack !== null) {
+                // An active pack takes the name of a removed one: the removed row stays (documents keep their own
+                // snapshot of the name) and gives the name up.
+                $sameName->forceFill(['name' => '#'.$sameName->id])->save();
+                Audit::record('product.pack_updated', $product, ['name' => [$row['name'], $sameName->name], 'pack' => $sameName->name, 'released' => true], $product->code);
+                $sameName = null;
+            }
             if ($sameName !== null && ($sameName->is_active || $pack !== null)) {
                 throw ValidationException::withMessages(["packs.$i.name" => 'Nama kemasan ini sudah dipakai kemasan lain.']);
             }

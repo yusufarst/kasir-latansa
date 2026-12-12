@@ -37,6 +37,16 @@ final class ErrorRenderer
             $code = 'BUSY';
         }
 
+        if (self::isCheckViolation($e)) {
+            // KASIR-DEF-005: a CHECK constraint refused the write (23514). The transaction rolled back, so nothing
+            // changed; the person gets an actionable message instead of a server error (the cause is still logged).
+            if (! ($request->expectsJson() && ! $request->header('X-Inertia'))) {
+                return (new ApiError('DATA_CHECK'))->render($request);
+            }
+            $status = 409;
+            $code = 'DATA_CHECK';
+        }
+
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return self::json($e, $status, $response, $code ?? null);
         }
@@ -74,6 +84,18 @@ final class ErrorRenderer
         }
 
         return ApiError::envelope($code, ApiError::message($code, $params), status: $code === 'SESSION_EXPIRED' ? $status : null);
+    }
+
+    /** A CHECK constraint violation (23514) anywhere in the exception chain. */
+    public static function isCheckViolation(Throwable $e): bool
+    {
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            if (PostgresConcurrencyErrorDetector::sqlState($current) === '23514') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

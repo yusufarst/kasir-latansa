@@ -12,7 +12,7 @@ final class Valuation
 {
     /**
      * The value removed when `$remove` leaves a balance of `$qty` and `$value` (sale, issue, count
-     * decrease), and whether it had to be flagged as missing cost.
+     * decrease), and whether it had to be flagged as missing cost. Never negative.
      *
      * @return array{0: int, 1: bool} [value removed, cost missing]
      */
@@ -23,6 +23,13 @@ final class Valuation
 
         if ($qty <= 0) {
             return $hasLast ? [$atLast($remove), false] : [0, true];
+        }
+        // KASIR-DEF-005: a positive balance can carry a negative value (sold into negative stock at the last cost,
+        // then received cheaper). Its average is meaningless, so the removal takes the last purchase cost, or 0,
+        // and is always flagged: a cost is never negative. The leftover value stays on the balance and is reported
+        // by kasir:integrity (COST-01).
+        if ($value < 0) {
+            return [$hasLast ? $atLast($remove) : 0, true];
         }
         // Stock that arrived only through counts, with no purchase cost ever recorded, carries no
         // known cost: its zero value is flagged, so profit is not overstated (D-01, HOME-ATTN-COST).

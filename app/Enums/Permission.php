@@ -19,6 +19,7 @@ enum Permission: string
     case StockView = 'stock.view';
     case StockReceive = 'stock.receive';
     case StockIssue = 'stock.issue';
+    case StockReceiveCancel = 'stock.receive_cancel';
     case StockCount = 'stock.count';
     case StockCountPost = 'stock.count_post';
     case ProductsView = 'products.view';
