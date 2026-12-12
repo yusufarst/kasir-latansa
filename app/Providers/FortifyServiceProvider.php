@@ -58,6 +58,12 @@ class FortifyServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($key);
         });
 
+        // Password confirmation (KASIR-NEW-07): 5 tries a minute per account, 20 per address (one outlet can share one).
+        RateLimiter::for('confirm-password', fn (Request $request) => [
+            Limit::perMinute(5)->by('user:'.$request->user()?->id),
+            Limit::perMinute(20)->by('ip:'.$request->ip()),
+        ]);
+
         RateLimiter::for('two-factor', function (Request $request) {
             return Limit::perMinute(5)->by((string) $request->session()->get('login.id'));
         });

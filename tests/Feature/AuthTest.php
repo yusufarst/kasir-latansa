@@ -181,6 +181,31 @@ describe('FT-AUTH-03', function () {
             ->assertInertia(fn ($p) => $p->component('settings/two-factor')->where('enabled', false)->where('pending', false));
     });
 
+    it('limits password confirmation per user (5 a minute) and per address (20 a minute) (KASIR-NEW-07)', function () {
+        $admin = userWithRole('admin', [$this->outlet]);
+
+        $this->actingAs($admin);
+        foreach (range(1, 5) as $try) {
+            $this->post('/user/confirm-password', ['password' => 'keliru'])->assertSessionHasErrors('password');
+        }
+        $this->post('/user/confirm-password', ['password' => 'password'])->assertStatus(429);
+        $this->travel(61)->seconds();
+        $this->post('/user/confirm-password', ['password' => 'password'])->assertRedirect();
+
+        // Per address: 20 tries from one address, spread over accounts, then every account there waits.
+        $this->travel(61)->seconds();
+        foreach (range(1, 5) as $n) {
+            $user = userWithRole('admin', [$this->outlet]);
+            foreach (range(1, 4) as $try) {
+                $this->actingAs($user)->post('/user/confirm-password', ['password' => 'keliru'])->assertSessionHasErrors('password');
+            }
+        }
+        $fresh = userWithRole('admin', [$this->outlet]);
+        $this->actingAs($fresh)->post('/user/confirm-password', ['password' => 'password'])->assertStatus(429);
+        $this->actingAs($fresh)->withServerVariables(['REMOTE_ADDR' => '10.0.0.9'])
+            ->post('/user/confirm-password', ['password' => 'password'])->assertRedirect();
+    });
+
     it('enables, confirms, challenges at sign-in, accepts a recovery code and disables 2FA', function () {
         $owner = userWithRole('owner', [], ['username' => 'owner1']);
         $google = app(Google2FA::class);
