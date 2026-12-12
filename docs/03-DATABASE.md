@@ -282,6 +282,7 @@ stock_count_lines                                          (SO)
   id pk · stock_document_id fk · product_id fk · uq (stock_document_id, product_id)
   counted_qty_milli bigint ck >= 0 · system_qty_milli bigint (balance at the latest upsert, BR-16)
   counted_by fk → users · counted_at timestamptz · version integer = 1
+  basis_movement_id bigint null (highest stock_movements.id of the product at the snapshot; KASIR-DEF-006)
   delta_qty_milli bigint null · value_delta bigint null (set when posted) · created_at, updated_at
 ```
 
