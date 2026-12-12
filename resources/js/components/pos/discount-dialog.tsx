@@ -6,7 +6,15 @@ import { ResponsiveDialog } from '@/components/app/responsive-dialog';
 import { MoneyInput } from '@/components/pos/money-input';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { approvalBinds, type CartDiscount, checkInput, type DiscountType, resolveInput } from '@/lib/discount';
+import {
+    approvalBinds,
+    approvalSummary,
+    type BoundLine,
+    type CartDiscount,
+    checkInput,
+    type DiscountType,
+    resolveInput,
+} from '@/lib/discount';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -22,6 +30,7 @@ const TYPES: { type: DiscountType; text: string; label: string }[] = [
  */
 export function DiscountDialog({
     subtotal,
+    lines,
     direct,
     approvers,
     scanIgnored,
@@ -29,6 +38,8 @@ export function DiscountDialog({
     onClose,
 }: {
     subtotal: number;
+    /** The cart as the checkout sends it: a Kasir's approval is bound to it. */
+    lines: BoundLine[];
     /** The user holds pos.discount: no approval is asked. */
     direct: boolean;
     approvers: Approver[];
@@ -54,7 +65,8 @@ export function DiscountDialog({
         return (
             <ApprovalDialog
                 action="pos.discount"
-                binds={approvalBinds({ type, value })}
+                binds={approvalBinds({ type, value }, lines)}
+                summary={approvalSummary({ type, value }, subtotal, lines.length)}
                 approvers={approvers}
                 onBack={() => setStage('form')}
                 onApproved={(approved) => onApply({ type, value, token: approved.token, approver: approved.approver })}

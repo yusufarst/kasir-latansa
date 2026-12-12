@@ -27,8 +27,37 @@ export type ApprovalAction = keyof typeof APPROVAL_LABEL;
 
 export type Approved = { token: string; approver: string };
 
+/** A value of the binds: a scalar, or (for a key of permissions.json list_binds) a list of rows. */
+export type BindScalar = number | string | boolean | null;
+export type ApprovalBinds = Record<string, BindScalar | Record<string, BindScalar>[]>;
+
+/**
+ * What the approver is asked to approve (GAP-020): label and value rows, built by the caller from the same data as
+ * the binds, so the approver reads exactly what the token will back. `items` lists lines (e.g. returned goods).
+ */
+export type ApprovalSummary = { rows: { label: string; value: string }[]; items?: string[] };
+
+/** The same content in any order gives the same signature: a token is kept only while its content is unchanged. */
+export function bindsSignature(binds: ApprovalBinds): string {
+    const norm = (v: unknown): unknown => {
+        if (Array.isArray(v))
+            return v
+                .map(norm)
+                .map((x) => JSON.stringify(x))
+                .sort();
+        if (v !== null && typeof v === 'object')
+            return Object.fromEntries(
+                Object.keys(v)
+                    .sort()
+                    .map((k) => [k, norm((v as Record<string, unknown>)[k])]),
+            );
+        return v;
+    };
+    return JSON.stringify(norm(binds));
+}
+
 type Reply = { token: string; approver: string; expires_at: string; replayed?: boolean };
-type Body = { action: ApprovalAction; binds: Record<string, number | string | null>; approver_id: number; pin: string };
+type Body = { action: ApprovalAction; binds: ApprovalBinds; approver_id: number; pin: string };
 
 const PIN_DIGITS = 6;
 
@@ -47,7 +76,7 @@ function clock(iso: string): string {
 }
 
 /**
- * SCR-APPROVAL (APPR-SUBMIT, APPR-BACK): choose an approver, type the 6-digit PIN on the requester's device and
+ * SCR-APPROVAL (APPR-SUBMIT, APPR-BACK): read what is to be approved, choose an approver, type the 6-digit PIN on the requester's device and
  * hand the single-use token back to the caller, which sends it with its own commit. The PIN submits on the sixth
  * digit. A wrong PIN shows the remaining attempts; a locked approver is listed disabled with the unlock time
  * (RC-06). One idempotent commit per grant: a lost answer is retried with the same key and never asks twice.
@@ -56,12 +85,14 @@ function clock(iso: string): string {
 export function ApprovalDialog({
     action,
     binds,
+    summary,
     approvers,
     onApproved,
     onBack,
 }: {
     action: ApprovalAction;
-    binds: Record<string, number | string | null>;
+    binds: ApprovalBinds;
+    summary: ApprovalSummary;
     approvers: Approver[];
     onApproved: (approved: Approved) => void;
     onBack: () => void;
@@ -192,6 +223,31 @@ export function ApprovalDialog({
                         {notice.text}
                     </p>
                 )}
+
+                <section
+                    aria-label="Yang disetujui"
+                    data-testid="approval-summary"
+                    className="grid gap-2 rounded-lg border bg-muted/40 px-3 py-2.5"
+                >
+                    <span className="text-xs font-medium text-muted-foreground">Yang disetujui</span>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                        {summary.rows.map((row) => (
+                            <div key={row.label} className="contents">
+                                <dt className="text-muted-foreground">{row.label}</dt>
+                                <dd className="tabular text-right font-medium break-words">{row.value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                    {summary.items && summary.items.length > 0 && (
+                        <ul className="grid gap-0.5 border-t pt-2 text-sm">
+                            {summary.items.map((item, i) => (
+                                <li key={i} className="break-words">
+                                    {item}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
 
                 {approvers.length === 0 ? (
                     <p role="status" className="text-sm text-muted-foreground">

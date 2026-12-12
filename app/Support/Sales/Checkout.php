@@ -37,7 +37,8 @@ use Illuminate\Validation\ValidationException;
  * Money::percent without floats. The amount is `round(subtotal × bp ÷ 10000)` or the rupiah value,
  * never above the subtotal, and is spread over the lines by Money::allocate (floors, then the
  * leftover rupiah to the largest fractions, ties to the earlier line). A holder of pos.discount
- * discounts directly; anyone else needs an approval token for exactly this type and value, consumed
+ * discounts directly; anyone else needs an approval token for exactly this type and value and this
+ * cart (the merged lines with their quantities and the prices shown), consumed
  * at step (d) of docs/03 §5 in the same transaction. KASIR_DISCOUNT=off refuses any discount (R7).
  */
 final class Checkout
@@ -164,7 +165,7 @@ final class Checkout
 
         // (d) the discount approval token, single use, bound to this type and value.
         $approverId = $discount !== null && $approval
-            ? Approvals::consume($token, self::APPROVAL, ['discount_type' => $discount['type'], 'discount_value' => $discount['value']], $user, $outlet->id)
+            ? Approvals::consume($token, self::APPROVAL, ['discount_type' => $discount['type'], 'discount_value' => $discount['value'], 'lines' => $lines], $user, $outlet->id)
             : null;
 
         // (e) the number, last.

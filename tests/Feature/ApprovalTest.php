@@ -57,13 +57,67 @@ describe('FT-APPR-01', function () {
             ->and(json_encode(DB::table('idempotency_keys')->value('response')))->not->toContain($token);
 
         expect(consume($token, $this->kasir, $this->outlet->id, 'sales.void', ['sale_id' => 8]))->toBe('APPROVAL_INVALID')
-            ->and(consume($token, $this->kasir, $this->outlet->id, 'sales.return'))->toBe('APPROVAL_INVALID')
+            ->and(consume($token, $this->kasir, $this->outlet->id, 'sales.return', ['sale_id' => 7, 'refund_method_id' => 1, 'lines' => []]))->toBe('APPROVAL_INVALID')
             ->and(consume($token, $this->admin, $this->outlet->id))->toBe('APPROVAL_INVALID')
             ->and(consume($token, $this->kasir, $this->other->id))->toBe('APPROVAL_INVALID')
             ->and(consume($token, $this->kasir, $this->outlet->id, 'sales.void', ['sale_id' => '7']))->toBe($this->admin->id)
             ->and(consume($token, $this->kasir, $this->outlet->id))->toBe('APPROVAL_INVALID');
 
         expect(auditEvents('approval.granted')->sole())->approver_id->toBe($this->admin->id)->user_id->toBe($this->kasir->id);
+    });
+
+    it('binds the content of a request: its lines in any order, and nothing else (GAP-004)', function () {
+        $binds = ['sale_id' => 7, 'refund_method_id' => 1, 'lines' => [
+            ['sale_line_id' => 11, 'qty_milli' => 1000, 'restock' => true],
+            ['sale_line_id' => 12, 'qty_milli' => 500, 'restock' => false],
+        ]];
+        $token = approve($this->kasir, $this->admin, action: 'sales.return', binds: $binds)->assertOk()->json('token');
+        $with = fn (array $change) => array_replace($binds, $change);
+
+        foreach ([
+            $with(['refund_method_id' => 2]),
+            $with(['lines' => [$binds['lines'][0]]]),
+            $with(['lines' => [...$binds['lines'], ['sale_line_id' => 13, 'qty_milli' => 1000, 'restock' => true]]]),
+            $with(['lines' => [$binds['lines'][0], ['sale_line_id' => 12, 'qty_milli' => 1000, 'restock' => false]]]),
+            $with(['lines' => [$binds['lines'][0], ['sale_line_id' => 12, 'qty_milli' => 500, 'restock' => true]]]),
+            $with(['lines' => [$binds['lines'][0], $binds['lines'][0]]]),
+        ] as $other) {
+            expect(consume($token, $this->kasir, $this->outlet->id, 'sales.return', $other))->toBe('APPROVAL_INVALID');
+        }
+        // The same lines in another order, with numbers sent as text, are the same content.
+        $reordered = $with(['lines' => [
+            ['restock' => false, 'qty_milli' => '500', 'sale_line_id' => 12],
+            ['sale_line_id' => '11', 'qty_milli' => 1000, 'restock' => true],
+        ]]);
+        expect(consume($token, $this->kasir, $this->outlet->id, 'sales.return', $reordered))->toBe($this->admin->id);
+    });
+
+    it('refuses list binds with unknown keys, nested values or too many rows', function () {
+        $line = ['sale_line_id' => 11, 'qty_milli' => 1000, 'restock' => true];
+        foreach ([
+            [$line + ['price' => 1]],
+            [['sale_line_id' => [11], 'qty_milli' => 1000, 'restock' => true]],
+            ['not-a-row'],
+            array_fill(0, Approvals::MAX_LIST_ROWS + 1, $line),
+        ] as $lines) {
+            approve($this->kasir, $this->admin, action: 'sales.return', binds: ['sale_id' => 7, 'refund_method_id' => 1, 'lines' => $lines])
+                ->assertStatus(422);
+        }
+        approve($this->kasir, $this->admin, action: 'sales.return', binds: ['sale_id' => 7, 'refund_method_id' => 1, 'lines' => 'x'])->assertStatus(422);
+        expect(DB::table('approvals')->count())->toBe(0);
+    });
+
+    it('refuses a token whose approver was deactivated, lost the permission or the outlet before it was used (NEW-04)', function () {
+        $check = function (callable $change, callable $undo) {
+            $token = approve($this->kasir, $this->admin)->assertOk()->json('token');
+            $change();
+            expect(consume($token, $this->kasir, $this->outlet->id))->toBe('APPROVAL_INVALID');
+            $undo();
+            expect(consume($token, $this->kasir, $this->outlet->id))->toBe($this->admin->id);
+        };
+        $check(fn () => $this->admin->forceFill(['is_active' => false])->save(), fn () => $this->admin->forceFill(['is_active' => true])->save());
+        $check(fn () => $this->admin->forceFill(['role' => 'cashier'])->save(), fn () => $this->admin->forceFill(['role' => 'admin'])->save());
+        $check(fn () => $this->admin->outlets()->detach($this->outlet->id), fn () => $this->admin->outlets()->attach($this->outlet->id));
     });
 
     it('refuses an expired token', function () {
