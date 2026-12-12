@@ -17,7 +17,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
-use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -44,12 +44,13 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->alias(['perm' => RequirePermission::class]);
-        $middleware->priority([
-            StartSession::class,
-            EnsureActiveUser::class,
-            EnsurePasswordChanged::class,
-            ResolveOutlet::class,
-        ]);
+        // Laravel's own priority list stays (session, authentication, throttle, then SubstituteBindings): ours goes
+        // in right after authentication, so the active account, the outlet and the permission are checked before
+        // any record is looked up (a missing id answers like an existing one, KASIR-DEF-011) and before the
+        // throttle, which counts per user across routes and so never counts a refused request.
+        foreach ([EnsureActiveUser::class, EnsurePasswordChanged::class, ResolveOutlet::class, RequirePermission::class] as $ours) {
+            $middleware->prependToPriorityList(ThrottleRequests::class, $ours);
+        }
 
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo(fn () => route('landing'));
