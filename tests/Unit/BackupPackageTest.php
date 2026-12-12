@@ -3,7 +3,9 @@
 use App\Support\Backup\BackupKey;
 use App\Support\Backup\Package;
 use App\Support\Backup\PackageException;
+use App\Support\Backup\PackageSignature;
 use App\Support\Backup\PackageWriter;
+use App\Support\Backup\Recovery\RecoveryDatabase;
 use App\Support\Backup\Tar;
 
 /*
@@ -285,4 +287,99 @@ it('never leaves a partial package after an aborted write', function () {
     expect(file_exists($dir.'/partial.klb'))->toBeFalse();
     expect(fn () => (new PackageWriter($dir.'/n.klb', pkgHeader($key), $key['public']))->addString('../x', 'y'))
         ->toThrow(InvalidArgumentException::class);
+});
+
+/*
+ * KASIR-NEW-08: a package proves it was written by this installation. Sealing needs only the Owner's public key,
+ * so the manifest carries an HMAC under a key derived from APP_KEY; APP_PREVIOUS_KEYS still verify.
+ */
+describe('package signature (KASIR-NEW-08)', function () {
+    it('signs every package it writes and verifies it after decryption', function () {
+        $dir = pkgDir();
+        $key = pkgKey();
+        $manifest = Package::verify(pkgWrite($dir, $key, 10_000), $key['pair']);
+
+        expect($manifest[PackageSignature::FIELD])->toMatch('/^[0-9a-f]{64}$/')
+            ->and(PackageSignature::status($manifest))->toBe(PackageSignature::SIGNED);
+    });
+
+    it('calls a changed manifest, another installation\'s key or a missing signature not signed', function () {
+        $dir = pkgDir();
+        $key = pkgKey();
+        $manifest = Package::verify(pkgWrite($dir, $key, 10_000), $key['pair']);
+
+        $changed = $manifest;
+        $changed['members'][Package::DB_DUMP]['sha256'] = str_repeat('0', 64);
+        $info = $manifest;
+        $info['info']['counts']['sales'] = 2;
+        $unsigned = $manifest;
+        unset($unsigned[PackageSignature::FIELD]);
+        expect(PackageSignature::status($changed))->toBe(PackageSignature::INVALID)
+            ->and(PackageSignature::status($info))->toBe(PackageSignature::INVALID)
+            ->and(PackageSignature::status($unsigned))->toBe(PackageSignature::UNSIGNED)
+            ->and(PackageSignature::status([PackageSignature::FIELD => 'not-hex'] + $unsigned))->toBe(PackageSignature::INVALID);
+
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.previous_keys' => []]);
+        expect(PackageSignature::status($manifest))->toBe(PackageSignature::INVALID);
+    });
+
+    it('still verifies a package signed before APP_KEY was rotated, and signs nothing without a key', function () {
+        $old = config('app.key');
+        $dir = pkgDir();
+        $key = pkgKey();
+        $manifest = Package::verify(pkgWrite($dir, $key, 10_000), $key['pair']);
+
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.previous_keys' => [$old]]);
+        expect(PackageSignature::status($manifest))->toBe(PackageSignature::SIGNED);
+
+        config(['app.key' => null, 'app.previous_keys' => []]);
+        $bare = Package::verify(pkgWrite(pkgDir(), $key, 10_000), $key['pair']);
+        expect($bare)->not->toHaveKey(PackageSignature::FIELD)
+            ->and(PackageSignature::status($bare))->toBe(PackageSignature::UNSIGNED);
+    });
+});
+
+/* KASIR-NEW-08: the restore script may not change the role or the session user outside the COPY data. */
+describe('restore script check (KASIR-NEW-08)', function () {
+    function scriptLine(string $sql): ?int
+    {
+        $file = pkgDir().'/restore.sql';
+        file_put_contents($file, $sql);
+
+        return RecoveryDatabase::forbiddenLine($file);
+    }
+
+    it('accepts what pg_dump writes for this application, including role words inside the COPY data', function () {
+        $sql = <<<'SQL'
+            SET statement_timeout = 0;
+            SELECT pg_catalog.set_config('search_path', '', false);
+            SET row_security = off;
+            CREATE TABLE public.notes (id bigint NOT NULL, body text);
+            COPY public.notes (id, body) FROM stdin;
+            1	SET ROLE postgres
+            2	GRANT kasir_owner TO someone
+            \.
+            GRANT SELECT ON TABLE public.notes TO kasir_app;
+            SQL;
+        expect(scriptLine($sql))->toBeNull();
+    });
+
+    it('refuses role changes, role management, role grants, ALTER SYSTEM and COPY PROGRAM', function (string $statement) {
+        expect(scriptLine("SET statement_timeout = 0;\n{$statement}\nCREATE TABLE public.t (id bigint);\n"))->toBe(2);
+    })->with([
+        'SET ROLE postgres;',
+        'reset role;',
+        'SET SESSION ROLE postgres;',
+        'SET SESSION AUTHORIZATION postgres;',
+        "SELECT pg_catalog.set_config('role', 'postgres', false);",
+        'CREATE ROLE intruder SUPERUSER;',
+        'ALTER USER kasir_app SUPERUSER;',
+        'GRANT kasir_owner TO kasir_app;',
+        "ALTER SYSTEM SET archive_command = 'x';",
+        "COPY public.t FROM PROGRAM 'id';",
+    ]);
+
+    it('checks again after the COPY data ends', function () {
+        expect(scriptLine("COPY public.t (id) FROM stdin;\n1\n\\.\nSET ROLE postgres;\n"))->toBe(4);
+    });
 });

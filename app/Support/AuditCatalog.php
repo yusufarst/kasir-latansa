@@ -88,6 +88,7 @@ final class AuditCatalog
             'recovery.confirmed' => 'Pemulihan dikonfirmasi',
             'recovery.cancelled' => 'Pemulihan dibatalkan',
             'recovery.completed' => 'Pemulihan selesai',
+            'backup.key_kept' => 'Kunci backup sebelum pemulihan dipertahankan',
             'recovery.drill_passed' => 'Uji pemulihan lulus',
             'recovery.failed' => 'Pemulihan gagal',
             'numbering.unblocked' => 'Penomoran dibuka setelah rekonsiliasi',

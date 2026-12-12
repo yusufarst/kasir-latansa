@@ -3,6 +3,7 @@
 use App\Models\Outlet;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use PragmaRX\Google2FA\Google2FA;
 
 /*
@@ -104,6 +105,21 @@ describe('FT-AUTH-02', function () {
         expect($user->fresh()->must_change_password)->toBeFalse();
         expect(auditEvents('auth.password_changed'))->toHaveCount(1);
         $this->get('/settings/profile')->assertOk();
+
+        $this->put('/password/required', ['password' => 'rahasia-baru-2', 'password_confirmation' => 'rahasia-baru-2'])
+            ->assertForbidden();
+        expect(Hash::check('rahasia-baru-1', $user->fresh()->password))->toBeTrue();
+    });
+
+    it('accepts the required password form only while a temporary password must be replaced (NEW-01)', function () {
+        $user = userWithRole('owner', [], ['password' => 'rahasia-lama-1']);
+
+        $this->actingAs($user)->put('/password/required', ['password' => 'rahasia-baru-1', 'password_confirmation' => 'rahasia-baru-1'])
+            ->assertForbidden();
+
+        $user->refresh();
+        expect(Hash::check('rahasia-lama-1', $user->password))->toBeTrue();
+        expect(auditEvents('auth.password_changed'))->toHaveCount(0);
     });
 
     it('changes the profile name with the loaded version and refuses a stale one', function () {

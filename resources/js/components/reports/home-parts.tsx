@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDateTimeCompact, formatMoney, formatTime } from '@/lib/format';
 import { queueHref } from '@/lib/report-links';
-import { type OpenShift, type Queue, queueText } from '@/lib/reports';
+import { backupWarningText, type OpenShift, type Queue, queueText } from '@/lib/reports';
 import { differenceWord } from '@/lib/shift';
 import { cn } from '@/lib/utils';
 import { show as shiftShow } from '@/routes/shifts';
@@ -41,6 +41,11 @@ export function QueueRow({ queue, tile = false }: { queue: Queue; tile?: boolean
                 {queue.id === 'HOME-ATTN-CASH' && queue.total !== undefined && queue.total !== 0 && (
                     <span className="tabular block text-sm text-muted-foreground">
                         Total {differenceWord(queue.total).toLowerCase()} {formatMoney(Math.abs(queue.total))}
+                    </span>
+                )}
+                {queue.id === 'HOME-ATTN-BACKUP' && queue.warnings && queue.warnings.length > 0 && (
+                    <span className="block text-sm text-muted-foreground" data-testid="backup-warnings">
+                        {queue.warnings.map(backupWarningText).join(' · ')}
                     </span>
                 )}
                 {queue.id === 'HOME-ATTN-COUNT' && queue.count > 1 && (

@@ -11,6 +11,7 @@ import { RecoverySteps } from '@/components/backup/recovery-steps';
 import { LostSummary, PackageSummary, ResultSummary } from '@/components/backup/recovery-summary';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { useOnline } from '@/hooks/use-online';
@@ -20,6 +21,7 @@ import {
     headline,
     isWorking,
     MODE_LABELS,
+    originSigned,
     PASSWORD_WINDOW_SECONDS,
     PHRASE,
     phraseMatches,
@@ -71,10 +73,12 @@ function useEndedToast(request: RecoveryRequest): void {
 function ConfirmRestoreDialog({
     request,
     passwordFresh,
+    acceptOrigin,
     onClose,
 }: {
     request: RecoveryRequest;
     passwordFresh: boolean;
+    acceptOrigin: boolean;
     onClose: () => void;
 }) {
     const online = useOnline();
@@ -87,7 +91,7 @@ function ConfirmRestoreDialog({
         e.preventDefault();
         if (!ready) return;
         if (!uuid.current) uuid.current = newUuid();
-        form.transform((data) => ({ ...data, client_uuid: uuid.current }));
+        form.transform((data) => ({ ...data, client_uuid: uuid.current, accept_origin: acceptOrigin }));
         form.post(confirmRoute.url({ request: request.uuid }), {
             preserveScroll: true,
             onSuccess: () => (uuid.current = ''),
@@ -132,7 +136,7 @@ function ConfirmRestoreDialog({
                     <li>Database dan berkas lama tidak dihapus; keduanya disimpan.</li>
                     <li>Semua pengguna perlu masuk lagi setelah selesai.</li>
                 </ul>
-                <FormAlert message={errors.form} />
+                <FormAlert message={errors.form ?? errors.accept_origin} />
                 <Field
                     label={`Ketik ${PHRASE} untuk melanjutkan`}
                     error={form.errors.phrase}
@@ -164,6 +168,9 @@ export default function Recovery({ recovery, password_confirmed_for }: Props) {
     const online = useOnline();
     const errors = usePage().props.errors as Record<string, string | undefined>;
     const [confirming, setConfirming] = useState(false);
+    const [acceptOrigin, setAcceptOrigin] = useState(false);
+    const unsigned = recovery.summary !== null && !originSigned(recovery.summary);
+    const originOk = !unsigned || acceptOrigin;
     const working = isWorking(recovery.status);
     const restore = recovery.mode === 'restore';
     const drillForm = useForm({ client_uuid: '' });
@@ -177,7 +184,7 @@ export default function Recovery({ recovery, password_confirmed_for }: Props) {
     const startDrill = () => {
         if (drillForm.processing || !online) return;
         if (!drillUuid.current) drillUuid.current = newUuid();
-        drillForm.transform(() => ({ client_uuid: drillUuid.current }));
+        drillForm.transform(() => ({ client_uuid: drillUuid.current, accept_origin: acceptOrigin }));
         drillForm.post(confirmRoute.url({ request: recovery.uuid }), {
             preserveScroll: true,
             onSuccess: () => (drillUuid.current = ''),
@@ -252,6 +259,33 @@ export default function Recovery({ recovery, password_confirmed_for }: Props) {
                 <div className="mb-4 grid gap-4">
                     <PackageSummary summary={recovery.summary} />
                     <LostSummary summary={recovery.summary} restore={restore} />
+                    {unsigned && (
+                        <Alert
+                            role="status"
+                            className="border-warning/40 bg-warning-tint text-warning"
+                            data-testid="origin-notice"
+                        >
+                            <CircleAlert aria-hidden />
+                            <div className="col-start-2 grid gap-2 text-sm">
+                                <p className="font-medium">Backup ini tidak bertanda tangan instalasi ini.</p>
+                                <p className="text-foreground">
+                                    Backup lama, atau backup dari server lain, tidak membawa tanda tangan aplikasi ini.
+                                    Lanjutkan hanya bila Anda yakin berkas ini berasal dari toko Anda sendiri.
+                                </p>
+                                <label className="flex min-h-11 items-start gap-3 text-foreground">
+                                    <Checkbox
+                                        data-action={restore ? 'RCV-CONFIRM' : 'RCV-DRILL'}
+                                        name="accept_origin"
+                                        checked={acceptOrigin}
+                                        onCheckedChange={(v) => setAcceptOrigin(v === true)}
+                                        className="mt-0.5 size-5"
+                                    />
+                                    Saya memastikan backup ini berasal dari toko ini
+                                </label>
+                                {errors.accept_origin && <p className="text-destructive">{errors.accept_origin}</p>}
+                            </div>
+                        </Alert>
+                    )}
                     <p className="text-caption text-muted-foreground">
                         Permintaan ini berlaku sampai {stamp(recovery.expires_at)}.
                     </p>
@@ -299,7 +333,7 @@ export default function Recovery({ recovery, password_confirmed_for }: Props) {
                     <Button
                         type="button"
                         data-action="RCV-DRILL"
-                        disabled={busy || !online}
+                        disabled={busy || !online || !originOk}
                         onClick={startDrill}
                         className="max-sm:h-12"
                     >
@@ -312,7 +346,7 @@ export default function Recovery({ recovery, password_confirmed_for }: Props) {
                         type="button"
                         variant="destructive"
                         data-action="RCV-CONFIRM"
-                        disabled={busy || !online}
+                        disabled={busy || !online || !originOk}
                         onClick={() => setConfirming(true)}
                         className="max-sm:h-12"
                     >
@@ -345,6 +379,7 @@ export default function Recovery({ recovery, password_confirmed_for }: Props) {
                 <ConfirmRestoreDialog
                     request={recovery}
                     passwordFresh={passwordFresh}
+                    acceptOrigin={acceptOrigin}
                     onClose={() => setConfirming(false)}
                 />
             )}

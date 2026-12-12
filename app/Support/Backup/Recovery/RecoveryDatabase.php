@@ -212,6 +212,74 @@ final class RecoveryDatabase
         DB::purge(self::TARGET);
     }
 
+    /**
+     * Statements a dump of this application never holds and which would let a restore act as another role
+     * (KASIR-NEW-08): changing the role or the session user, by command or through set_config, managing roles,
+     * granting role membership, ALTER SYSTEM and COPY to or from a program.
+     */
+    private const FORBIDDEN_SQL = [
+        '/\b(?:SET|RESET)\s+(?:SESSION\s+|LOCAL\s+)?ROLE\b/i',
+        '/\bSESSION\s+AUTHORIZATION\b/i',
+        '/\bset_config\s*\(\s*\'(?:role|session_authorization)\'/i',
+        '/\b(?:CREATE|ALTER|DROP)\s+(?:ROLE|USER|GROUP)\b/i',
+        '/^\s*GRANT\b(?!.*\bON\b)/i',
+        '/\bALTER\s+SYSTEM\b/i',
+        '/\bCOPY\b.*\b(?:FROM|TO)\s+PROGRAM\b/i',
+    ];
+
+    /**
+     * Renders the dump as the SQL pg_restore would run and refuses it when a statement outside the COPY data matches
+     * FORBIDDEN_SQL (KASIR-NEW-08), before anything reaches a database. The script is removed afterwards.
+     */
+    public function checkScript(string $dump): void
+    {
+        $script = $dump.'.check.sql';
+        try {
+            $process = Pg::run([Pg::binary('pg_restore'), '--no-owner', '--file='.$script, $dump]);
+            if (! $process->isSuccessful()) {
+                throw new RecoveryFailure(RecoveryFailure::RESTORE_FAILED, 'pg_restore script exit '.$process->getExitCode().': '.Pg::sanitize($process->getErrorOutput()));
+            }
+            $line = self::forbiddenLine($script);
+            if ($line !== null) {
+                throw new RecoveryFailure(RecoveryFailure::SCRIPT_REFUSED, "script line {$line}");
+            }
+        } finally {
+            if (is_file($script)) {
+                unlink($script);
+            }
+        }
+    }
+
+    /** The first line of a restore script, outside COPY data, that matches FORBIDDEN_SQL, or null. */
+    public static function forbiddenLine(string $script): ?int
+    {
+        $in = fopen($script, 'rb');
+        if ($in === false) {
+            throw new RecoveryFailure(RecoveryFailure::RESTORE_FAILED, 'restore script unreadable');
+        }
+        try {
+            $copying = false;
+            for ($n = 1; ($line = fgets($in)) !== false; $n++) {
+                $line = rtrim($line, "\r\n");
+                if ($copying) {
+                    $copying = $line !== '\\.';
+
+                    continue;
+                }
+                foreach (self::FORBIDDEN_SQL as $pattern) {
+                    if (preg_match($pattern, $line) === 1) {
+                        return $n;
+                    }
+                }
+                $copying = preg_match('/^COPY\s.+\sFROM\s+stdin;$/i', $line) === 1;
+            }
+
+            return null;
+        } finally {
+            fclose($in);
+        }
+    }
+
     /** pg_restore of a custom-format dump into $database; any error stops it (docs/09 §9 step 8). */
     public function restore(string $database, string $dump, ?\Closure $tick = null): void
     {

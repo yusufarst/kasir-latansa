@@ -10,6 +10,7 @@ import {
     isWorking,
     lostRows,
     openBlockedReason,
+    originSigned,
     phraseMatches,
     type PublicStatus,
     type RecoverySource,
@@ -125,6 +126,16 @@ describe('lostRows', () => {
             ['Dokumen stok', 2],
             ['Catatan aktivitas', 9],
         ]);
+    });
+});
+
+describe('originSigned (KASIR-NEW-08)', () => {
+    it('needs the origin confirmation for any package this installation did not sign', () => {
+        const withOrigin = (origin?: string) => ({ package: { origin } }) as unknown as Summary;
+        expect(originSigned(withOrigin('signed'))).toBe(true);
+        expect(originSigned(withOrigin('unsigned'))).toBe(false);
+        expect(originSigned(withOrigin('invalid'))).toBe(false);
+        expect(originSigned(withOrigin(undefined))).toBe(false);
     });
 });
 

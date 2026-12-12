@@ -13,6 +13,7 @@ import {
     niceCeil,
     percentChange,
     presetRange,
+    backupWarningText,
     queueText,
     shortDay,
     signedCount,
@@ -101,6 +102,15 @@ describe('queue labels (contract wording)', () => {
         expect(queueText({ id: 'HOME-ATTN-COUNT', count: 1, route: 'stock.counts.show', params: {} }).before).toBe(
             'Hitung stok menunggu posting',
         );
+    });
+
+    it('counts the backup warnings and names each one (HOME-ATTN-BACKUP)', () => {
+        const q = { id: 'HOME-ATTN-BACKUP', count: 2, route: 'admin.backup.index', params: {}, warnings: ['BACKUP_FAILED', 'NO_KEY'] };
+        expect(queueText(q)).toEqual({ before: '', n: 2, after: ' peringatan backup' });
+        expect(q.warnings.map(backupWarningText)).toEqual(['Backup terakhir gagal', 'Kunci backup belum diatur']);
+        for (const code of ['BACKUP_OVERDUE', 'EXTERNAL_OVERDUE', 'DISK_HIGH', 'WORKER_STALE']) {
+            expect(backupWarningText(code)).not.toBe(code);
+        }
     });
 });
 

@@ -54,6 +54,8 @@ export type Queue = {
     params: Record<string, string | number>;
     outlet?: string | null;
     total?: number;
+    /** HOME-ATTN-BACKUP: the warning codes of Backup & Pemulihan (docs/09 §6.4). */
+    warnings?: string[];
 };
 
 /** One step of the setup checklist (HOME-SETUP); `done` is null for the device test, which the browser decides. */
@@ -212,9 +214,25 @@ export function queueText(q: Queue): { before: string; n: number | null; after: 
             return { before: 'Hitung stok menunggu posting', n: null, after: '' };
         case 'HOME-ATTN-NOPIN':
             return { before: '', n: q.count, after: ' penyetuju belum membuat PIN' };
+        case 'HOME-ATTN-BACKUP':
+            return { before: '', n: q.count, after: ' peringatan backup' };
         default:
             return { before: q.id, n: q.count, after: '' };
     }
+}
+
+const BACKUP_WARNINGS: Record<string, string> = {
+    NO_KEY: 'Kunci backup belum diatur',
+    BACKUP_FAILED: 'Backup terakhir gagal',
+    BACKUP_OVERDUE: 'Belum ada backup terverifikasi dalam 26 jam',
+    EXTERNAL_OVERDUE: 'Belum ada salinan di drive eksternal dalam 7 hari',
+    DISK_HIGH: 'Ruang disk backup hampir penuh',
+    WORKER_STALE: 'Pekerja backup di server tidak aktif',
+};
+
+/** Short Beranda text of a Backup & Pemulihan warning code (HOME-ATTN-BACKUP); the full text is on that page. */
+export function backupWarningText(code: string): string {
+    return BACKUP_WARNINGS[code] ?? code;
 }
 
 /** "+5,2%" / "-0,4%"; null when there is no baseline to compare with (or it is zero). */
