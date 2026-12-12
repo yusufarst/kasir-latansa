@@ -15,6 +15,8 @@ declare module '@inertiajs/core' {
             toast?: { type: 'success' | 'error' | 'info' | 'warning'; message: string };
             /** Shown once after creating a user or resetting a password (USR-SAVE, USR-RESET). */
             temporaryPassword?: { username: string; password: string };
+            /** The category just created, selected by PF-CATEGORY-NEW in the product form (KASIR-GAP-011). */
+            createdCategory?: { id: number; name: string };
         };
     }
 }

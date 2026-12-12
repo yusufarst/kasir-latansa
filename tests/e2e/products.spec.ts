@@ -22,7 +22,8 @@ import {
  * does not fit, the print view through the print stub) and SCR-IMPORT (template download, a file with row
  * errors that saves nothing, a clean file that creates the products, categories and opening stock).
  *
- * VS13 also covers packs (PF-PACK) in the form; the "+ Kategori baru" dialog (PF-CATEGORY-NEW) is not covered. Column
+ * VS13 also covers packs (PF-PACK) in the form. KASIR-GAP-011 adds "+ Kategori baru" (PF-CATEGORY-NEW), the stock-card
+ * link (PF-STOCK) and Nonaktifkan / Aktifkan from the list (PROD-TOGGLE). Column
  * sort controls exist only in the table (md and up); phones show the numbered two-line list, so sort is
  * asserted on the desktop project.
  *
@@ -244,6 +245,21 @@ test.describe('VS2 catalog', () => {
         await expect(page.getByText('Produk disimpan.')).toBeVisible();
         await expect(page.getByLabel('Nama produk')).toHaveValue('');
         await page.getByLabel('Nama produk').fill(names.c);
+        await field.fill(`${code}3`);
+        await field.press('Enter');
+        // PF-CATEGORY-NEW (KASIR-GAP-011): a new category is saved, selected, and the typed values stay.
+        const category = `Kategori ${project} ${stamp}`;
+        await page.getByRole('button', { name: 'Kategori baru' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Kategori baru' });
+        await dialog.getByLabel('Nama kategori').fill(category);
+        await dialog.getByRole('button', { name: 'Tambah kategori' }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(page.getByText('Kategori ditambahkan.')).toBeVisible();
+        await expect(page.getByRole('combobox', { name: 'Kategori' }).locator('option:checked')).toHaveText(category);
+        await expect(page.getByLabel('Nama produk')).toHaveValue(names.c);
+        await expect(page.getByRole('list', { name: 'Daftar barcode' }).getByText(`${code}3`)).toBeVisible();
+        await expect(page).toHaveURL(/\/products\/create$/);
+        await clearToasts(page);
         await save(page);
 
         // Search by name lists the three rows numbered 1..3 (name order).
@@ -332,6 +348,12 @@ test.describe('VS2 catalog', () => {
         // Deactivate A from its form: badge, undo via the toast, then deactivate again.
         await openByName(page, names.a);
         await expect(page.getByLabel('Harga jual')).toHaveValue('13000');
+        // PF-STOCK (KASIR-GAP-011): the stock card of this product.
+        await page.getByRole('link', { name: 'Lihat kartu stok' }).click();
+        await page.waitForURL(/\/stock\/items\/\d+$/);
+        await expect(page.getByRole('heading', { name: names.a })).toBeVisible();
+        await page.goBack();
+        await page.waitForURL(/\/products\/\d+\/edit$/);
         await page.getByRole('button', { name: 'Nonaktifkan produk' }).click();
         await expect(page.getByText(`${names.a} dinonaktifkan.`)).toBeVisible();
         await expect(page.getByRole('button', { name: 'Aktifkan produk' })).toBeVisible();
@@ -352,6 +374,15 @@ test.describe('VS2 catalog', () => {
         await expect(page.getByText('Menampilkan 1 dari 1 produk')).toBeVisible();
         await expect(rows.nth(0)).toContainText(names.a);
         await expect(rows.nth(0)).toContainText('Nonaktif');
+        // PROD-TOGGLE (KASIR-GAP-011) from the list: Aktifkan leaves the Nonaktif filter; Urungkan brings it back.
+        await page.getByRole('button', { name: `Aktifkan ${names.a}` }).click();
+        await expect(page.getByText(`${names.a} diaktifkan.`)).toBeVisible();
+        await expect(page.getByText('Menampilkan 1 dari 1 produk')).toHaveCount(0);
+        await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Urungkan' }).click();
+        await expect(page.getByText(`${names.a} dinonaktifkan.`)).toBeVisible();
+        await expect(page.getByText('Menampilkan 1 dari 1 produk')).toBeVisible();
+        await expect(page.getByRole('button', { name: `Aktifkan ${names.a}` })).toBeVisible();
+        await clearToasts(page);
         await page.getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Aktif' });
         await expect(page.getByText('Menampilkan 2 dari 2 produk')).toBeVisible();
         await checkScreen(page, 'products-filtered', project);

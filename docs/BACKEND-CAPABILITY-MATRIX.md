@@ -358,7 +358,7 @@ Roles are computed from `contracts/permissions.json` with feature flags at their
 | `PROD-SORT` | Urutkan: Produk / Harga jual / Stok | filter | `products.view` | `owner`, `admin` | `products.index` | GET with sort; the server sorts and paginates, and No. counts from the page offset (COMMON-STANDARD 5.4) | `E2E-PROD-01`, `FT-LIST-01` |
 | `PROD-ADD` | Tambah produk | link | `products.manage` | `owner`, `admin` | `products.create` | GET | `E2E-PROD-01` |
 | `PROD-OPEN` | Baris produk | link | `products.manage` | `owner`, `admin` | `products.edit` | GET | `E2E-PROD-01` |
-| `PROD-TOGGLE` | Nonaktifkan / Aktifkan | button | `products.manage` | `owner`, `admin` | `products.toggle` | active flag (BR-21); audit | `FT-PROD-01` |
+| `PROD-TOGGLE` | Nonaktifkan / Aktifkan | button | `products.manage` | `owner`, `admin` | `products.toggle` | active flag (BR-21); audit | `E2E-PROD-01`, `FT-PROD-01` |
 | `PROD-IMPORT` | Impor | link | `products.import` | `owner`, `admin` | `products.import.create` | GET | `FT-IMPORT-01` |
 | `PROD-CATEGORIES` | Kategori | link | `categories.manage` | `owner`, `admin` | `categories.index` | GET | `FT-PROD-01` |
 | `PROD-MORE` | Muat lebih banyak | button | `products.view` | `owner`, `admin` | `products.index` | GET next cursor page | `E2E-PROD-01` |
@@ -373,7 +373,7 @@ Roles are computed from `contracts/permissions.json` with feature flags at their
 | `PF-PHOTO-PICK` | Pilih foto / Ganti foto | button | `products.manage` | `owner`, `admin` | `client:photo-pick` | client preview marked 'Baru', sent with PF-SAVE | `E2E-PROD-01`, `FT-PHOTO-01` |
 | `PF-PHOTO-REMOVE` | Hapus foto / Batalkan foto baru / Urungkan hapus | button | `products.manage` | `owner`, `admin` | `client:photo-remove` | client; applied by PF-SAVE, which clears the reference (app:prune deletes unreferenced files after 24 hours) | `E2E-PROD-01`, `FT-PHOTO-01` |
 | `PF-PACK` | Kemasan (opsional) | toggle | `products.manage` | `owner`, `admin` | `client:pack-section` | client (applied on save) | `E2E-PROD-01`, `FT-PROD-02` |
-| `PF-CATEGORY-NEW` | + Kategori baru | dialog | `categories.manage` | `owner`, `admin` | `categories.store` | category created; audit; selected in the form | `FT-IDEM-01`, `FT-PROD-01` |
+| `PF-CATEGORY-NEW` | + Kategori baru | dialog | `categories.manage` | `owner`, `admin` | `categories.store` | category created; audit; selected in the form, every other value kept | `E2E-PROD-01`, `FT-IDEM-01`, `FT-PROD-01` |
 | `PF-SAVE` | Simpan | form | `products.manage` | `owner`, `admin` | `products.store`, `products.update` | product, barcodes, pack and photo saved; audit with old and new price; product.photo_set or product.photo_removed | `E2E-PROD-01`, `FT-EDIT-01`, `FT-IDEM-01`, `FT-PROD-01` |
 | `PF-SAVE-NEXT` | Simpan & tambah lagi | form | `products.manage` | `owner`, `admin` | `products.store` | as PF-SAVE | `E2E-PROD-01`, `FT-IDEM-01` |
 | `PF-TOGGLE` | Nonaktifkan produk / Aktifkan produk | button | `products.manage` | `owner`, `admin` | `products.toggle` | active flag; audit | `FT-PROD-01` |

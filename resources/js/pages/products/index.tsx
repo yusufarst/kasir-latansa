@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Plus, Search, TriangleAlert } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import { DataList } from '@/components/app/data-list';
 import { ListEmpty, ListNoMatch } from '@/components/app/list-state';
@@ -11,12 +12,13 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { useOnline } from '@/hooks/use-online';
 import { formatMoney, formatQtyUnit } from '@/lib/format';
 import { getJson } from '@/lib/http';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { index as categoriesIndex } from '@/routes/categories';
-import { create, edit, index } from '@/routes/products';
+import { create, edit, index, toggle } from '@/routes/products';
 import { create as importCreate } from '@/routes/products/import';
 
 type Row = {
@@ -423,6 +425,7 @@ export default function ProductsIndex({ products, filters, sort, scanMiss, categ
                         sort={sort}
                         onSort={onSort}
                         sortAction="PROD-SORT"
+                        rowAction={canManage ? (p) => <ToggleButton row={p} /> : undefined}
                         caption="Daftar produk"
                         columns={[
                             {
@@ -492,6 +495,46 @@ export default function ProductsIndex({ products, filters, sort, scanMiss, categ
                 </>
             )}
         </PageBody>
+    );
+}
+
+/**
+ * PROD-TOGGLE (BR-21): deactivate or activate from the list; the server answers with a toast and Urungkan, and the
+ * list reloads (an inactive product leaves the Aktif filter). A product holding stock is refused with the reason.
+ */
+function ToggleButton({ row }: { row: Row }) {
+    const online = useOnline();
+    const [busy, setBusy] = useState(false);
+    const label = row.isActive ? 'Nonaktifkan' : 'Aktifkan';
+    return (
+        <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-action="PROD-TOGGLE"
+            aria-label={`${label} ${row.name}`}
+            disabled={busy || !online}
+            className={cn('min-h-11 md:min-h-0', row.isActive ? 'text-destructive' : 'text-primary')}
+            onClick={() =>
+                router.post(
+                    toggle.url({ product: row.id }),
+                    {},
+                    {
+                        preserveScroll: true,
+                        preserveState: true,
+                        onStart: () => setBusy(true),
+                        onError: (errors) => {
+                            const e = errors as Record<string, string | undefined>;
+                            toast.error(e.product ?? e.form ?? 'Gagal menyimpan.', { duration: Infinity });
+                        },
+                        onFinish: () => setBusy(false),
+                    },
+                )
+            }
+        >
+            {busy && <Spinner />}
+            {label}
+        </Button>
     );
 }
 

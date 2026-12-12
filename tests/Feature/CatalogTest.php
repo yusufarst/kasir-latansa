@@ -153,6 +153,19 @@ describe('FT-PROD-01', function () {
         $this->post('/products', productPayload(['unit_id' => $meter, 'min_stock_milli' => 1500]))->assertSessionHasNoErrors();
     });
 
+    it('creates a category from the product form and hands its id back to select it, also on a replay (KASIR-GAP-011)', function () {
+        $key = (string) Str::uuid();
+        $this->from('/products/create')->post('/categories', ['name' => 'Map Plastik', 'client_uuid' => $key])->assertRedirect('/products/create');
+        $id = Category::query()->where('name', 'Map Plastik')->value('id');
+        $this->get('/products/create')->assertInertia(fn ($p) => $p->component('products/form')
+            ->hasFlash('createdCategory.id', $id)->hasFlash('createdCategory.name', 'Map Plastik')
+            ->where('categories', fn ($c) => collect($c)->contains('id', $id)));
+        // A lost response resent with the same key selects the same category and creates nothing new.
+        $this->from('/products/create')->post('/categories', ['name' => 'Map Plastik', 'client_uuid' => $key])->assertRedirect('/products/create');
+        $this->get('/products/create')->assertInertia(fn ($p) => $p->hasFlash('createdCategory.id', $id));
+        expect(Category::query()->where('name', 'Map Plastik')->count())->toBe(1);
+    });
+
     it('manages categories: unique names, rename with version, deactivate keeps products', function () {
         $this->post('/categories', ['name' => 'Kertas', 'client_uuid' => (string) Str::uuid()])->assertSessionHasNoErrors();
         $this->from('/categories')->post('/categories', ['name' => ' kertas ', 'client_uuid' => (string) Str::uuid()])
