@@ -67,7 +67,9 @@ final class ShiftCash
     }
 
     /**
-     * C-11: cash in or out of the user's own OPEN shift.
+     * C-11: cash in or out of the user's own OPEN shift. The reply never carries the expected cash: the
+     * count is blind (BR-09, KASIR-NEW-05), so the cashier learns only whether the drawer would now be
+     * short of what it should hold, for the warning of CASH-SUBMIT.
      *
      * @param  array{client_uuid: string, direction: string, amount: int, reason: string, note: ?string}  $input
      */
@@ -93,7 +95,7 @@ final class ShiftCash
             $id = DB::table('cash_movements')->insertGetId($payload + ['outlet_id' => $locked->outlet_id, 'user_id' => $user->id, 'created_at' => now()]);
             Audit::record('cash.moved', $shift, ['direction' => $payload['direction'], 'amount' => $payload['amount'], 'reason' => $payload['reason']], null, (int) $locked->outlet_id, $user);
 
-            return new CommitResult(['cash_movement_id' => $id, 'expected_cash' => self::totals($shift->id)['expected_cash']], 'cash_movement', $id);
+            return new CommitResult(['cash_movement_id' => $id, 'drawer_negative' => self::totals($shift->id)['expected_cash'] < 0], 'cash_movement', $id);
         }, $shift->outlet_id);
     }
 

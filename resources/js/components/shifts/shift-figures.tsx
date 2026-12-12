@@ -4,7 +4,10 @@ import { Difference } from '@/components/shifts/shift-status';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-/** The shift summary as returned by App\Support\Shifts\ShiftSummary (money in integer rupiah). */
+/**
+ * The shift summary as returned by App\Support\Shifts\ShiftSummary (money in integer rupiah). The cash
+ * components, the sales total and the non-cash split are null while the count is still blind (BR-09).
+ */
 export type ShiftSummary = {
     id: number;
     status: 'OPEN' | 'COUNTED' | 'CLOSED';
@@ -17,17 +20,17 @@ export type ShiftSummary = {
     closedAt: string | null;
     closedBy: string | null;
     openingFloat: number;
-    cashSales: number;
-    cashRefunds: number;
-    cashIn: number;
-    cashOut: number;
+    cashSales: number | null;
+    cashRefunds: number | null;
+    cashIn: number | null;
+    cashOut: number | null;
     expectedCash: number | null;
     countedCash: number | null;
     firstCountedCash: number | null;
     difference: number | null;
     note: string | null;
-    sales: { completed: number; voided: number; total: number };
-    noncash: { method: string; amount: number }[];
+    sales: { completed: number; voided: number; total: number | null };
+    noncash: { method: string; amount: number }[] | null;
 };
 
 export function Row({
@@ -59,10 +62,12 @@ export function CashFigures({ shift }: { shift: ShiftSummary }) {
     return (
         <dl className="divide-y">
             <Row label="Modal awal">{formatMoney(shift.openingFloat)}</Row>
-            <Row label="Penjualan tunai">{formatMoney(shift.cashSales)}</Row>
-            {shift.cashRefunds > 0 && <Row label="Retur tunai">{formatMoney(-shift.cashRefunds)}</Row>}
-            {shift.cashIn > 0 && <Row label="Kas masuk">{formatMoney(shift.cashIn)}</Row>}
-            {shift.cashOut > 0 && <Row label="Kas keluar">{formatMoney(-shift.cashOut)}</Row>}
+            <Row label="Penjualan tunai" testId="cash-sales">
+                {shift.cashSales === null ? <Hidden /> : formatMoney(shift.cashSales)}
+            </Row>
+            {(shift.cashRefunds ?? 0) > 0 && <Row label="Retur tunai">{formatMoney(-(shift.cashRefunds ?? 0))}</Row>}
+            {(shift.cashIn ?? 0) > 0 && <Row label="Kas masuk">{formatMoney(shift.cashIn ?? 0)}</Row>}
+            {(shift.cashOut ?? 0) > 0 && <Row label="Kas keluar">{formatMoney(-(shift.cashOut ?? 0))}</Row>}
             {shift.expectedCash !== null && (
                 <Row label="Seharusnya di laci" strong testId="expected-cash">
                     {formatMoney(shift.expectedCash)}
@@ -85,8 +90,13 @@ export function CashFigures({ shift }: { shift: ShiftSummary }) {
     );
 }
 
+/** A figure the blind count keeps back until the cash is counted (KASIR-DEF-004). */
+export function Hidden() {
+    return <span className="text-sm text-muted-foreground">Muncul setelah dihitung</span>;
+}
+
 export function NoncashLine({ shift }: { shift: ShiftSummary }) {
-    if (shift.noncash.length === 0) return null;
+    if (shift.noncash === null || shift.noncash.length === 0) return null;
     return (
         <p className="text-sm text-muted-foreground">
             Non-tunai: {shift.noncash.map((n) => `${n.method} ${formatMoney(n.amount)}`).join(' · ')}
