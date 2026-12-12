@@ -2869,6 +2869,7 @@
                 {
                     "id": "E2E-UI-01",
                     "files": [
+                        "tests/Feature/BrandTest.php",
                         "tests/e2e/helpers.ts",
                         "tests/e2e/navigation.spec.ts",
                         "tests/e2e/shell.spec.ts"
@@ -2922,6 +2923,7 @@
                 {
                     "id": "E2E-UI-01",
                     "files": [
+                        "tests/Feature/BrandTest.php",
                         "tests/e2e/helpers.ts",
                         "tests/e2e/navigation.spec.ts",
                         "tests/e2e/shell.spec.ts"
