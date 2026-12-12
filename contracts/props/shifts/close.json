@@ -1,0 +1,33 @@
+{
+    "denominations": [
+        "int"
+    ],
+    "shift": {
+        "businessDate": "string",
+        "cashIn": "null",
+        "cashOut": "null",
+        "cashRefunds": "null",
+        "cashSales": "null",
+        "cashier": "string",
+        "closedAt": "null",
+        "closedBy": "null",
+        "countedAt": "null",
+        "countedCash": "null",
+        "difference": "null",
+        "expectedCash": "null",
+        "firstCountedCash": "null",
+        "id": "int",
+        "noncash": "null",
+        "note": "null",
+        "openedAt": "string",
+        "openingFloat": "int",
+        "outlet": "string",
+        "own": "bool",
+        "sales": {
+            "completed": "int",
+            "total": "null",
+            "voided": "int"
+        },
+        "status": "string"
+    }
+}

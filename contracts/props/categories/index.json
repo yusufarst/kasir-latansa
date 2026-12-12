@@ -1,0 +1,11 @@
+{
+    "categories": [
+        {
+            "id": "int",
+            "isActive": "bool",
+            "name": "string",
+            "products": "int",
+            "version": "int"
+        }
+    ]
+}

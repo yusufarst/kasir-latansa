@@ -1,0 +1,48 @@
+{
+    "categories": [
+        {
+            "id": "int",
+            "name": "string"
+        }
+    ],
+    "defaults": {
+        "__nullable": true,
+        "__shape": {
+            "categoryId": "null",
+            "unitId": "int"
+        }
+    },
+    "product": {
+        "__nullable": true,
+        "__shape": {
+            "barcodes": [
+                {
+                    "code": "string",
+                    "id": "int"
+                }
+            ],
+            "categoryId": "int",
+            "code": "string",
+            "id": "int",
+            "isActive": "bool",
+            "isSellable": "bool",
+            "minStockMilli": "int",
+            "name": "string",
+            "packs": [],
+            "photo": "null",
+            "price": "int",
+            "trackStock": "bool",
+            "unitId": "int",
+            "unitLocked": "bool",
+            "version": "int"
+        }
+    },
+    "units": [
+        {
+            "allowsDecimal": "bool",
+            "code": "string",
+            "id": "int",
+            "name": "string"
+        }
+    ]
+}

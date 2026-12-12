@@ -1,0 +1,6 @@
+{
+    "busy": "bool",
+    "reference": "string",
+    "retryAfter": "null",
+    "status": "int"
+}

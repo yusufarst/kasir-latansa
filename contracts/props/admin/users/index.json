@@ -1,0 +1,33 @@
+{
+    "filters": {
+        "nopin": "bool",
+        "role": "null",
+        "status": "null"
+    },
+    "roles": [
+        {
+            "label": "string",
+            "value": "string"
+        }
+    ],
+    "users": {
+        "data": [
+            {
+                "hasPin": "bool",
+                "id": "int",
+                "isActive": "bool",
+                "lastLoginAt": "null",
+                "name": "string",
+                "needsPin": "bool",
+                "outlets": [
+                    "string"
+                ],
+                "role": "string",
+                "roleLabel": "string",
+                "username": "string"
+            }
+        ],
+        "from": "int",
+        "total": "int"
+    }
+}

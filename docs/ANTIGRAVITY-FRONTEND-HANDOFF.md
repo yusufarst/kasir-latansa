@@ -19,6 +19,8 @@ Everything visual and interactive: palette (one of your own, different from Lata
 | Schema, locking, idempotency, numbering | `docs/03-DATABASE.md` |
 | Every action, route, error code, screen | `contracts/actions.json` (generated view: `contracts/backend-map.json`, `docs/BACKEND-CAPABILITY-MATRIX.md`) |
 | Roles, permissions, approvals, flags | `contracts/permissions.json` |
+| Request schema of every write route (fields, types, limits, allowed values, messages) | `contracts/forms.json` (generated from the validation code; FT-CONTRACT-02) |
+| Props schema of every page | `contracts/props/<page>.json`, shared props in `contracts/props/_shared.json` (recorded from real responses; FT-CONTRACT-03) |
 | Shared standard with Latansa Jogja | `COMMON-STANDARD.md` (owner-reset overlay in its §0) |
 | Tests and release gate | `docs/06-TEST-SECURITY.md` |
 | Frontend code | `resources/js/` (`pages/` one per Inertia page, `components/`, `lib/` pure helpers with Vitest tests, `hooks/`) |

@@ -1,0 +1,29 @@
+{
+    "categories": [
+        {
+            "id": "int",
+            "name": "string"
+        }
+    ],
+    "counts": {
+        "data": [
+            {
+                "category": "null",
+                "createdAt": "string",
+                "date": "string",
+                "id": "int",
+                "lines": "int",
+                "number": "string",
+                "postedAt": "null|string",
+                "status": "string",
+                "user": "string"
+            }
+        ],
+        "from": "int",
+        "nextPage": "null",
+        "total": "int"
+    },
+    "filters": {
+        "status": "null"
+    }
+}

@@ -1,0 +1,11 @@
+{
+    "status": {
+        "message": "null",
+        "mode": "null",
+        "numbering_blocked": "bool",
+        "started_at": "null",
+        "state": "string",
+        "steps": [],
+        "updated_at": "null"
+    }
+}

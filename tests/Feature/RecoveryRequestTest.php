@@ -12,6 +12,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
+use Tests\Support\ContractProps;
 use Tests\TestCase;
 
 /*
@@ -294,6 +295,17 @@ describe('SCR-RECOVERY', function () {
         DB::table('recovery_requests')->where('id', $request->id)->update(['expires_at' => now()->subMinute()]);
 
         rrOwner()->get('/admin/recovery/'.$request->uuid)->assertInertia(fn (Assert $p) => $p->where('recovery.status', 'EXPIRED')->where('recovery.can_confirm', false));
+    });
+
+    it('keeps the props of contracts/props/admin/recovery.json (FT-CONTRACT-03)', function () {
+        $validated = rrValidated('restore');
+        $responses = [rrOwner()->get('/admin/recovery/'.$validated->uuid)->assertOk()->viewData('page')['props']];
+        DB::table('recovery_requests')->where('id', $validated->id)->update(['expires_at' => now()->subMinute()]);
+        $responses[] = rrOwner()->get('/admin/recovery/'.$validated->uuid)->assertOk()->viewData('page')['props'];
+
+        $shared = json_decode((string) file_get_contents(ContractProps::path('_shared')), true, flags: JSON_THROW_ON_ERROR);
+        [$committed, $generated] = ContractProps::compare('admin/recovery', ContractProps::page($responses, $shared));
+        expect($committed)->toBe($generated, 'contracts/props is stale: KASIR_WRITE_CONTRACTS=1 php artisan test --filter=FT-CONTRACT-03');
     });
 
     it('offers the start form on Backup & pemulihan with the packages that can be used', function () {

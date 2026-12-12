@@ -1,0 +1,42 @@
+{
+    "can": {
+        "cancel": "bool",
+        "edit": "bool",
+        "post": "bool"
+    },
+    "count": {
+        "cancelledAt": "null",
+        "category": "null",
+        "categoryId": "null",
+        "createdAt": "string",
+        "date": "string",
+        "id": "int",
+        "number": "string",
+        "postedAt": "string",
+        "poster": "string",
+        "status": "string",
+        "user": "string"
+    },
+    "focusProduct": "null",
+    "lines": [
+        {
+            "afterMilli": "null",
+            "allowsDecimal": "bool",
+            "code": "string",
+            "countedAt": "string",
+            "countedMilli": "int",
+            "counter": "string",
+            "currentMilli": "null",
+            "deltaMilli": "int",
+            "id": "int",
+            "name": "string",
+            "photo": "null|string",
+            "productId": "int",
+            "recounted": "bool",
+            "systemMilli": "int",
+            "unit": "string",
+            "version": "int"
+        }
+    ],
+    "qreg": "null"
+}

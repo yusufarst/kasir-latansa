@@ -1,0 +1,36 @@
+{
+    "can": {
+        "edit": "bool"
+    },
+    "ledger": {
+        "data": [
+            {
+                "afterMilli": "int",
+                "at": "string",
+                "document": "bool",
+                "id": "int",
+                "number": "string",
+                "qtyMilli": "int",
+                "sale": "bool",
+                "type": "string",
+                "user": "string"
+            }
+        ],
+        "from": "int",
+        "nextPage": "null",
+        "total": "int"
+    },
+    "outletName": "string",
+    "product": {
+        "active": "bool",
+        "code": "string",
+        "id": "int",
+        "minMilli": "int",
+        "name": "string",
+        "photo": "null",
+        "qtyMilli": "int",
+        "state": "string",
+        "trackStock": "bool",
+        "unit": "string"
+    }
+}

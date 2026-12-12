@@ -1,0 +1,28 @@
+{
+    "entries": [],
+    "events": [
+        {
+            "area": "string",
+            "events": [
+                {
+                    "label": "string",
+                    "value": "string"
+                }
+            ]
+        }
+    ],
+    "filters": {
+        "event": "null",
+        "from": "string",
+        "to": "string",
+        "user": "null"
+    },
+    "nextCursor": "null",
+    "users": [
+        {
+            "id": "int",
+            "name": "string",
+            "username": "string"
+        }
+    ]
+}

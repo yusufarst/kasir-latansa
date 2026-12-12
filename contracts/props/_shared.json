@@ -1,0 +1,41 @@
+{
+    "auth": {
+        "permissions": [
+            "string"
+        ],
+        "user": {
+            "__nullable": true,
+            "__shape": {
+                "id": "int",
+                "name": "string",
+                "role": "string",
+                "roleLabel": "string",
+                "twoFactor": "bool",
+                "username": "string"
+            }
+        }
+    },
+    "brand": {
+        "lockup": "bool",
+        "mark": "bool"
+    },
+    "errors": [],
+    "flags": {
+        "costing": "bool",
+        "discount": "bool"
+    },
+    "outlet": {
+        "code?": "string",
+        "id": "int",
+        "name": "string"
+    },
+    "ownShift": {
+        "__nullable": true,
+        "__shape": {
+            "id": "int",
+            "openedAt": "string",
+            "status": "string"
+        }
+    },
+    "sidebarOpen": "bool"
+}

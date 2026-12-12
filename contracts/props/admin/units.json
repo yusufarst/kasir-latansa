@@ -1,0 +1,12 @@
+{
+    "units": [
+        {
+            "allowsDecimal": "bool",
+            "code": "string",
+            "id": "int",
+            "name": "string",
+            "products": "int",
+            "version": "int"
+        }
+    ]
+}

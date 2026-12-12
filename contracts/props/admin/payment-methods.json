@@ -1,0 +1,13 @@
+{
+    "methods": [
+        {
+            "id": "int",
+            "isActive": "bool",
+            "isCash": "bool",
+            "name": "string",
+            "requiresReference": "bool",
+            "sortOrder": "int",
+            "version": "int"
+        }
+    ]
+}

@@ -1,0 +1,31 @@
+{
+    "outlets": [
+        {
+            "code": "string",
+            "id": "int",
+            "name": "string"
+        }
+    ],
+    "roles": [
+        {
+            "label": "string",
+            "value": "string"
+        }
+    ],
+    "user": {
+        "__nullable": true,
+        "__shape": {
+            "hasPin": "bool",
+            "id": "int",
+            "isActive": "bool",
+            "isSelf": "bool",
+            "name": "string",
+            "outletIds": [
+                "int"
+            ],
+            "role": "string",
+            "username": "string",
+            "version": "int"
+        }
+    }
+}

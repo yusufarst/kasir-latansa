@@ -1,0 +1,68 @@
+{
+    "can": {
+        "close": "bool",
+        "print": "bool"
+    },
+    "cashMovements": [
+        {
+            "amount": "int",
+            "at": "string",
+            "direction": "string",
+            "id": "int",
+            "note": "null",
+            "reason": "string",
+            "user": "string"
+        }
+    ],
+    "counts": [
+        {
+            "at": "string",
+            "counted": "int",
+            "expected": "int",
+            "seq": "int",
+            "user": "string"
+        }
+    ],
+    "sales": [
+        {
+            "at": "string",
+            "id": "int",
+            "number": "string",
+            "status": "string",
+            "total": "int"
+        }
+    ],
+    "shift": {
+        "businessDate": "string",
+        "cashIn": "int",
+        "cashOut": "int",
+        "cashRefunds": "int",
+        "cashSales": "int",
+        "cashier": "string",
+        "closedAt": "null|string",
+        "closedBy": "null|string",
+        "countedAt": "null|string",
+        "countedCash": "int|null",
+        "difference": "int|null",
+        "expectedCash": "int",
+        "firstCountedCash": "int|null",
+        "id": "int",
+        "noncash": [
+            {
+                "amount": "int",
+                "method": "string"
+            }
+        ],
+        "note": "null",
+        "openedAt": "string",
+        "openingFloat": "int",
+        "outlet": "string",
+        "own": "bool",
+        "sales": {
+            "completed": "int",
+            "total": "int",
+            "voided": "int"
+        },
+        "status": "string"
+    }
+}
