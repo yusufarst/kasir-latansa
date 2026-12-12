@@ -18,6 +18,7 @@
     "stock.view": { "label": "Lihat stok", "desc": "Stock balances, stock cards and stock documents." },
     "stock.receive": { "label": "Terima barang", "desc": "Post receiving documents with cost (BR-17)." },
     "stock.issue": { "label": "Keluarkan barang", "desc": "Post issue documents (BR-18)." },
+    "stock.receive_cancel": { "label": "Batalkan penerimaan", "desc": "Cancel a posted receipt whose stock is still unused (BR-18, KASIR-GAP-002); others need the Owner's PIN." },
     "stock.count": { "label": "Hitung stok", "desc": "Create, edit and cancel count drafts." },
     "stock.count_post": { "label": "Posting hitung stok", "desc": "Post counts and one-line quick corrections (BR-16)." },
     "products.view": { "label": "Lihat produk", "desc": "Product lists and product search outside the Kasir screen." },
@@ -92,6 +93,12 @@
         "requester_needs": ["pos.sell"],
         "approver_needs": ["products.manage", "products.price"],
         "binds": ["mode", "code", "product_id", "pack_id", "name", "unit_id", "price", "opening_qty_milli"]
+      },
+      "stock.receive_cancel": {
+        "label": "Batal penerimaan",
+        "requester_needs": ["stock.receive"],
+        "approver_needs": ["stock.receive_cancel"],
+        "binds": ["document_id"]
       }
     }
   },
@@ -101,7 +108,7 @@
   },
   "rules": {
     "R1": "Outlet scope: outlet-owned records are read and written only within the user's assigned outlets (owner: all outlets). Enforced by policies and scoped queries; route model binding never crosses outlets; a record outside the user's outlets returns 404 NOT_FOUND and never data (COMMON-STANDARD §4).",
-    "R2": "Owner-only permissions: users.manage, settings.manage, audit.view and reports.costing belong to the owner role alone, so only an Owner creates, edits, resets or deactivates accounts, assigns roles and outlets, or changes outlet settings. FT-ACL-01 fails if admin or cashier gains any of them.",
+    "R2": "Owner-only permissions: users.manage, settings.manage, audit.view, reports.costing and stock.receive_cancel belong to the owner role alone, so only an Owner creates, edits, resets or deactivates accounts, assigns roles and outlets, changes outlet settings, or cancels a receipt (an Admin Operasional asks for the Owner's PIN). FT-ACL-01 fails if admin or cashier gains any of them.",
     "R3": "Nobody deactivates, demotes or removes outlets from their own account; at least one active owner always exists.",
     "R4": "shift.own acts only on the user's own shift. Closing another user's shift requires shift.manage and records closed_by; the blind count is entered by the closer.",
     "R5": "Approver (BR-25): active, assigned to the outlet, holds approver_needs and approvals.give, has a PIN, is not the requester, PIN not locked; in practice an Admin Operasional or an Owner. Each attempt is audited.",

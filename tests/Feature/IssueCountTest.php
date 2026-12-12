@@ -122,7 +122,7 @@ describe('FT-INV-01 (issue)', function () {
     it('renders the issue page with the reasons and the stock card product first', function () {
         receive($this->pulpen, 5, 2_000);
         $this->actingAs($this->admin)->get("/stock/issue?product={$this->pulpen->id}")->assertOk()->assertInertia(fn (Assert $p) => $p
-            ->component('stock/issue')->where('reasons', ['dipakai', 'rusak', 'kedaluwarsa', 'hilang', 'sampel', 'lainnya'])
+            ->component('stock/issue')->where('reasons', ['dipakai', 'rusak', 'kedaluwarsa', 'hilang', 'sampel', 'retur_pemasok', 'lainnya'])
             ->where('product.name', 'Pulpen gel')->where('product.stockMilli', 5000)->where('outlet.allowNegativeStock', false));
     });
 });

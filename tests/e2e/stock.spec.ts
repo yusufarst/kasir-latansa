@@ -343,6 +343,61 @@ test.describe('VS4 stock in and views', () => {
         await page.waitForURL(/\/stock\/documents$/);
     });
 
+    test('E2E-INV-01 supplier return link and receipt cancellation with the Owner PIN (KASIR-GAP-002)', async ({
+        page,
+    }, info) => {
+        test.setTimeout(120_000);
+        const project = info.project.name;
+
+        // A fresh receipt of one pencil; nothing sells it before it is cancelled (the E2E projects run serially).
+        await openReceive(page);
+        await scan(page, PENCIL);
+        await expect(lines(page)).toHaveCount(1);
+        await fillCost(line(page, 'Pensil 2B'), '1500');
+        await submit(page).click();
+        await expect(page.getByTestId('receive-number')).toHaveText(/^TB-LTS1-\d{6}-\d{4}$/);
+        const number = (await page.getByTestId('receive-number').textContent())!.trim();
+
+        await page.goto(`/stock/documents/${number}`);
+        await expect(page.getByRole('heading', { name: number, level: 1 })).toBeVisible();
+        await checkScreen(page, 'document-receipt-actions', project);
+
+        // DOC-SUPPLIER-RETURN: the issue form opens with the reason and the receipt number set.
+        await page.locator('[data-action="DOC-SUPPLIER-RETURN"]').click();
+        await page.waitForURL(/\/stock\/issue$/);
+        await expect(page.getByLabel('Alasan pengeluaran')).toHaveValue('retur_pemasok');
+        await expect(page.getByLabel('No. penerimaan')).toHaveValue(number);
+        await expect(page.getByText('Nilai barang mengikuti harga beli di penerimaan ini.')).toBeVisible();
+        await page.getByRole('button', { name: 'Hapus draf' }).click();
+        await expect(page.getByLabel('No. penerimaan')).toHaveCount(0);
+
+        // DOC-CANCEL: an Admin Operasional needs the Owner's PIN; the receipt is then cancelled by a BK.
+        await page.goto(`/stock/documents/${number}`);
+        await page.locator('[data-action="DOC-CANCEL"]').click();
+        const confirm = page.getByRole('dialog', { name: 'Batal penerimaan' });
+        await expect(confirm.getByText('Perlu PIN Owner.')).toBeVisible();
+        await confirm.getByRole('button', { name: 'Batalkan penerimaan' }).click();
+        const approval = page.getByRole('dialog', { name: 'Perlu persetujuan' });
+        await expect(approval).toBeVisible();
+        await expect(approval.getByRole('radio')).toHaveCount(1);
+        await approval.getByRole('radio', { name: /Rina Pemilik/ }).click();
+        await approval.getByLabel('PIN penyetuju').fill(process.env.DEMO_PIN ?? '246810');
+        await expect(
+            page.getByText(new RegExp(`Penerimaan ${number} dibatalkan dengan BK-LTS1-\\d{6}-\\d{4}\\.`)),
+        ).toBeVisible();
+        await expect(page.getByText('Dibatalkan', { exact: true }).first()).toBeVisible();
+        await expect(page.locator('[data-action="DOC-CANCEL"]')).toHaveCount(0);
+        await expect(page.locator('[data-action="DOC-SUPPLIER-RETURN"]')).toHaveCount(0);
+
+        // The cancelling BK names its receipt and links back.
+        await page.locator('[data-action="DOC-SOURCE"]').first().click();
+        await page.waitForURL(/\/stock\/documents\/BK-/);
+        await expect(page.getByText('Batal penerimaan').first()).toBeVisible();
+        await checkScreen(page, 'document-receipt-cancel', project);
+        await page.locator('[data-action="DOC-SOURCE"]').first().click();
+        await page.waitForURL(new RegExp(`/stock/documents/${number}$`));
+    });
+
     test('E2E-INV-01 the shell shows Stok for Admin Operasional and not for Kasir', async ({ page, browser }, info) => {
         const project = info.project.name;
         await page.goto('/stock');

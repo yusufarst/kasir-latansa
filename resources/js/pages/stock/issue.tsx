@@ -30,8 +30,12 @@ import {
     NOTE_MAX,
     noteError,
     parseIssue,
+    RECEIPT_MAX,
+    receiptError,
+    receiptNumber,
     reasonLabel,
     serializeIssue,
+    SUPPLIER_RETURN,
     shortages,
     toRequestLines,
 } from '@/lib/issuing';
@@ -57,11 +61,14 @@ type Props = {
     outlet: { id: number; name: string; allowNegativeStock: boolean };
     /** ITEM-ISSUE: the stock card opens this page with its product as the first line. */
     product: { id: number } | null;
+    /** DOC-SUPPLIER-RETURN: a posted receipt of the outlet the issue returns goods of (KASIR-GAP-002). */
+    receipt: string | null;
 };
 
 type StoreBody = {
     reason: string;
     note?: string;
+    receipt_number?: string;
     lines: ReturnType<typeof toRequestLines>;
 };
 type StoreReply = { document_id: number; number: string; products: number; replayed: boolean };
@@ -111,15 +118,19 @@ function createSession(onUuid: (uuid: string | null) => void, uuid: string | nul
     });
 }
 
-/** The stored draft; ITEM-ISSUE opens the screen with its product, which becomes the first line. */
-function loadInitial(key: string, first: number | null): IssueDraft {
+/**
+ * The stored draft; ITEM-ISSUE opens the screen with its product, which becomes the first line, and
+ * DOC-SUPPLIER-RETURN with its receipt, which sets the reason and the receipt number.
+ */
+function loadInitial(key: string, first: number | null, receipt: string | null): IssueDraft {
     const draft = parseIssue(safeStorage()?.getItem(key) ?? null);
-    if (first === null || draft.uuid !== null) return draft;
-    return { ...draft, lines: addOne(draft.lines, first, null, newUuid()) };
+    if (draft.uuid !== null) return draft;
+    const withReceipt = receipt === null ? draft : { ...draft, reason: SUPPLIER_RETURN, receipt };
+    return first === null ? withReceipt : { ...withReceipt, lines: addOne(withReceipt.lines, first, null, newUuid()) };
 }
 
 /** SCR-ISSUE: a reason, scanned lines and one BK document (C-05); the quantity a line asks for is checked by the server. */
-export default function IssueCreate({ outlet, product: first }: Props) {
+export default function IssueCreate({ outlet, product: first, receipt: presetReceipt }: Props) {
     const { auth } = usePage().props;
     const can = useCan();
     const userId = auth.user?.id ?? 0;
@@ -141,7 +152,7 @@ export default function IssueCreate({ outlet, product: first }: Props) {
     const index = useMemo(() => buildIndex(catalog ?? []), [catalog]);
     const issuable = useMemo(() => (catalog ?? []).filter((p) => p.trackStock), [catalog]);
 
-    const [initial] = useState(() => loadInitial(storageKey, first?.id ?? null));
+    const [initial] = useState(() => loadInitial(storageKey, first?.id ?? null, presetReceipt));
     const [draft, setDraft] = useState<IssueDraft>(initial);
     const draftRef = useRef(draft);
     const [restored, setRestored] = useState(() =>
@@ -257,6 +268,7 @@ export default function IssueCreate({ outlet, product: first }: Props) {
     const reason = reasonLabel(draft.reason);
     const reasonError = serverErrors.reason;
     const noteProblem = (checked ? noteError(draft) : null) ?? serverErrors.note ?? null;
+    const receiptProblem = (checked ? receiptError(draft) : null) ?? serverErrors.receipt_number ?? null;
 
     // ---- Draft edits ------------------------------------------------------------------------------------------
     const edited = () => {
@@ -407,9 +419,11 @@ export default function IssueCreate({ outlet, product: first }: Props) {
     const buildBody = (): StoreBody => {
         const d = draftRef.current;
         const note = d.note.trim();
+        const receipt = receiptNumber(d);
         return {
             reason: d.reason,
             ...(note !== '' ? { note } : {}),
+            ...(receipt !== null ? { receipt_number: receipt } : {}),
             lines: toRequestLines(d.lines, index.byId),
         };
     };
@@ -456,7 +470,7 @@ export default function IssueCreate({ outlet, product: first }: Props) {
             for (const [key, value] of Object.entries(fields)) flat[key] = Array.isArray(value) ? value[0] : value;
             setServerErrors(flat);
             const nonLine = Object.entries(flat).filter(
-                ([k]) => !/^lines\.\d+\./.test(k) && k !== 'note' && k !== 'reason',
+                ([k]) => !/^lines\.\d+\./.test(k) && k !== 'note' && k !== 'reason' && k !== 'receipt_number',
             );
             setBanner({
                 tone: 'error',
@@ -499,9 +513,15 @@ export default function IssueCreate({ outlet, product: first }: Props) {
         if (d.lines.length === 0 || d.reason === '' || !online || rows.length !== d.lines.length) return;
         setChecked(true);
         setBanner(null);
-        const invalid = noteError(d) !== null || rows.some(({ line, product }) => qtyError(line, product) !== null);
+        const invalid =
+            noteError(d) !== null ||
+            receiptError(d) !== null ||
+            rows.some(({ line, product }) => qtyError(line, product) !== null);
         if (invalid) {
-            setBanner({ tone: 'error', text: noteError(d) ?? 'Periksa kembali baris yang ditandai.' });
+            setBanner({
+                tone: 'error',
+                text: noteError(d) ?? receiptError(d) ?? 'Periksa kembali baris yang ditandai.',
+            });
             playSound('error');
             focusFirstError(formRef.current);
             return;
@@ -511,11 +531,13 @@ export default function IssueCreate({ outlet, product: first }: Props) {
         handleOutcome(await commit.submit(body));
     };
 
-    // The product of ITEM-ISSUE is consumed by loadInitial; drop it so a reload does not add the line again.
+    // The product of ITEM-ISSUE and the receipt of DOC-SUPPLIER-RETURN are consumed by loadInitial; drop them so a
+    // reload does not apply them again.
     useEffect(() => {
         const url = new URL(window.location.href);
-        if (!url.searchParams.has('product')) return;
+        if (!url.searchParams.has('product') && !url.searchParams.has('receipt')) return;
         url.searchParams.delete('product');
+        url.searchParams.delete('receipt');
         window.history.replaceState(window.history.state, '', url.pathname + url.search);
     }, []);
 
@@ -680,6 +702,25 @@ export default function IssueCreate({ outlet, product: first }: Props) {
                                     }}
                                 />
                             </Field>
+                            {draft.reason === SUPPLIER_RETURN && (
+                                <Field
+                                    label="No. penerimaan"
+                                    error={receiptProblem ?? undefined}
+                                    helper="Nilai barang mengikuti harga beli di penerimaan ini."
+                                >
+                                    <Input
+                                        name="receipt_number"
+                                        value={draft.receipt}
+                                        maxLength={RECEIPT_MAX}
+                                        autoComplete="off"
+                                        placeholder="TB-…"
+                                        onChange={(e) => {
+                                            apply({ ...draftRef.current, receipt: e.target.value });
+                                            edited();
+                                        }}
+                                    />
+                                </Field>
+                            )}
                         </div>
 
                         <ProductScanField

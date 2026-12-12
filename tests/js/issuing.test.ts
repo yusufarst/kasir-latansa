@@ -8,6 +8,8 @@ import {
     noteError,
     parseIssue,
     reasonLabel,
+    receiptError,
+    receiptNumber,
     serializeIssue,
     shortages,
 } from '@/lib/issuing';
@@ -39,13 +41,14 @@ const line = (over: Partial<ReceiveLine> = {}): ReceiveLine => ({
 });
 
 describe('issue reasons (BR-18)', () => {
-    it('mirrors the six server reasons with their labels', () => {
+    it('mirrors the seven server reasons with their labels', () => {
         expect(ISSUE_REASONS.map((r) => r.key)).toEqual([
             'dipakai',
             'rusak',
             'kedaluwarsa',
             'hilang',
             'sampel',
+            'retur_pemasok',
             'lainnya',
         ]);
         expect(reasonLabel('dipakai')).toBe('Dipakai/produksi');
@@ -61,9 +64,35 @@ describe('issue reasons (BR-18)', () => {
     });
 });
 
+describe('supplier return (KASIR-GAP-002)', () => {
+    it('needs a receipt number and sends it only with Retur ke pemasok', () => {
+        expect(receiptError({ reason: 'retur_pemasok', receipt: ' ' })).toBe(
+            'Isi nomor penerimaan barang yang diretur.',
+        );
+        expect(receiptError({ reason: 'rusak', receipt: '' })).toBeNull();
+        expect(receiptNumber({ reason: 'retur_pemasok', receipt: ' TB-LTS1-261212-0001 ' })).toBe(
+            'TB-LTS1-261212-0001',
+        );
+        expect(receiptNumber({ reason: 'rusak', receipt: 'TB-LTS1-261212-0001' })).toBeNull();
+        expect(reasonLabel('retur_pemasok')).toBe('Retur ke pemasok');
+        expect(reasonLabel('batal_penerimaan')).toBe('Batal penerimaan');
+        expect(reasonLabel(null)).toBeNull();
+    });
+});
+
 describe('issue draft', () => {
     it('round-trips and survives malformed storage', () => {
-        const draft = { reason: 'rusak', note: 'Basah', lines: [line()], uuid: '3b6f0e0e-0000-4000-8000-000000000001' };
+        const draft = {
+            reason: 'rusak',
+            note: 'Basah',
+            receipt: '',
+            lines: [line()],
+            uuid: '3b6f0e0e-0000-4000-8000-000000000001',
+        };
+        const supplier = { ...draft, reason: 'retur_pemasok', receipt: 'TB-LTS1-261212-0001' };
+        expect(parseIssue(serializeIssue(supplier))).toEqual(supplier);
+        // A draft stored before KASIR-GAP-002 has no receipt.
+        expect(parseIssue(JSON.stringify({ v: 1, reason: 'rusak', note: '', lines: [], uuid: null })).receipt).toBe('');
         expect(parseIssue(serializeIssue(draft))).toEqual(draft);
         expect(parseIssue(null)).toEqual(EMPTY_ISSUE);
         expect(parseIssue('{broken')).toEqual(EMPTY_ISSUE);
@@ -75,6 +104,7 @@ describe('issue draft', () => {
         expect(issueHasContent(EMPTY_ISSUE)).toBe(false);
         expect(issueHasContent({ ...EMPTY_ISSUE, reason: 'rusak' })).toBe(true);
         expect(issueHasContent({ ...EMPTY_ISSUE, note: ' x ' })).toBe(true);
+        expect(issueHasContent({ ...EMPTY_ISSUE, receipt: 'TB-1' })).toBe(true);
         expect(issueHasContent({ ...EMPTY_ISSUE, lines: [line()] })).toBe(true);
     });
 });

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Stock;
 
+use App\Support\Approvals\Approvals;
 use App\Support\OutletContext;
 use App\Support\Permissions;
+use App\Support\Stock\ReceiptCancel;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -77,7 +79,14 @@ class StockDocumentController
             ->first(['d.*', 'u.name as user']);
         abort_if($document === null, 404);
 
-        $showCost = Permissions::flagOn('KASIR_COSTING') && Permissions::has($request->user(), 'stock.receive');
+        $user = $request->user();
+        $showCost = Permissions::flagOn('KASIR_COSTING') && Permissions::has($user, 'stock.receive');
+        // KASIR-GAP-002: the receipt a BK cancels or returns goods of, and the BKs that refer to this receipt.
+        $source = $document->source_document_id === null ? null : DB::table('stock_documents')->where('id', $document->source_document_id)->value('number');
+        $related = $document->type !== 'TB' ? collect() : DB::table('stock_documents')->where('source_document_id', $document->id)->where('status', 'POSTED')
+            ->orderBy('id')->get(['number', 'reason']);
+        $receiptOpen = $document->type === 'TB' && $document->status === 'POSTED';
+        $canCancel = $receiptOpen && Permissions::allows($user, ReceiptCancel::ACTION.'|approval:'.ReceiptCancel::ACTION);
         $lines = DB::table('stock_document_lines as l')
             ->join('products as p', 'p.id', '=', 'l.product_id')
             ->join('units as u', 'u.id', '=', 'p.unit_id')
@@ -86,6 +95,7 @@ class StockDocumentController
 
         return Inertia::render('stock/document', [
             'document' => [
+                'id' => (int) $document->id,
                 'type' => $document->type,
                 'number' => $document->number,
                 'status' => $document->status,
@@ -97,7 +107,12 @@ class StockDocumentController
                 'note' => $document->note,
                 'user' => $document->user,
                 'total' => $showCost ? (int) $lines->sum('value') : null,
+                'cancelledAt' => $document->cancelled_at,
+                'source' => $source,
+                'related' => $related->map(fn ($r) => ['number' => $r->number, 'reason' => $r->reason])->all(),
             ],
+            'can' => ['cancel' => $canCancel, 'supplierReturn' => $receiptOpen && Permissions::has($user, 'stock.issue')],
+            'approvers' => $canCancel && ! Permissions::has($user, ReceiptCancel::ACTION) ? Approvals::approversFor(ReceiptCancel::ACTION, $outlet->current(), $user) : [],
             'lines' => $lines->map(fn ($l) => [
                 'no' => (int) $l->line_no,
                 'productId' => (int) $l->product_id,

@@ -1,20 +1,24 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { DataList } from '@/components/app/data-list';
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { ProductThumb } from '@/components/app/product-thumb';
+import type { Approver } from '@/components/approvals/approval-dialog';
+import { ReceiptCancelDialog } from '@/components/stock/receipt-cancel-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDate, formatDateTime, formatMoney, formatQty, formatQtyUnit } from '@/lib/format';
 import { reasonLabel } from '@/lib/issuing';
 import { signedQty } from '@/lib/counting';
-import { index as documentsIndex } from '@/routes/stock/documents';
+import { index as documentsIndex, show as documentShow } from '@/routes/stock/documents';
+import { create as issueCreate } from '@/routes/stock/issue';
 import { show as itemShow } from '@/routes/stock/items';
 
 type DocType = 'TB' | 'BK' | 'SO';
 type Doc = {
+    id: number;
     type: DocType;
     number: string;
     status: string;
@@ -26,6 +30,11 @@ type Doc = {
     note: string | null;
     user: string;
     total: number | null;
+    cancelledAt: string | null;
+    /** The receipt a BK cancels or returns goods of (KASIR-GAP-002). */
+    source: string | null;
+    /** On a receipt: the BKs that cancel it or return goods of it. */
+    related: { number: string; reason: string }[];
 };
 type Line = {
     no: number;
@@ -55,7 +64,15 @@ type CountLine = {
     deltaMilli: number | null;
 };
 
-type Props = { document: Doc; lines: Line[]; showCost: boolean; countLines: CountLine[] };
+type Props = {
+    document: Doc;
+    lines: Line[];
+    showCost: boolean;
+    countLines: CountLine[];
+    can: { cancel: boolean; supplierReturn: boolean };
+    /** Owners who can approve DOC-CANCEL; empty when the viewer cancels directly. */
+    approvers: Approver[];
+};
 
 const TYPE_LABEL: Record<DocType, string> = { TB: 'Penerimaan', BK: 'Pengeluaran', SO: 'Hitung stok' };
 
@@ -79,7 +96,8 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** SCR-DOC, Detail dokumen: the header and lines of one posted or cancelled stock document, with costs only when allowed (R8). */
-export default function StockDocument({ document: doc, lines, showCost, countLines }: Props) {
+export default function StockDocument({ document: doc, lines, showCost, countLines, can, approvers }: Props) {
+    const [cancelling, setCancelling] = useState(false);
     const columns = [
         {
             key: 'name',
@@ -135,12 +153,35 @@ export default function StockDocument({ document: doc, lines, showCost, countLin
                 title={doc.number}
                 context={`${TYPE_LABEL[doc.type]} · ${formatDate(doc.date)}`}
                 actions={
-                    <Button asChild variant="outline">
-                        <Link href={documentsIndex.url()} data-action="DOC-BACK">
-                            <ArrowLeft aria-hidden />
-                            Kembali
-                        </Link>
-                    </Button>
+                    <>
+                        <Button asChild variant="outline">
+                            <Link href={documentsIndex.url()} data-action="DOC-BACK">
+                                <ArrowLeft aria-hidden />
+                                Kembali
+                            </Link>
+                        </Button>
+                        {can.supplierReturn && (
+                            <Button asChild variant="outline">
+                                <Link
+                                    href={issueCreate.url({ query: { receipt: doc.number } })}
+                                    data-action="DOC-SUPPLIER-RETURN"
+                                >
+                                    Retur ke pemasok
+                                </Link>
+                            </Button>
+                        )}
+                        {can.cancel && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="text-destructive"
+                                data-action="DOC-CANCEL"
+                                onClick={() => setCancelling(true)}
+                            >
+                                Batal penerimaan
+                            </Button>
+                        )}
+                    </>
                 }
             />
 
@@ -157,6 +198,26 @@ export default function StockDocument({ document: doc, lines, showCost, countLin
                     )}
                 </Item>
                 {doc.postedAt && <Item label="Waktu">{formatDateTime(doc.postedAt)}</Item>}
+                {doc.cancelledAt && <Item label="Dibatalkan">{formatDateTime(doc.cancelledAt)}</Item>}
+                {doc.source && (
+                    <Item label="Penerimaan asal">
+                        <DocLink number={doc.source} />
+                    </Item>
+                )}
+                {doc.related.length > 0 && (
+                    <Item label={doc.status === 'CANCELLED' ? 'Dibatalkan dengan' : 'Retur ke pemasok'}>
+                        <span className="flex flex-wrap gap-x-3">
+                            {doc.related.map((r) => (
+                                <span key={r.number}>
+                                    <DocLink number={r.number} />
+                                    {doc.status !== 'CANCELLED' || r.reason !== 'batal_penerimaan'
+                                        ? ` (${reasonLabel(r.reason) ?? r.reason})`
+                                        : ''}
+                                </span>
+                            ))}
+                        </span>
+                    </Item>
+                )}
                 <Item label="Dibuat oleh">{doc.user}</Item>
                 {doc.supplier && <Item label="Pemasok">{doc.supplier}</Item>}
                 {doc.reference && <Item label="No. surat jalan">{doc.reference}</Item>}
@@ -197,7 +258,31 @@ export default function StockDocument({ document: doc, lines, showCost, countLin
                     })}
                 />
             )}
+
+            {cancelling && (
+                <ReceiptCancelDialog
+                    number={doc.number}
+                    documentId={doc.id}
+                    products={new Set(lines.map((l) => l.productId)).size}
+                    needsApproval={approvers.length > 0}
+                    approvers={approvers}
+                    onClose={() => setCancelling(false)}
+                />
+            )}
         </PageBody>
+    );
+}
+
+/** DOC-SOURCE: another stock document of the outlet. */
+function DocLink({ number }: { number: string }) {
+    return (
+        <Link
+            href={documentShow.url({ number })}
+            data-action="DOC-SOURCE"
+            className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+            {number}
+        </Link>
     );
 }
 

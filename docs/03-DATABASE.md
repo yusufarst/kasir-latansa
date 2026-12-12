@@ -265,7 +265,9 @@ stock_documents
   status text ck in (DRAFT, POSTED, CANCELLED): TB and BK are created POSTED, SO starts as DRAFT
   source text = 'manual', ck in (manual, import, correction, quick_register)
   supplier_name text null ≤ 80 · reference_no text null ≤ 40 (TB delivery note)
-  reason text null ck in (dipakai, rusak, kedaluwarsa, hilang, sampel, lainnya) (BK) · note text null ≤ 200
+  reason text null ck in (dipakai, rusak, kedaluwarsa, hilang, sampel, retur_pemasok, batal_penerimaan, lainnya) (BK) · note text null ≤ 200
+  source_document_id fk → stock_documents null: the TB a BK `retur_pemasok` or `batal_penerimaan` refers to; set exactly
+    for those two reasons (ck); uq (source_document_id) where reason = batal_penerimaan (a receipt is cancelled once)
   scope_category_id fk → categories null (SO)
   created_by fk · posted_by fk null · posted_at null · approved_by fk null · cancelled_by fk null · cancelled_at null
   created_at, updated_at
@@ -370,6 +372,7 @@ Every commit runs one database transaction:
 | C-15 | Close (`shifts.close`) | shift update (COUNTED) | frozen totals, CLOSED, `closed_by`, note, audit | VALIDATION (note), DOCUMENT_STATE |
 | C-16 | Product save, quick registration, import | product no-key update when editing; catalog counter; sequence SO for a quick registration on the Kasir screen | product, packs, barcodes, balance rows, catalog version + 1, audit; on the Kasir screen also an SO document POSTED with one line (system 0, counted = *Jumlah di toko sekarang*), source `quick_register`, its COUNT movement and balance (BR-32) | BARCODE_TAKEN, VALIDATION |
 | C-17 | Grant approval (`approvals.store`) | approver user row update | `approvals` row, or failure counter and lock; audit | PIN_INVALID, PIN_LOCKED, FORBIDDEN |
+| C-18 | Cancel a receipt (`stock.documents.cancel`, KASIR-GAP-002) | the TB; its products share (ascending id); balances; Owner's token; sequence BK | BK POSTED with reason `batal_penerimaan` and `source_document_id`, lines copied from the TB, ISSUE movements (−qty, −value), TB CANCELLED with `cancelled_by`/`cancelled_at`, last cost from the latest costed line of a TB still POSTED, audit `stock.receipt_cancelled` | RECEIPT_USED (an outgoing movement of a product after the receipt, or a balance below what it received), DOCUMENT_STATE, APPROVAL_INVALID |
 
 Expected cash for C-13 and C-15 (BR-09): `opening_float` + Σ cash payments of COMPLETED sales of the shift − Σ `refund_amount` of cash returns in the shift + Σ cash in − Σ cash out. Voided sales are excluded, which is how their payments are reversed into the original shift (BR-10); no negative payment rows exist.
 
@@ -478,7 +481,7 @@ Computed totals stay far below the `bigint` range within these limits; intermedi
 | Catalog | `product.created`, `product.updated`, `product.price_changed` (old, new), `product.deactivated`, `product.activated`, `product.barcode_added`, `product.barcode_removed`, `product.pack_added`, `product.pack_updated`, `product.pack_removed` (name, factor, deactivated), `product.photo_set`, `product.photo_removed`, `product.quick_registered` (mode), `category.created`, `category.updated`, `category.deactivated`, `category.activated`, `import.completed` |
 | Selling | `sale.completed`, `sale.discounted` (approver), `sale.voided`, `sale.returned` |
 | Shift and cash | `shift.opened`, `shift.counted`, `shift.recounted`, `shift.resumed`, `shift.closed` (difference), `cash.moved` (direction, reason) |
-| Stock | `stock.received`, `stock.issued`, `stock_count.started`, `stock_count.posted`, `stock_count.cancelled` |
+| Stock | `stock.received`, `stock.issued`, `stock.receipt_cancelled`, `stock_count.started`, `stock_count.posted`, `stock_count.cancelled` |
 | Settings | `outlet.updated`, `payment_method.created`, `payment_method.updated`, `payment_method.toggled`, `unit.created`, `unit.updated`, `numbering.raised` (after a restore: outlet, type, date, old and new number), `schema.migrated` (`kasir:migrate`: migration names and their hash) |
 | Backup | `backup.key_set` (key id, previous key id; never the code), `backup.requested` (kind), `backup.downloaded` (package name), `backup.transfer` (stage, method, drive label) |
 | Recovery | `backup.uploaded` (name, size, key id), `recovery.requested` (mode, source, key id; never the code), `recovery.confirmed` (mode, key id, package origin and whether the Owner confirmed an unsigned origin), `recovery.cancelled`, `recovery.completed` (previous database and files folder, numbering result, backup key kept), `backup.key_kept` (the package's active key differed: the key active before the recovery stays active; both key ids), `recovery.drill_passed`, `recovery.failed` (reason), `numbering.unblocked` (`kasir:numbering-floor --unblock`: who ran it and the register state) |

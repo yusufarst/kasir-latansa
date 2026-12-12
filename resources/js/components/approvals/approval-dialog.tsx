@@ -22,6 +22,7 @@ export const APPROVAL_LABEL = {
     'sales.return': 'menyimpan retur',
     'pos.discount': 'memberi diskon',
     'products.quick_register': 'mendaftarkan barang atau mengisi harga',
+    'stock.receive_cancel': 'membatalkan penerimaan barang',
 } as const;
 export type ApprovalAction = keyof typeof APPROVAL_LABEL;
 
