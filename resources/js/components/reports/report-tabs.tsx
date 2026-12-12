@@ -28,9 +28,12 @@ type ProductRow = {
     amount: number;
 };
 
+/** KASIR-DEF-008: the full count of each list the screen cut; the CSV export holds every row. */
+export type ReportMore = { more: Partial<Record<string, number>> };
+
 export type ReportData = {
     summary: { days: { date: string; net: number }[] };
-    products: { products: ProductRow[]; categories: { category: string; amount: number }[] };
+    products: { products: ProductRow[]; categories: { category: string; amount: number }[] } & ReportMore;
     payments: { methods: { method: string; kind: string; amount: number }[] };
     shifts: {
         shifts: {
@@ -45,7 +48,10 @@ export type ReportData = {
             countedCash: number | null;
             difference: number | null;
         }[];
-    };
+        count: number;
+        sales: number;
+        total: number;
+    } & ReportMore;
     cash: {
         days: CashSum[];
         reasons: Omit<CashSum, 'date'>[];
@@ -63,8 +69,12 @@ export type ReportData = {
             at: string;
             user: string;
         }[];
-    };
+    } & ReportMore;
     returns: {
+        returnCount: number;
+        returnTotal: number;
+        voidCount: number;
+        voidTotal: number;
         returns: {
             number: string;
             sale: string;
@@ -75,7 +85,7 @@ export type ReportData = {
             user: string;
         }[];
         voids: { number: string; total: number; reason: string; at: string; user: string }[];
-    };
+    } & ReportMore;
     stock: {
         items: {
             productId: number;
@@ -87,6 +97,7 @@ export type ReportData = {
             low: boolean;
             value: number | null;
         }[];
+        tracked: number;
         low: number;
         totalValue: number | null;
         excluded: {
@@ -99,17 +110,26 @@ export type ReportData = {
             value: number | null;
         }[];
         excludedValue: number | null;
-    };
+    } & ReportMore;
     profit: {
         costing: { cost: number; profit: number; missingLines: number; missingProducts: number };
         products: (ProductRow & { cost: number; profit: number; costMissing: boolean })[];
-    };
+    } & ReportMore;
 };
 
 const EMPTY = 'Belum ada data pada periode ini.';
 type CashSum = { date: string; direction: CashDirection; reason: string; count: number; amount: number };
 
-const LIMIT = 500;
+/** KASIR-DEF-008: a list the screen cut says so, with its full count; the CSV export holds every row. */
+function CutNotice({ shown, total, noun }: { shown: number; total: number | undefined; noun: string }) {
+    if (total === undefined || total <= shown) return null;
+    return (
+        <p role="note" data-testid="report-cut" className="border-t px-4 py-2 text-sm text-muted-foreground">
+            Menampilkan {shown.toLocaleString('id-ID')} dari {total.toLocaleString('id-ID')} {noun}. Unduh CSV untuk
+            daftar lengkap.
+        </p>
+    );
+}
 
 /** Headline figures of a tab: a divided band, two columns on phones. */
 function Figures({ items }: { items: { key: string; label: string; value: string; strong?: boolean }[] }) {
@@ -234,7 +254,7 @@ export function ProductsTab({
     const cells = productCells(can);
     return (
         <>
-            <Section title="Produk terlaris" count={report.products.length}>
+            <Section title="Produk terlaris" count={report.more.products ?? report.products.length}>
                 <DataList
                     rows={report.products}
                     from={1}
@@ -281,11 +301,11 @@ export function ProductsTab({
                 <TotalBar>
                     <span>{formatMoney(summary.net)}</span>
                 </TotalBar>
-                {report.products.length >= LIMIT && (
-                    <p className="px-4 py-2 text-sm text-muted-foreground">
-                        Menampilkan {LIMIT} produk teratas; total mencakup semua produk.
-                    </p>
-                )}
+                <CutNotice
+                    shown={report.products.length}
+                    total={report.more.products}
+                    noun="produk; total mencakup semua produk"
+                />
             </Section>
             <Section title="Kategori" count={report.categories.length}>
                 <div className="py-2">
@@ -323,8 +343,6 @@ export function PaymentsTab({ summary, report }: { summary: Summary; report: Rep
 export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: ReportCan }) {
     const rows = report.shifts;
     if (rows.length === 0) return <ListEmpty message={EMPTY} />;
-    const sales = rows.reduce((sum, s) => sum + s.sales, 0);
-    const total = rows.reduce((sum, s) => sum + s.total, 0);
     return (
         <div className="rounded-lg border bg-background">
             <DataList
@@ -378,9 +396,10 @@ export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: 
                     ),
                 })}
             />
+            <CutNotice shown={rows.length} total={report.more.shifts} noun="shift; total mencakup semua shift" />
             <TotalBar>
-                <span>{sales} transaksi</span>
-                <span>{formatMoney(total)}</span>
+                <span>{report.sales} transaksi</span>
+                <span>{formatMoney(report.total)}</span>
             </TotalBar>
             <p className="px-4 py-2 text-sm text-muted-foreground">Shift yang belum ditutup belum punya selisih.</p>
         </div>
@@ -481,11 +500,11 @@ export function CashTab({ report, can }: { report: ReportData['cash']; can: Repo
                             .join(' · '),
                     })}
                 />
-                {report.movements.length >= LIMIT && (
-                    <p className="px-4 py-2 text-sm text-muted-foreground">
-                        Menampilkan {LIMIT} catatan terbaru. Jumlah per alasan dan per hari tetap menghitung semua.
-                    </p>
-                )}
+                <CutNotice
+                    shown={report.movements.length}
+                    total={report.more.movements}
+                    noun="catatan terbaru; jumlah per alasan dan per hari menghitung semua"
+                />
             </Section>
         </>
     );
@@ -493,11 +512,9 @@ export function CashTab({ report, can }: { report: ReportData['cash']; can: Repo
 
 export function ReturnsTab({ report, can }: { report: ReportData['returns']; can: ReportCan }) {
     if (report.returns.length === 0 && report.voids.length === 0) return <ListEmpty message={EMPTY} />;
-    const returned = report.returns.reduce((sum, r) => sum + r.amount, 0);
-    const voided = report.voids.reduce((sum, v) => sum + v.total, 0);
     return (
         <>
-            <Section title="Retur" count={report.returns.length}>
+            <Section title="Retur" count={report.returnCount}>
                 {report.returns.length === 0 ? (
                     <ListEmpty message={EMPTY} />
                 ) : (
@@ -527,13 +544,14 @@ export function ReturnsTab({ report, can }: { report: ReportData['returns']; can
                                 secondary: `${r.sale} · ${RETURN_REASON_LABEL[r.reason] ?? r.reason} · ${r.method}`,
                             })}
                         />
+                        <CutNotice shown={report.returns.length} total={report.more.returns} noun="retur terbaru" />
                         <TotalBar>
-                            <span>{formatMoney(returned)}</span>
+                            <span>{formatMoney(report.returnTotal)}</span>
                         </TotalBar>
                     </>
                 )}
             </Section>
-            <Section title="Transaksi dibatalkan" count={report.voids.length}>
+            <Section title="Transaksi dibatalkan" count={report.voidCount}>
                 {report.voids.length === 0 ? (
                     <ListEmpty message={EMPTY} />
                 ) : (
@@ -562,8 +580,9 @@ export function ReturnsTab({ report, can }: { report: ReportData['returns']; can
                                 secondary: `${VOID_REASON_LABEL[v.reason] ?? v.reason} · ${v.user}`,
                             })}
                         />
+                        <CutNotice shown={report.voids.length} total={report.more.voids} noun="pembatalan terbaru" />
                         <TotalBar>
-                            <span>{formatMoney(voided)}</span>
+                            <span>{formatMoney(report.voidTotal)}</span>
                         </TotalBar>
                     </>
                 )}
@@ -580,7 +599,7 @@ export function StockTab({ report, can }: { report: ReportData['stock']; can: Re
             <Figures
                 items={[
                     { key: 'low', label: 'Stok menipis', value: `${report.low} produk`, strong: true },
-                    { key: 'tracked', label: 'Produk terlacak', value: String(report.items.length) },
+                    { key: 'tracked', label: 'Produk terlacak', value: report.tracked.toLocaleString('id-ID') },
                     ...(report.totalValue !== null
                         ? [{ key: 'value', label: 'Nilai stok', value: formatMoney(report.totalValue) }]
                         : []),
@@ -636,6 +655,11 @@ export function StockTab({ report, can }: { report: ReportData['stock']; can: Re
                         ),
                     })}
                 />
+                <CutNotice
+                    shown={report.items.length}
+                    total={report.more.items}
+                    noun="produk; stok menipis dan nilai stok menghitung semua"
+                />
                 {report.totalValue !== null && (
                     <TotalBar label="Nilai stok">
                         <span>{formatMoney(report.totalValue)}</span>
@@ -655,7 +679,7 @@ const EXCLUDED_REASON: Record<'inactive' | 'untracked', string> = {
 /** KASIR-GAP-014: balances the stock value leaves out, shown apart so nothing disappears from view. */
 function ExcludedStock({ report }: { report: ReportData['stock'] }) {
     return (
-        <Section title="Di luar nilai stok" count={report.excluded.length}>
+        <Section title="Di luar nilai stok" count={report.more.excluded ?? report.excluded.length}>
             <p className="px-4 pt-3 text-sm text-muted-foreground">
                 Produk nonaktif atau yang stoknya tidak dilacak tapi masih punya saldo. Koreksi ke 0 lewat Hitung stok.
             </p>
@@ -695,6 +719,7 @@ function ExcludedStock({ report }: { report: ReportData['stock'] }) {
                     secondary: `${EXCLUDED_REASON[i.reason]} · ${i.code}`,
                 })}
             />
+            <CutNotice shown={report.excluded.length} total={report.more.excluded} noun="produk" />
             {report.excludedValue !== null && (
                 <TotalBar label="Nilai di luar nilai stok">
                     <span>{formatMoney(report.excludedValue)}</span>
@@ -783,6 +808,11 @@ export function ProfitTab({
                         figure: p.costMissing ? 'HPP belum lengkap' : formatMoney(p.profit),
                         secondary: `Penjualan ${formatMoney(p.amount)}${p.costMissing ? '' : ` · HPP ${formatMoney(p.cost)}`}`,
                     })}
+                />
+                <CutNotice
+                    shown={products.length}
+                    total={report.more.products}
+                    noun="produk; total mencakup semua produk"
                 />
                 <TotalBar>
                     <span>{formatMoney(summary.net)}</span>

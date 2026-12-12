@@ -61,3 +61,11 @@ export function saveDevice(
     }
     return next;
 }
+
+/**
+ * A print view URL at this device's roll width (KASIR-DEF-002): the server renders receipts, return receipts and
+ * shift recaps at `?width=58|80`, so the paper width of Perangkat ini reaches every printout, not only the test.
+ */
+export function withPaperWidth(url: string, storage: Pick<Storage, 'getItem'> | null = safeStorage()): string {
+    return `${url}${url.includes('?') ? '&' : '?'}width=${loadDevice(storage).paperWidth}`;
+}

@@ -35,6 +35,7 @@
         .b { font-weight: 700; }
         .name { font-size: 14px; font-weight: 700; text-transform: uppercase; }
         .copy { margin: 3px 0; font-size: 13px; font-weight: 700; letter-spacing: .12em; }
+        .void { border: 2px solid #000; padding: 2px 0; }
         hr { border: 0; border-top: 1px dashed #000; margin: 5px 0; }
         .row { display: flex; justify-content: space-between; gap: 6px; }
         .row > span:last-child { text-align: right; white-space: nowrap; }
@@ -59,6 +60,8 @@
         @if (filled($outlet->phone))<div>Telp. {{ $outlet->phone }}</div>@endif
         @if (filled($outlet->receipt_header))<div class="foot">{{ $outlet->receipt_header }}</div>@endif
         @if ($copy)<div class="copy">SALINAN</div>@endif
+        {{-- KASIR-DEF-003: a voided sale is never handed out as a valid receipt. --}}
+        @if ($voided ?? false)<div class="copy void">DIBATALKAN</div>@endif
     </header>
     <hr>
     <div><span class="lbl">No</span> {{ $sale->number }}</div>
@@ -89,6 +92,11 @@
     @endforeach
     @if ($cash)
         <div class="row"><span>Kembalian</span><span>{{ $fmt($sale->change_amount) }}</span></div>
+    @endif
+    @if ($voided ?? false)
+        <hr>
+        <div class="c b">TRANSAKSI DIBATALKAN</div>
+        <div class="c">{{ BusinessTime::formatCompact($sale->voided_at) }}. Struk ini tidak berlaku sebagai bukti pembayaran.</div>
     @endif
     <hr>
     <footer class="c foot">{{ filled($outlet->receipt_footer) ? $outlet->receipt_footer : 'Terima kasih atas kunjungan Anda' }}</footer>

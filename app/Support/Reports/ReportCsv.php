@@ -24,20 +24,21 @@ final class ReportCsv
     private const FORMULA_START = '=+-@'."\t\r";
 
     /**
+     * The rows are produced while the file is written (KASIR-DEF-008): the stock list is read in chunks, so
+     * the export holds every row without loading them all at once.
+     *
      * @param  array<string, mixed>  $summary
      * @param  array<string, mixed>  $report
-     * @return list<list<int|string|null>>
+     * @return iterable<list<int|string|Plain|null>>
      */
-    public static function rows(string $tab, string $tabLabel, string $outlet, string $from, string $to, array $summary, array $report): array
+    public static function rows(string $tab, string $tabLabel, string $outlet, string $from, string $to, array $summary, array $report): iterable
     {
-        $rows = [
-            ['Laporan', $tabLabel],
-            ['Periode', $from, $to],
-            ['Outlet', $outlet],
-            [],
-        ];
+        yield ['Laporan', $tabLabel];
+        yield ['Periode', $from, $to];
+        yield ['Outlet', $outlet];
+        yield [];
 
-        return array_merge($rows, match ($tab) {
+        yield from match ($tab) {
             'summary' => self::summary($summary, $report),
             'products' => self::products($summary, $report),
             'payments' => self::payments($summary, $report),
@@ -46,7 +47,7 @@ final class ReportCsv
             'returns' => self::returns($report),
             'stock' => self::stock($report),
             'profit' => self::profit($summary, $report),
-        });
+        };
     }
 
     /** One line of the file: cells joined with ';', quoted per RFC 4180, ended with CRLF. */
@@ -198,34 +199,34 @@ final class ReportCsv
         return $rows;
     }
 
-    private static function stock(array $report): array
+    /** @return \Generator<int, list<int|string|Plain|null>> */
+    private static function stock(array $report): \Generator
     {
         $costing = $report['totalValue'] !== null;
         $head = ['Kode', 'Produk', 'Satuan', 'Stok', 'Minimum', 'Status'];
-        $rows = [$costing ? [...$head, 'Nilai (Rp)'] : $head];
+        yield $costing ? [...$head, 'Nilai (Rp)'] : $head;
         foreach ($report['items'] as $i) {
             $line = [$i['code'], $i['name'], $i['unit'], self::qty($i['qtyMilli']), self::qty($i['minMilli']), $i['low'] ? 'Menipis' : null];
-            $rows[] = $costing ? [...$line, $i['value']] : $line;
+            yield $costing ? [...$line, $i['value']] : $line;
         }
-        $rows[] = ['Stok menipis', $report['low']];
+        yield ['Produk terlacak', $report['tracked']];
+        yield ['Stok menipis', $report['low']];
         if ($costing) {
-            $rows[] = ['Nilai stok (Rp)', $report['totalValue']];
+            yield ['Nilai stok (Rp)', $report['totalValue']];
         }
         if ($report['excluded'] !== []) {
             // KASIR-GAP-014: balances of inactive or untracked products, apart from the stock value.
-            $rows[] = [];
+            yield [];
             $head = ['Kode', 'Produk nonaktif atau tidak dilacak', 'Satuan', 'Stok', 'Keterangan'];
-            $rows[] = $costing ? [...$head, 'Nilai (Rp)'] : $head;
+            yield $costing ? [...$head, 'Nilai (Rp)'] : $head;
             foreach ($report['excluded'] as $i) {
                 $line = [$i['code'], $i['name'], $i['unit'], self::qty($i['qtyMilli']), $i['reason'] === 'inactive' ? 'Nonaktif' : 'Stok tidak dilacak'];
-                $rows[] = $costing ? [...$line, $i['value']] : $line;
+                yield $costing ? [...$line, $i['value']] : $line;
             }
             if ($costing) {
-                $rows[] = ['Nilai di luar nilai stok (Rp)', $report['excludedValue']];
+                yield ['Nilai di luar nilai stok (Rp)', $report['excludedValue']];
             }
         }
-
-        return $rows;
     }
 
     private static function profit(array $s, array $report): array

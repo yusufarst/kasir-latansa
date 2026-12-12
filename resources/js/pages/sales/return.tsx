@@ -18,6 +18,7 @@ import type { CommitOutcome } from '@/lib/commit';
 import { formatMoney, formatQty, formatQtyUnit } from '@/lib/format';
 import type { HttpError } from '@/lib/http';
 import { useCan } from '@/lib/permissions';
+import { withPaperWidth } from '@/lib/device';
 import { printUrl } from '@/lib/print';
 import { parseQty, qtyToInput } from '@/lib/qty';
 import {
@@ -233,12 +234,12 @@ export default function SaleReturn({ sale, defaultRefundMethod, refundMethods, s
     };
 
     const print = async (number: string) => {
-        setPrintFailed((await printUrl(returnReceipt.url({ number }))) === 'failed');
+        setPrintFailed((await printUrl(withPaperWidth(returnReceipt.url({ number })))) === 'failed');
     };
 
     // ---- Result ---------------------------------------------------------------------------------------------------
     if (done) {
-        const url = returnReceipt.url({ number: done.number });
+        const url = withPaperWidth(returnReceipt.url({ number: done.number }));
         return (
             <PageBody width="task">
                 <Head title={`Retur ${sale.number}`} />

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Support\OutletContext;
+use App\Support\PaperWidth;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
@@ -21,9 +22,7 @@ class DeviceController
 
     public function testReceipt(Request $request, OutletContext $context): HttpResponse
     {
-        $width = (int) $request->query('width') === 80 ? 80 : 58;
-
-        return response()->view('print.test', ['outlet' => $context->current(), 'user' => $request->user(), 'paperWidth' => $width])
+        return response()->view('print.test', ['outlet' => $context->current(), 'user' => $request->user(), 'paperWidth' => PaperWidth::of($request)])
             ->header('Cache-Control', 'private, no-store');
     }
 }
