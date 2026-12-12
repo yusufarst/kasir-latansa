@@ -164,7 +164,8 @@ products
 
 product_packs
   id pk · product_id fk · name text 1–20 (e.g. Dus) · factor_milli bigint ck > 1000
-  whole base units when the unit has no decimals · is_active boolean = true
+  whole base units when the unit has no decimals · is_active boolean = true (a removed pack is deactivated,
+  never deleted; renaming an active pack to its name renames it to "#id")
   uq (product_id, lower(name)) · created_at, updated_at
 
 product_barcodes

@@ -190,9 +190,10 @@ final class ProductWriter
      *
      * Packs are matched by id. Documents keep a snapshot of the pack name and factor, so a rename is always safe.
      * The factor of a pack that any stock document line references is locked: changing it would silently change
-     * the meaning of open drafts and of "= n pcs" on history. Removing such a pack deactivates it (the row stays
-     * for the FK, its barcodes are released); an unused pack is deleted. Adding a name that an inactive pack
-     * already has reactivates that pack when the factor is the same. Removals run first so a name can be re-added.
+     * the meaning of open drafts and of "= n pcs" on history. Removing a pack deactivates it, used or not (the row
+     * stays, docs/09 §2.1; its barcodes are released). Adding a name that an inactive pack already has reactivates
+     * that pack (a used one only with the same factor); renaming an active pack to it releases the inactive pack's
+     * name. Removals run first so a name can be re-added.
      *
      * @param  list<array{id: ?int, name: string, factor: int, barcode: ?string}>  $packs
      * @param  list<string>  $plainBarcodes  the product's own barcodes of this save
@@ -222,12 +223,9 @@ final class ProductWriter
                 continue;
             }
             ProductBarcode::query()->where('pack_id', $pack->id)->delete();
-            if ($used->has($pack->id)) {
-                $pack->forceFill(['is_active' => false])->save();
-            } else {
-                $pack->delete();
-            }
-            Audit::record('product.pack_removed', $product, ['name' => $pack->name, 'factor_milli' => $pack->factor_milli, 'deactivated' => $used->has($pack->id)], $product->code);
+            // A pack is a business record (docs/09 §2.1, KASIR-DEF-007): removing it always deactivates it.
+            $pack->forceFill(['is_active' => false])->save();
+            Audit::record('product.pack_removed', $product, ['name' => $pack->name, 'factor_milli' => $pack->factor_milli, 'deactivated' => true, 'used' => $used->has($pack->id)], $product->code);
         }
 
         foreach ($packs as $i => $row) {
@@ -237,6 +235,13 @@ final class ProductWriter
                 throw ValidationException::withMessages(["packs.$i.name" => 'Kemasan ini sudah tidak ada. Muat ulang halaman.']);
             }
             $sameName = $existing->first(fn (ProductPack $k) => $k->id !== $pack?->id && mb_strtolower($k->name) === mb_strtolower($row['name']));
+            if ($sameName !== null && ! $sameName->is_active && $pack !== null) {
+                // An active pack takes the name of a removed one: the removed row stays (documents keep their own
+                // snapshot of the name) and gives the name up.
+                $sameName->forceFill(['name' => '#'.$sameName->id])->save();
+                Audit::record('product.pack_updated', $product, ['name' => [$row['name'], $sameName->name], 'pack' => $sameName->name, 'released' => true], $product->code);
+                $sameName = null;
+            }
             if ($sameName !== null && ($sameName->is_active || $pack !== null)) {
                 throw ValidationException::withMessages(["packs.$i.name" => 'Nama kemasan ini sudah dipakai kemasan lain.']);
             }

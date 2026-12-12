@@ -35,7 +35,7 @@ Statuses:
 | KASIR-GAP-002 | P0 | 4 | MISSING | | | |
 | KASIR-GAP-003 | P0 | 4 | MISSING | | | |
 | KASIR-GAP-014 | P0 | 4 | MISSING | | | |
-| KASIR-DEF-007 | P1 | 4 | MISSING | | | |
+| KASIR-DEF-007 | P1 | 4 | DONE | Removing a pack, used or not, deactivates it (never a DELETE, which the production role may not run); its barcodes are released; its name can be reused; FT-DB-01 maps every delete call site of the code to its table | `ProductWriter::syncPacks`, `config/kasir.php` (unchanged list), docs/09 §2.1, docs/03 | FT-DB-01 (DatabaseRolesTest, as `kasir_app`), FT-PROD-02 (ProductPackTest) |
 | KASIR-DEF-002 | P0 | 5 | MISSING | | | |
 | KASIR-DEF-003 | P0 | 5 | MISSING | | | |
 | KASIR-DEF-008 | P0 | 5 | MISSING | | | |
