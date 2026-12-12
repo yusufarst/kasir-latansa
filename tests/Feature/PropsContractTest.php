@@ -35,6 +35,9 @@ describe('FT-CONTRACT-03 page props contract', function () {
         config(['kasir.showcase_days' => 7, 'kasir.flags.KASIR_COSTING' => 'on']);
         $this->travelTo(CarbonImmutable::parse('2026-12-09 15:30:00', 'Asia/Jakarta'));
         $this->seed(PreviewSeeder::class);
+        // Planner statistics for the rows just written in this test's transaction (autovacuum never sees them),
+        // so the report queries keep a sane plan under the statement timeout the seeder's commits leave set.
+        DB::statement('ANALYZE');
 
         $owner = User::query()->where('username', 'owner1')->firstOrFail();
         $admin = User::query()->where('username', 'admin1')->firstOrFail();
