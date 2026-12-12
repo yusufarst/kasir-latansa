@@ -4,6 +4,7 @@
 // A discount is either a whole-rupiah amount or a percentage with up to two decimals. The percentage is held as
 // basis points (percent × 100: 12,5 % = 1250), so it stays an exact integer end to end and feeds money.percent.
 
+import { formatMoney } from '@/lib/format';
 import { percent } from '@/lib/money';
 
 export type DiscountType = 'amount' | 'percent';
@@ -17,6 +18,8 @@ export type CartDiscount = {
     token: string | null;
     /** Who approved, for "Diskon (disetujui {nama})". */
     approver: string | null;
+    /** The signature of the cart the token was given for: the token is dropped once the cart differs (GAP-004). */
+    bound?: string | null;
 };
 
 export const MAX_PERCENT_BP = 10_000;
@@ -126,9 +129,48 @@ export function toCheckoutDiscount(discount: CartDiscount | null): {
     };
 }
 
-/** Binds of the pos.discount approval (permissions.json): exactly the type and the value. */
-export function approvalBinds(discount: Pick<CartDiscount, 'type' | 'value'>): Record<string, number | string> {
-    return { discount_type: discount.type, discount_value: discount.value };
+/** A checkout line as the approval binds it: the product, its quantity and the price the cart shows. */
+export type BoundLine = { product_id: number; qty_milli: number; expected_price: number };
+
+/**
+ * Binds of the pos.discount approval (permissions.json): the type, the value and the cart it is given for (the lines
+ * of the checkout body), so the approval backs exactly this discount on exactly this cart.
+ */
+export function approvalBinds(
+    discount: Pick<CartDiscount, 'type' | 'value'>,
+    lines: BoundLine[],
+): { discount_type: DiscountType; discount_value: number; lines: BoundLine[] } {
+    return {
+        discount_type: discount.type,
+        discount_value: discount.value,
+        lines: lines.map((l) => ({
+            product_id: l.product_id,
+            qty_milli: l.qty_milli,
+            expected_price: l.expected_price,
+        })),
+    };
+}
+
+/** What the approver of a discount reads (SCR-APPROVAL): the discount, its amount and the cart's totals. */
+export function approvalSummary(
+    discount: Pick<CartDiscount, 'type' | 'value'>,
+    subtotal: number,
+    lineCount: number,
+): { rows: { label: string; value: string }[] } {
+    const amount = discountAmount(subtotal, discount.type, discount.value);
+    return {
+        rows: [
+            {
+                label: 'Diskon',
+                value:
+                    discount.type === 'percent'
+                        ? `${percentLabel(discount.value)} = ${formatMoney(amount)}`
+                        : formatMoney(amount),
+            },
+            { label: 'Subtotal', value: `${formatMoney(subtotal)} (${lineCount} baris)` },
+            { label: 'Total setelah diskon', value: formatMoney(Math.max(0, subtotal - amount)) },
+        ],
+    };
 }
 
 /** Reads a stored discount defensively: anything malformed is dropped rather than trusted. */
@@ -143,5 +185,6 @@ export function parseDiscount(raw: unknown): CartDiscount | null {
         value: d.value as number,
         token: typeof d.token === 'string' && d.token !== '' && d.token.length <= 128 ? d.token : null,
         approver: typeof d.approver === 'string' && d.approver !== '' ? d.approver.slice(0, 120) : null,
+        ...(typeof d.bound === 'string' && d.bound.length <= 200_000 ? { bound: d.bound } : {}),
     };
 }

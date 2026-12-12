@@ -35,7 +35,7 @@ use Illuminate\Validation\ValidationException;
  *
  * Authorization: Admin Operasional and Owner directly (products.manage for new and attach, products.price for
  * a price or the price of a new product); a holder of pos.sell, i.e. a Kasir, through a single-use
- * `products.quick_register` approval bound to mode, code and product. Lock order: the existing product
+ * `products.quick_register` approval bound to mode, code, product, pack, name, unit, price and opening quantity. Lock order: the existing product
  * FOR NO KEY UPDATE (b2), its new balance (c), the approval token (d), the SO number (e), the catalog version
  * (f). A rejected request rolls everything back, so a token is only spent by a commit that succeeds.
  */
@@ -92,7 +92,7 @@ final class QuickRegistration
                 throw new ApiError('APPROVAL_REQUIRED', [], ['action' => self::APPROVAL, 'approvers' => Approvals::approversFor(self::APPROVAL, $outlet, $user)]);
             }
         }
-        $binds = ['mode' => $mode, 'code' => $in['code'], 'product_id' => $mode === 'new' ? null : (int) $in['product_id']];
+        $binds = self::approvalBinds($payload);
 
         return Commit::run($user, self::ACTION, $in['client_uuid'], $payload, function () use ($user, $outlet, $payload, $needsToken, $token, $binds): CommitResult {
             return match ($payload['mode']) {
@@ -101,6 +101,31 @@ final class QuickRegistration
                 'price' => self::fillPrice($user, $outlet, $payload, $needsToken, $token, $binds),
             };
         }, $outlet->id);
+    }
+
+    /**
+     * The binds of the products.quick_register approval: what the approver is shown and what is stored, for the
+     * mode at hand (the fields another mode ignores are null), so a token backs exactly this price, quantity,
+     * name, unit and pack.
+     *
+     * @param  array<string, mixed>  $p  the request payload
+     * @return array<string, int|string|null>
+     */
+    public static function approvalBinds(array $p): array
+    {
+        $mode = $p['mode'];
+        $new = $mode === 'new';
+
+        return [
+            'mode' => $mode,
+            'code' => $p['code'],
+            'product_id' => $new ? null : (int) $p['product_id'],
+            'pack_id' => $mode === 'attach' && $p['pack_id'] !== null ? (int) $p['pack_id'] : null,
+            'name' => $new ? $p['name'] : null,
+            'unit_id' => $new && $p['unit_id'] !== null ? (int) $p['unit_id'] : null,
+            'price' => $mode === 'attach' || $p['price'] === null ? null : (int) $p['price'],
+            'opening_qty_milli' => $new && $p['opening_qty_milli'] !== null ? (int) $p['opening_qty_milli'] : null,
+        ];
     }
 
     /**

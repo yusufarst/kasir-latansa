@@ -122,7 +122,7 @@ final class SaleReturn
             // (c) balances of the restocked lines, (d) the token, (e) the number
             $restocked = array_values(array_filter($resolved, fn ($r) => $r['restock']));
             $balances = StockLedger::lock($outlet->id, array_map(fn ($r) => (int) $r['line']->product_id, $restocked));
-            $approverId = $needsToken ? Approvals::consume($token, self::ACTION, ['sale_id' => $sale->id], $user, $outlet->id) : null;
+            $approverId = $needsToken ? Approvals::consume($token, self::ACTION, self::approvalBinds($sale->id, $payload), $user, $outlet->id) : null;
             $businessDate = BusinessTime::date();
             $number = Numbering::next($outlet->id, $outlet->code, 'RT', $businessDate);
 
@@ -158,6 +158,18 @@ final class SaleReturn
         $payments = DB::table('sale_payments')->where('sale_id', $saleId)->orderBy('id')->get(['payment_method_id', 'kind']);
 
         return (int) ($payments->firstWhere('kind', 'cash')->payment_method_id ?? $payments->first()->payment_method_id ?? 0) ?: null;
+    }
+
+    /**
+     * The binds of the sales.return approval: the sale, the refund method and the returned lines as
+     * they are recorded (zero lines left out, restock resolved), so a token backs exactly this return.
+     *
+     * @param  array{refund_method_id: int, lines: list<array{sale_line_id: int, qty_milli: int, restock: bool}>}  $payload
+     * @return array{sale_id: int, refund_method_id: int, lines: list<array{sale_line_id: int, qty_milli: int, restock: bool}>}
+     */
+    public static function approvalBinds(int $saleId, array $payload): array
+    {
+        return ['sale_id' => $saleId, 'refund_method_id' => $payload['refund_method_id'], 'lines' => $payload['lines']];
     }
 
     private static function clean(?string $value): ?string

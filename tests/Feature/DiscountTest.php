@@ -46,7 +46,7 @@ function discBody(array $lines, array $payments, ?array $discount = null, array 
 {
     return [
         'client_uuid' => (string) Str::uuid(),
-        'lines' => array_map(fn ($l) => ['product_id' => $l[0]->id, 'qty_milli' => $l[1] ?? 1000, 'expected_price' => $l[0]->price], $lines),
+        'lines' => discLines($lines),
         'payments' => $payments,
     ] + ($discount !== null ? ['discount' => $discount] : []) + $extra;
 }
@@ -56,11 +56,17 @@ function discCash(int $tendered): array
     return [['payment_method_id' => test()->cash, 'tendered' => $tendered]];
 }
 
-/** A pos.discount approval for a Kasir, from the admin's PIN dialog. */
-function discToken(User $requester, string $type, int $value, ?User $approver = null): string
+/** Checkout lines as [product, qty in thousandths]. */
+function discLines(array $lines): array
+{
+    return array_map(fn ($l) => ['product_id' => $l[0]->id, 'qty_milli' => $l[1] ?? 1000, 'expected_price' => $l[0]->price], $lines);
+}
+
+/** A pos.discount approval for a Kasir, from the admin's PIN dialog, for this discount on this cart. */
+function discToken(User $requester, string $type, int $value, array $lines, ?User $approver = null): string
 {
     return test()->actingAs($requester)->postJson('/approvals', [
-        'client_uuid' => (string) Str::uuid(), 'action' => 'pos.discount', 'binds' => ['discount_type' => $type, 'discount_value' => $value],
+        'client_uuid' => (string) Str::uuid(), 'action' => 'pos.discount', 'binds' => ['discount_type' => $type, 'discount_value' => $value, 'lines' => discLines($lines)],
         'approver_id' => ($approver ?? test()->admin)->id, 'pin' => '482916',
     ])->assertOk()->json('token');
 }
@@ -217,8 +223,9 @@ describe('who may discount (D-04, R7, FT-APPR-01)', function () {
         expect(Sale::query()->count())->toBe(2)->and(Sale::query()->whereNotNull('discount_approved_by')->count())->toBe(0)
             ->and(DB::table('approvals')->count())->toBe(0);
         // A token sent by a holder is ignored, not consumed.
-        $token = discToken($this->kasir, 'amount', 500);
-        $this->actingAs($this->admin)->postJson('/pos/checkout', discBody([[discProduct(10000)]], discCash(9500), ['type' => 'amount', 'value' => 500], ['approval_token' => $token]))->assertOk();
+        $cart = [[discProduct(10000)]];
+        $token = discToken($this->kasir, 'amount', 500, $cart);
+        $this->actingAs($this->admin)->postJson('/pos/checkout', discBody($cart, discCash(9500), ['type' => 'amount', 'value' => 500], ['approval_token' => $token]))->assertOk();
         expect(DB::table('approvals')->whereNull('used_at')->count())->toBe(1);
         discInvariants();
     });
@@ -234,8 +241,9 @@ describe('who may discount (D-04, R7, FT-APPR-01)', function () {
 
     it('accepts a Kasir with a token for exactly this type and value, records the approver and audits it', function () {
         discShift($this->kasir);
-        $token = discToken($this->kasir, 'percent', 1500);
-        $this->postJson('/pos/checkout', discBody([[discProduct(20000)]], discCash(17000), ['type' => 'percent', 'value' => 1500], ['approval_token' => $token]))
+        $cart = [[discProduct(20000)]];
+        $token = discToken($this->kasir, 'percent', 1500, $cart);
+        $this->postJson('/pos/checkout', discBody($cart, discCash(17000), ['type' => 'percent', 'value' => 1500], ['approval_token' => $token]))
             ->assertOk()->assertJson(['grand_total' => 17000]);
 
         $sale = Sale::query()->sole();
@@ -261,7 +269,7 @@ describe('who may discount (D-04, R7, FT-APPR-01)', function () {
         $send(null)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_REQUIRED');
         $send('not-a-token')->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
 
-        $token = discToken($this->kasir, 'amount', 2000);
+        $token = discToken($this->kasir, 'amount', 2000, [[$product]]);
         $send($token, 'amount', 2500)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');   // other value
         $send($token, 'percent', 2000)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');  // other type, same number
         // Another requester cannot use it.
@@ -275,32 +283,55 @@ describe('who may discount (D-04, R7, FT-APPR-01)', function () {
         $send($token)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
 
         // A fresh token works once; its reuse is refused with a new key.
-        $fresh = discToken($this->kasir, 'amount', 2000);
+        $fresh = discToken($this->kasir, 'amount', 2000, [[$product]]);
         $send($fresh)->assertOk();
         $send($fresh)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
         expect(Sale::query()->count())->toBe(1);
         discInvariants();
     });
 
+    it('backs only the cart it was approved for: other lines, quantities or prices are refused (GAP-004)', function () {
+        discShift($this->kasir);
+        $a = discProduct(10000);
+        $b = discProduct(5000);
+        $token = discToken($this->kasir, 'percent', 1000, [[$a, 1000]]);
+        $send = fn (array $cart, int $total) => $this->postJson('/pos/checkout', discBody($cart, discCash($total), ['type' => 'percent', 'value' => 1000], ['approval_token' => $token]));
+
+        $send([[$a, 1000], [$b, 1000]], 13500)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        $send([[$a, 5000]], 45000)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        $send([[$b, 1000]], 4500)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        expect(Sale::query()->count())->toBe(0)->and(DB::table('approvals')->sole()->used_at)->toBeNull();
+
+        // A price changed since the approval is another cart too.
+        $a->forceFill(['price' => 12000])->save();
+        $send([[$a->fresh(), 1000]], 10800)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        $a->forceFill(['price' => 10000])->save();
+
+        $send([[$a->fresh(), 1000]], 9000)->assertOk();
+        expect(Sale::query()->sole()->discount_approved_by)->toBe($this->admin->id);
+    });
+
     it('leaves the token usable when the checkout is refused for another reason, and the key reusable', function () {
         discShift($this->kasir);
         $tracked = discProduct(20000, track: true); // no stock received: INSUFFICIENT_STOCK
-        $token = discToken($this->kasir, 'amount', 2000);
+        $token = discToken($this->kasir, 'amount', 2000, [[$tracked]]);
         $this->postJson('/pos/checkout', discBody([[$tracked]], discCash(18000), ['type' => 'amount', 'value' => 2000], ['approval_token' => $token]))
             ->assertStatus(409)->assertJsonPath('error.code', 'INSUFFICIENT_STOCK');
         expect(DB::table('approvals')->sole()->used_at)->toBeNull()->and(Sale::query()->count())->toBe(0);
 
-        $this->postJson('/pos/checkout', discBody([[discProduct(20000)]], discCash(18000), ['type' => 'amount', 'value' => 2000], ['approval_token' => $token]))->assertOk();
+        $tracked->forceFill(['track_stock' => false])->save();
+        $this->postJson('/pos/checkout', discBody([[$tracked]], discCash(18000), ['type' => 'amount', 'value' => 2000], ['approval_token' => $token]))->assertOk();
         expect(DB::table('approvals')->sole()->used_at)->not->toBeNull();
     });
 
     it('refuses any discount while KASIR_DISCOUNT is off, for holders and for a Kasir with a token', function () {
         discShift($this->kasir);
         discShift($this->admin);
-        $token = discToken($this->kasir, 'amount', 1000);
+        $cart = [[discProduct(10000)]];
+        $token = discToken($this->kasir, 'amount', 1000, $cart);
         config(['kasir.flags.KASIR_DISCOUNT' => 'off']);
 
-        $body = fn () => discBody([[discProduct(10000)]], discCash(9000), ['type' => 'amount', 'value' => 1000], ['approval_token' => $token]);
+        $body = fn () => discBody($cart, discCash(9000), ['type' => 'amount', 'value' => 1000], ['approval_token' => $token]);
         $this->actingAs($this->kasir)->postJson('/pos/checkout', $body())->assertForbidden()->assertJsonPath('error.code', 'FORBIDDEN');
         $this->actingAs($this->admin)->postJson('/pos/checkout', $body())->assertForbidden();
         expect(Sale::query()->count())->toBe(0)->and(DB::table('approvals')->sole()->used_at)->toBeNull();
@@ -325,8 +356,9 @@ describe('who may discount (D-04, R7, FT-APPR-01)', function () {
 describe('idempotency (FT-IDEM-01) with a discount', function () {
     it('replays the same key and payload, token included or not, and refuses a different discount with it', function () {
         discShift($this->kasir);
-        $token = discToken($this->kasir, 'amount', 1000);
-        $body = discBody([[discProduct(10000)]], discCash(9000), ['type' => 'amount', 'value' => 1000], ['approval_token' => $token]);
+        $cart = [[discProduct(10000)]];
+        $token = discToken($this->kasir, 'amount', 1000, $cart);
+        $body = discBody($cart, discCash(9000), ['type' => 'amount', 'value' => 1000], ['approval_token' => $token]);
         $first = $this->postJson('/pos/checkout', $body)->assertOk()->json();
 
         // A lost answer is retried with the same key: the replay needs no token and consumes nothing.
@@ -338,7 +370,7 @@ describe('idempotency (FT-IDEM-01) with a discount', function () {
         $this->postJson('/pos/checkout', ['discount' => ['type' => 'amount', 'value' => 900]] + $body)->assertStatus(409)->assertJsonPath('error.code', 'IDEMPOTENCY_CONFLICT');
         $this->postJson('/pos/checkout', ['discount' => ['type' => 'percent', 'value' => 1000], 'approval_token' => $token] + $body)->assertStatus(409);
         // A new key gets no free ride: the used token is gone, and a Kasir without one is asked for it.
-        $fresh = discBody([[discProduct(10000)]], discCash(9000), ['type' => 'amount', 'value' => 1000]);
+        $fresh = discBody($cart, discCash(9000), ['type' => 'amount', 'value' => 1000]);
         $this->postJson('/pos/checkout', $fresh)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_REQUIRED');
         $this->postJson('/pos/checkout', $fresh + ['approval_token' => $token])->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
         expect(Sale::query()->count())->toBe(1)->and(DB::table('idempotency_keys')->where('key', $key)->count())->toBe(1);
@@ -363,8 +395,9 @@ describe('idempotency (FT-IDEM-01) with a discount', function () {
 describe('after the sale', function () {
     it('shows the discount on the receipt and the sale detail, with the approver', function () {
         discShift($this->kasir);
-        $token = discToken($this->kasir, 'amount', 1500);
-        $number = $this->postJson('/pos/checkout', discBody([[discProduct(13500)], [discProduct(9500)]], discCash(21500), ['type' => 'amount', 'value' => 1500], ['approval_token' => $token]))
+        $cart = [[discProduct(13500)], [discProduct(9500)]];
+        $token = discToken($this->kasir, 'amount', 1500, $cart);
+        $number = $this->postJson('/pos/checkout', discBody($cart, discCash(21500), ['type' => 'amount', 'value' => 1500], ['approval_token' => $token]))
             ->assertOk()->json('number');
 
         $this->get("/sales/$number/receipt")->assertOk()->assertSeeInOrder(['Subtotal', '23.000', 'Diskon', '-1.500', 'TOTAL', '21.500']);
@@ -407,7 +440,8 @@ describe('after the sale', function () {
         discShift($this->kasir);
         $this->actingAs($this->admin)->postJson('/pos/checkout', discBody([[discProduct(10000)], [discProduct(10000)], [discProduct(10000)]], discCash(29000), ['type' => 'amount', 'value' => 1000]))->assertOk();
         $this->postJson('/pos/checkout', discBody([[discProduct(99999)]], [['payment_method_id' => $this->qris, 'amount' => 87499]], ['type' => 'percent', 'value' => 1250]))->assertOk();
-        $this->actingAs($this->kasir)->postJson('/pos/checkout', discBody([[discProduct(7777)], [discProduct(3333)]], discCash(11000), ['type' => 'percent', 'value' => 333], ['approval_token' => discToken($this->kasir, 'percent', 333)]))->assertOk();
+        $cart = [[discProduct(7777)], [discProduct(3333)]];
+        $this->actingAs($this->kasir)->postJson('/pos/checkout', discBody($cart, discCash(11000), ['type' => 'percent', 'value' => 333], ['approval_token' => discToken($this->kasir, 'percent', 333, $cart)]))->assertOk();
         $this->actingAs($this->kasir)->postJson('/pos/checkout', discBody([[discProduct(500)]], discCash(500)))->assertOk();
 
         expect(Artisan::call('kasir:integrity'))->toBe(0);

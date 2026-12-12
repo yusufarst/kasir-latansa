@@ -29,6 +29,7 @@ type Body = { reason: VoidReason; note: string | null; approval_token: string | 
 export function VoidDialog({
     number,
     saleId,
+    total,
     cashOut,
     needsApproval,
     approvers,
@@ -36,6 +37,8 @@ export function VoidDialog({
 }: {
     number: string;
     saleId: number;
+    /** The sale's total, shown to the approver. */
+    total: number;
     /** Cash that leaves the drawer of the sale's shift: the sum of its cash payments. */
     cashOut: number;
     needsApproval: boolean;
@@ -79,6 +82,8 @@ export function VoidDialog({
                 return;
             case 'rejected': {
                 setPending(false);
+                // A refused void never reuses its approval: the next attempt is approved again.
+                setToken(null);
                 const e = out.error as HttpError;
                 if (e.code === 'APPROVAL_REQUIRED' || e.code === 'APPROVAL_INVALID') {
                     // RC-06: an approval that expired or was never given is requested again.
@@ -134,6 +139,13 @@ export function VoidDialog({
             <ApprovalDialog
                 action="sales.void"
                 binds={{ sale_id: saleId }}
+                summary={{
+                    rows: [
+                        { label: 'Batalkan', value: number },
+                        { label: 'Total', value: formatMoney(total) },
+                        ...(cashOut > 0 ? [{ label: 'Uang keluar dari laci', value: formatMoney(cashOut) }] : []),
+                    ],
+                }}
                 approvers={askers}
                 onBack={() => setStage('confirm')}
                 onApproved={(approved) => {

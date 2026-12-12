@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 
 import { Field, focusFirstError } from '@/components/app/field';
 import { ResponsiveDialog } from '@/components/app/responsive-dialog';
-import { type Approver, ApprovalDialog } from '@/components/approvals/approval-dialog';
+import { type Approver, ApprovalDialog, bindsSignature } from '@/components/approvals/approval-dialog';
 import { MoneyInput } from '@/components/pos/money-input';
 import { ChoiceChips } from '@/components/sales/choice-chips';
 import { selectClass } from '@/components/stock/banner';
@@ -29,6 +29,7 @@ import {
     type QregReply,
     type QregUnit,
     approvalBinds,
+    approvalSummary,
     attachBody,
     defaultQty,
     isDirect,
@@ -101,7 +102,8 @@ export function QregDialog({
     const [errors, setErrors] = useState<QregErrors>({});
     const [notice, setNotice] = useState<Notice | null>(null);
     const [stage, setStage] = useState<'form' | 'approve'>('form');
-    const [token, setToken] = useState<string | null>(null);
+    // A Kasir's approval and the content it was given for (GAP-010): its token is sent only while that content holds.
+    const [approval, setApproval] = useState<{ token: string; bound: string } | null>(null);
     const [askers, setAskers] = useState<Approver[]>([]);
 
     const unit = units.find((u) => u.id === form.unitId);
@@ -139,9 +141,10 @@ export function QregDialog({
                 return;
             case 'rejected': {
                 const e = out.error as HttpError;
+                // A refused request never reuses its approval: the next attempt is approved again.
+                setApproval(null);
                 if (e.code === 'APPROVAL_REQUIRED' || e.code === 'APPROVAL_INVALID') {
                     // RC-06: an approval that expired or was never given is requested again.
-                    setToken(null);
                     const given = (e.body?.details as { approvers?: Approver[] } | undefined)?.approvers;
                     if (given) setAskers(given);
                     setNotice(e.code === 'APPROVAL_INVALID' ? { tone: 'error', text: e.message } : null);
@@ -169,45 +172,55 @@ export function QregDialog({
         }
     };
 
-    const send = async (approval: string | null) => {
-        if (busy) return;
-        let request: QregBody;
+    // The request the form describes, or the errors that stop it; null when nothing can be sent yet.
+    const build = (token: string | null): { request: QregBody } | { errors: QregErrors } | null => {
         if (priceFor) {
             const found = validatePrice(form.price);
-            if (found.price) {
-                setErrors(found);
-                focusFirstError(body.current);
-                return;
-            }
-            request = priceBody(code, context, priceFor.id, form.price as number, approval);
-        } else if (tab === 'attach') {
-            if (chosen === null) return;
-            request = attachBody(code, context, chosen.id, packId === 0 ? null : packId, approval);
-        } else {
-            const found = validateNew({ ...form, price: priceValue }, context, unit);
-            if (Object.keys(found).length > 0 || unit === undefined) {
-                setErrors(found);
-                focusFirstError(body.current);
-                return;
-            }
-            request = newBody(code, context, { ...form, price: priceValue }, unit, approval);
+            if (found.price) return { errors: found };
+            return { request: priceBody(code, context, priceFor.id, form.price as number, token) };
+        }
+        if (tab === 'attach') {
+            if (chosen === null) return null;
+            return { request: attachBody(code, context, chosen.id, packId === 0 ? null : packId, token) };
+        }
+        const found = validateNew({ ...form, price: priceValue }, context, unit);
+        if (Object.keys(found).length > 0 || unit === undefined) return { errors: found };
+        return { request: newBody(code, context, { ...form, price: priceValue }, unit, token) };
+    };
+    const current = build(null);
+    const binds = current !== null && 'request' in current ? approvalBinds(current.request) : null;
+    const signature = binds !== null ? bindsSignature(binds) : null;
+    const token = approval !== null && approval.bound === signature ? approval.token : null;
+
+    const send = async (approvalToken: string | null) => {
+        if (busy) return;
+        const built = build(approvalToken);
+        if (built === null) return;
+        if ('errors' in built) {
+            setErrors(built.errors);
+            focusFirstError(body.current);
+            return;
         }
         setErrors({});
         setNotice(null);
-        finish(await commit.submit(request), mode);
+        finish(await commit.submit(built.request), mode);
     };
 
-    const productId = priceFor ? priceFor.id : tab === 'attach' ? (chosen?.id ?? null) : null;
-
-    if (stage === 'approve') {
+    if (stage === 'approve' && binds !== null && signature !== null) {
+        const pack = chosen?.packs.find((k) => k.id === packId);
         return (
             <ApprovalDialog
                 action="products.quick_register"
-                binds={approvalBinds(mode, code, productId)}
+                binds={binds}
+                summary={approvalSummary(binds, {
+                    product: priceFor ? priceFor.name : (chosen?.name ?? null),
+                    unit: unit ?? null,
+                    pack: pack && chosen ? packLabel(pack.name, pack.factorMilli, chosen.unit) : null,
+                })}
                 approvers={askers}
                 onBack={() => setStage('form')}
                 onApproved={(approved) => {
-                    setToken(approved.token);
+                    setApproval({ token: approved.token, bound: signature });
                     setStage('form');
                     void send(approved.token);
                 }}

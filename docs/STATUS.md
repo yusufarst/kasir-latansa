@@ -2,7 +2,7 @@
 
 Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalui GitHub. Catatan teknis lengkap tetap di [08-EXECUTION.md §8](08-EXECUTION.md#8-progress-log). Status terbaru selalu di atas.
 
-**Terakhir diperbarui:** 2026-12-12 (directive pemilik "backend completeness first"; COMMON-STANDARD 1.9.0; remediasi audit dimulai)
+**Terakhir diperbarui:** 2026-12-12 (remediasi batch 1: persetujuan; matriks kebutuhan [REQUIREMENTS-MATRIX](REQUIREMENTS-MATRIX.md))
 
 ## 1. Ringkasan
 
@@ -13,10 +13,10 @@ Laporan status operasional untuk pemilik dan untuk review kedua (ChatGPT) melalu
 | Reset pemilik 2026-12-11 | Tampilan kedua aplikasi **VISUAL REJECTED**; persetujuan visual dan palet lama dicabut (COMMON-STANDARD 1.6.0 §0.1). Executor Aurra Beauty mendapat otorisasi sementara untuk lanjutan backend saja; executor yusufarst siaga. Daftar keputusan dan REV-01…14: [OWNER-VISUAL-REJECTION](OWNER-VISUAL-REJECTION.md) |
 | Slice | 17 total (VS0–VS16). VS16: lanjutan backend setelah reset pemilik (kebenaran data, rentang tanggal, kontrak data Beranda, preview dan data demo, registri kemampuan, handoff Antigravity), tanpa redesain visual. Sebelumnya: VS15 baru: remediasi akhir dan integritas data (temuan preflight A1–F1), dikerjakan executor Aurra Beauty sampai handback (issue [#17](https://github.com/yusufarst/kasir-latansa/issues/17)) |
 | Merged ke `main` dan CI hijau | VS16: [#24](https://github.com/yusufarst/kasir-latansa/pull/24) dependensi keamanan, [#23](https://github.com/yusufarst/kasir-latansa/pull/23) VS16-B (`2a8239e`), [#22](https://github.com/yusufarst/kasir-latansa/pull/22) VS16-A (`fe8aab5`), [#25](https://github.com/yusufarst/kasir-latansa/pull/25) VS16-C (`d477439`), [#26](https://github.com/yusufarst/kasir-latansa/pull/26) VS16-D (`3aa22f4`). Sebelumnya 16: VS0–VS15. VS15: [#18](https://github.com/yusufarst/kasir-latansa/pull/18) (10:18 WIB) lanjutan KSR-06 [#19](https://github.com/yusufarst/kasir-latansa/pull/19) (13:22 WIB) dan perbaikan uji KSR-07 [#21](https://github.com/yusufarst/kasir-latansa/pull/21) (14:20 WIB); CI `main` hijau di `5576913` |
-| Dikerjakan, belum merged | – |
+| Dikerjakan, belum merged | Remediasi batch 1 (persetujuan): KASIR-GAP-004, KASIR-GAP-010, KASIR-NEW-04, KASIR-GAP-020 — kode dan uji regresi selesai, uji reproduksi dibalik terbukti (6 uji baru gagal di kode lama), menunggu gate CI. Status per ID: [REQUIREMENTS-MATRIX](REQUIREMENTS-MATRIX.md) |
 | Belum dikerjakan | Overhaul frontend light mode (Antigravity, mulai dari [ANTIGRAVITY-FRONTEND-HANDOFF](ANTIGRAVITY-FRONTEND-HANDOFF.md)); logo privat belum disediakan di sesi cloud ([PREVIEW-GUIDE](PREVIEW-GUIDE.md) §7). Setelah itu, seperti sebelumnya: setup server, rilis pertama dan go-live, semuanya atas otorisasi pemilik) |
 | Progres aktual | Backend VS16: semua merged (A, B, C, D dan dependensi). Run akhir #26 [48747435373](https://github.com/yusufarst/kasir-latansa/actions/runs/48747435373): 752 Pest, 178 Playwright. Frontend: **ditolak**, menunggu overhaul. VS0–VS15: 16/16 merged dan terverifikasi CI. Terverifikasi di production: **0%** |
-| Tugas sekarang | Remediasi Kasir: penulis implementasi tunggal adalah sesi cloud "Kasir Latansa: autonomous build VS0–VS13" (batch P0 pertama: ikatan persetujuan). Koordinator pusat (sesi ini) memegang COMMON-STANDARD, dasbor dan koordinasi Jogja |
+| Tugas sekarang | Remediasi Kasir: penulis implementasi tunggal adalah sesi cloud "Kasir Latansa: autonomous build VS0–VS13". Batch 1 (persetujuan) di PR; berikutnya batch 2 (akun dan backup). Koordinator pusat (sesi ini) memegang COMMON-STANDARD, dasbor dan koordinasi Jogja |
 | Tugas berikutnya | Selesaikan P0 dan P1 Kasir (19 dan 13 item) beserta uji regresinya, lalu verifikasi ulang independen dan VS17 (Backend Completeness Gate). Sesudah itu baru rilis pertama: PR rilis [#16](https://github.com/yusufarst/kasir-latansa/pull/16) dibuat ulang otomatis oleh setiap merge kode dan tetap tidak di-merge tanpa otorisasi pemilik |
 | Biaya tambahan | Rp0 |
 | Kesiapan production | **NO-GO**: Backend Completeness Gate belum lulus (audit independen fase 2: 48 temuan terbuka untuk Kasir termasuk temuan bersama) dan tampilan ditolak pemilik. Infrastruktur siap tidak sama dengan aplikasi lengkap. INF-04 VERIFYING; G-07 belum lulus |
