@@ -1,6 +1,6 @@
 # COMMON-STANDARD — shared baseline for Latansa applications
 
-**Version 1.8.0 · 2026-12-12** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: in force; the overlays of §0.1 and §0.2 take precedence over the sections they name.
+**Version 1.9.0 · 2026-12-12** · Applies to **Kasir Latansa** and **Latansa Jogja** · Canonical copy: this file in the `kasir-latansa` repository · Status: in force; the overlays of §0.1 and §0.2 take precedence over the sections they name.
 
 This file owns everything the two applications share:
 - principles;
@@ -38,19 +38,22 @@ The owner rejected the visual design of both apps on 2026-12-11 (**VISUAL REJECT
 
 ### 0.2 Deployment-first overlay (2026-12-11)
 
-The owner chose to install both apps on the server before the frontend overhaul, so that the overhaul is reviewed on the real infrastructure. These rules take precedence over the sections they name and over §0.1 item 4 where they meet it.
+The owner chose to install both apps on the server before the frontend overhaul, so that the overhaul is reviewed on the real infrastructure. These rules take precedence over the sections they name and over §0.1 item 4 where they meet it. The owner's directive of 2026-12-12 ("backend completeness first") replaced the order of item 2: both backends are completed and independently re-verified before the first production deployment, and the infrastructure prepared in Phase 1 is kept as it is.
 
 1. **Language (all sections, every agent).** All owner-facing communication is Indonesian: answers, narration before, during and after tool use, task lists, progress updates, warnings, questions, checkpoints, final reports, messages between sessions and between agents, worker reports passed to the owner, owner-facing documents (`docs/STATUS.md`) and the application UI. Code, commands, identifiers, contracts, technical documents and tool output stay in their language and are explained in Indonesian when shown to the owner. Every delegated agent receives this rule.
-2. **Order.**
-   1. Shared infrastructure.
-   2. Kasir Latansa first install, then verification.
-   3. Latansa Jogja first install, then verification.
-   4. Controlled automatic deployment (item 4).
-   5. Backend Completeness Gate (item 8), per app.
-   6. Antigravity frontend overhaul.
-   7. The owner's visual acceptance (§0.1 item 4) **before operational go-live**.
+2. **Order (owner directive 2026-12-12, backend completeness first).**
+   1. Shared infrastructure, prepared in Phase 1 and kept as it is. Infrastructure readiness is not application completeness.
+   2. Reconciliation of the independent audit for both apps (item 8).
+   3. Both backends completed: Kasir Latansa and Latansa Jogja in parallel, with exactly one implementation writer per repository.
+   4. Regression tests completed.
+   5. Independent re-verification by a read-only reviewer.
+   6. Backend Completeness Gate (item 8), per app.
+   7. Kasir Latansa first install and verification, then Latansa Jogja, each under its own owner release and migration authorization.
+   8. Controlled automatic deployment (item 4).
+   9. Antigravity frontend overhaul.
+   10. The owner's final acceptance (§0.1 item 4) and operational go-live.
 
-   One build or deployment at a time (§12.4 item 3).
+   Remediation of the two apps runs in parallel; builds and deployments run one at a time (§12.4 item 3). Production-only gates (the post-deploy smoke G-07, hardware checks, the restore drill on the server) pass only after the deployment, never before. Infrastructure steps that do not block remediation, such as the owner's remaining Coolify credential steps, wait for release preparation.
 3. **Pre-acceptance installation.**
    - A first install before final acceptance is **pre-acceptance only**: no real business use, no staff accounts beyond the Owner, no synthetic or demo data in production (§12.6), and access restricted until the owner's final acceptance.
    - Restriction: Coolify HTTP Basic Auth on the app's route, with credentials the owner sets in the Coolify UI and keeps in a password manager; or the app stays stopped between reviews. Never credentials in chat, in a repository or in an agent's hands.
@@ -76,11 +79,14 @@ The owner chose to install both apps on the server before the frontend overhaul,
    - No image builds on the server or on the owner's laptop: images come from CI (§12.2).
 7. **Infrastructure agents (§12.7).** Within a phase the owner has authorized, the deployment coordinator session may change Coolify through the Coolify MCP, whose token has no root, delete or sensitive-read ability, and the VPS firewall through the Hostinger Connector. It never holds database credentials or production data (§12.10), never runs destructive operations, and reports every change. The domain's authoritative DNS is at Cloudflare, outside the agents' reach: DNS records are created by the owner.
 
-8. **Backend Completeness Gate (item 2, step 5).** Neither app is handed to the frontend overhaul until its backend is complete and independently verified:
+8. **Backend Completeness Gate (item 2, step 6).** Neither app is deployed to production or handed to the frontend overhaul until its backend is complete and independently verified:
    - **Scope.** Every approved business requirement of the app's product document (each BR rule and owner decision), and every essential addition the owner approved in writing, recorded there with its date. Nothing else enters by implication.
    - **Traceability.** A requirements matrix in the app's documents maps each requirement to its contract actions or routes, its server-side authorization, its persistence and audit, and its test IDs, with one status: DONE (implemented end to end on the server and tested), CUT (an owner-approved cut, with its date) or MISSING. The gate needs no MISSING.
    - **Completeness.** No dead menu, button or route: every contract action has a handler, server-side authorization and a test, and every business workflow runs end to end through the app's own services. Data integrity holds: the integrity command passes on realistic synthetic data, and the money, stock ledger, costing, numbering, idempotency and reconciliation invariants have tests.
    - **Independent verification.** A reviewer that did not implement the work (a read-only audit session or the second review) checks the matrix against the code, the tests and the running app. Each finding goes to the app's STATUS with a severity; every blocker is fixed and re-verified by that reviewer. Auditors stay read-only and are not interrupted; implementers do not repeat an audit in progress, they take its findings.
+   - **Independent audit intake (owner directive 2026-12-12).** Each finding is reconciled against the latest `main` and classified: confirmed and open, resolved with evidence, requires owner validation, approved mandatory functionality, optional enhancement, or false positive. Every confirmed defect and every approved mandatory requirement within scope is fixed with a regression test and closure evidence (finding ID, merge commit, test IDs). Only the owner may cut, defer or descope mandatory functionality; accounting, tax and approval rules and other business decisions are never invented, they go to the owner.
+   - **Further gate conditions.** No open high or medium security finding; money, stock and costing invariants and company or outlet isolation verified by tests; complete role and permission coverage; frontend integration contracts per page (request and response schema and validation rules) checked against the code by a test; database constraints, migrations, backup and recovery verified in isolated environments; owner decisions recorded. Green CI is evidence, not proof of completeness, and no test is weakened or skipped to pass.
+   - **Confidentiality.** Both repositories are public. Audit packages, vulnerability details and reproduction steps of unremediated findings stay in private storage outside Git; issues, pull requests, commits, tests and logs use neutral wording and opaque audit IDs.
    - **Result.** The app's STATUS shows the matrix summary and the independent report, and the owner is told the gate passed. The overhaul may then change screens and flows within §0.1 item 3, but drops no requirement; a backend regression reopens the gate.
 
 ## 1. Principles
@@ -1243,3 +1249,4 @@ The volume and scheduler entries Latansa Jogja had registered in §14 are now sh
 | 1.7.0 | 2026-12-11 | Owner's Phase 1 infrastructure authorization, deployment-first overlay (§0.2): Indonesian owner communication everywhere, install order, pre-acceptance installation with restricted access, one controlled deployment trigger, first-install bootstrap, project resource budgets with enforced limits kept apart from storage reservations and the Pranata UNY reservation, infrastructure agents and DNS at Cloudflare; header status corrected |
 | 1.7.1 | 2026-12-11 | §0.2 item 4: the owner's webhook decision recorded (one public GitHub event route on a dedicated hostname, setup callbacks through the tunnel, auto-deploy still off). No other rule changes. |
 | 1.8.0 | 2026-12-12 | §0.2: Backend Completeness Gate (item 8) before the frontend overhaul, with requirements traceability and independent verification (item 2 order); authenticated server-side smoke while Basic Auth restricts an app and the narrowest `TRUSTED_PROXIES` (item 3); sibling smoke checks skipped until the sibling's first deployment (item 5). |
+| 1.9.0 | 2026-12-12 | Owner directive "backend completeness first": §0.2 item 2 order (audit reconciliation, both backends completed in parallel with one writer per repository, regression, independent re-verification and the Backend Completeness Gate before the first production deployment; Phase 1 infrastructure kept as it is; production-only gates pass only after deployment); item 8 independent audit intake, further gate conditions and confidentiality of audit material. |
