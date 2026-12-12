@@ -120,6 +120,10 @@ final class ProductWriter
                 throw ValidationException::withMessages(['unit_id' => 'Satuan tidak bisa diubah setelah ada transaksi.']);
             }
         }
+        if ($locked->track_stock && ! $data['track_stock'] && self::holdsStock($locked->id)) {
+            // KASIR-GAP-014: switching tracking off would hide a balance from the ledger and the stock value.
+            throw ValidationException::withMessages(['track_stock' => self::HOLDS_STOCK]);
+        }
         $code = ($data['code'] ?? '') === '' ? $locked->code : $data['code'];
         self::guardCode($code, $locked->id);
         $barcodes = self::guardBarcodes($data['barcodes'], $locked->id);
@@ -193,9 +197,28 @@ final class ProductWriter
         return false;
     }
 
+    public const HOLDS_STOCK = 'Produk ini masih punya stok. Koreksi stoknya ke 0 lewat Hitung stok dulu.';
+
+    /**
+     * A balance that is not zero in any outlet (quantity or value). Takes the product FOR UPDATE first: that conflicts
+     * with the FOR KEY SHARE a new stock movement takes on the product through its foreign key, so the check sees
+     * every movement that committed before it and a later one waits for the caller's transaction.
+     */
+    public static function holdsStock(int $productId): bool
+    {
+        DB::select('SELECT 1 FROM products WHERE id = ? FOR UPDATE', [$productId]);
+
+        return DB::table('stock_balances')->where('product_id', $productId)
+            ->where(fn ($q) => $q->where('qty_milli', '!=', 0)->orWhere('value', '!=', 0))->exists();
+    }
+
     public static function toggle(User $user, Product $product): Product
     {
         $locked = Product::query()->whereKey($product->id)->lock('for no key update')->firstOrFail();
+        if ($locked->is_active && $locked->track_stock && self::holdsStock($locked->id)) {
+            // KASIR-GAP-014: an inactive product drops out of the stock list and value; correct it to 0 first.
+            throw ValidationException::withMessages(['product' => self::HOLDS_STOCK]);
+        }
         $locked->forceFill(['is_active' => ! $locked->is_active, 'updated_by' => $user->id, 'version' => $locked->version + 1])->save();
         Audit::record($locked->is_active ? 'product.activated' : 'product.deactivated', $locked, [], $locked->code);
         CatalogVersion::bump();

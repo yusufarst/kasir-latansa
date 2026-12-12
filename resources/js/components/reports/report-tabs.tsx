@@ -89,6 +89,16 @@ export type ReportData = {
         }[];
         low: number;
         totalValue: number | null;
+        excluded: {
+            productId: number;
+            code: string;
+            name: string;
+            unit: string;
+            qtyMilli: number;
+            reason: 'inactive' | 'untracked';
+            value: number | null;
+        }[];
+        excludedValue: number | null;
     };
     profit: {
         costing: { cost: number; profit: number; missingLines: number; missingProducts: number };
@@ -563,7 +573,8 @@ export function ReturnsTab({ report, can }: { report: ReportData['returns']; can
 }
 
 export function StockTab({ report, can }: { report: ReportData['stock']; can: ReportCan }) {
-    if (report.items.length === 0) return <ListEmpty message="Belum ada produk dengan stok terlacak." />;
+    if (report.items.length === 0 && report.excluded.length === 0)
+        return <ListEmpty message="Belum ada produk dengan stok terlacak." />;
     return (
         <>
             <Figures
@@ -631,7 +642,65 @@ export function StockTab({ report, can }: { report: ReportData['stock']; can: Re
                     </TotalBar>
                 )}
             </div>
+            {report.excluded.length > 0 && <ExcludedStock report={report} />}
         </>
+    );
+}
+
+const EXCLUDED_REASON: Record<'inactive' | 'untracked', string> = {
+    inactive: 'Nonaktif',
+    untracked: 'Stok tidak dilacak',
+};
+
+/** KASIR-GAP-014: balances the stock value leaves out, shown apart so nothing disappears from view. */
+function ExcludedStock({ report }: { report: ReportData['stock'] }) {
+    return (
+        <Section title="Di luar nilai stok" count={report.excluded.length}>
+            <p className="px-4 pt-3 text-sm text-muted-foreground">
+                Produk nonaktif atau yang stoknya tidak dilacak tapi masih punya saldo. Koreksi ke 0 lewat Hitung stok.
+            </p>
+            <DataList
+                rows={report.excluded}
+                from={1}
+                rowKey={(i) => i.productId}
+                caption="Stok di luar nilai stok"
+                columns={[
+                    {
+                        key: 'product',
+                        label: 'Produk',
+                        cell: (i) => (
+                            <span className="block">
+                                {i.name}
+                                <span className="block text-xs font-normal text-muted-foreground">{i.code}</span>
+                            </span>
+                        ),
+                    },
+                    { key: 'reason', label: 'Keterangan', cell: (i) => EXCLUDED_REASON[i.reason] },
+                    { key: 'qty', label: 'Stok', align: 'right', cell: (i) => formatQtyUnit(i.qtyMilli, i.unit) },
+                    ...(report.excludedValue !== null
+                        ? [
+                              {
+                                  key: 'value',
+                                  label: 'Nilai',
+                                  align: 'right' as const,
+                                  cell: (i: ReportData['stock']['excluded'][number]) =>
+                                      i.value === null ? '—' : formatMoney(i.value),
+                              },
+                          ]
+                        : []),
+                ]}
+                phoneRow={(i) => ({
+                    title: i.name,
+                    figure: formatQtyUnit(i.qtyMilli, i.unit),
+                    secondary: `${EXCLUDED_REASON[i.reason]} · ${i.code}`,
+                })}
+            />
+            {report.excludedValue !== null && (
+                <TotalBar label="Nilai di luar nilai stok">
+                    <span>{formatMoney(report.excludedValue)}</span>
+                </TotalBar>
+            )}
+        </Section>
     );
 }
 

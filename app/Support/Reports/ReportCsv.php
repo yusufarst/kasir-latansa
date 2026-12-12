@@ -211,6 +211,19 @@ final class ReportCsv
         if ($costing) {
             $rows[] = ['Nilai stok (Rp)', $report['totalValue']];
         }
+        if ($report['excluded'] !== []) {
+            // KASIR-GAP-014: balances of inactive or untracked products, apart from the stock value.
+            $rows[] = [];
+            $head = ['Kode', 'Produk nonaktif atau tidak dilacak', 'Satuan', 'Stok', 'Keterangan'];
+            $rows[] = $costing ? [...$head, 'Nilai (Rp)'] : $head;
+            foreach ($report['excluded'] as $i) {
+                $line = [$i['code'], $i['name'], $i['unit'], self::qty($i['qtyMilli']), $i['reason'] === 'inactive' ? 'Nonaktif' : 'Stok tidak dilacak'];
+                $rows[] = $costing ? [...$line, $i['value']] : $line;
+            }
+            if ($costing) {
+                $rows[] = ['Nilai di luar nilai stok (Rp)', $report['excludedValue']];
+            }
+        }
 
         return $rows;
     }

@@ -162,7 +162,7 @@ Rules are numbered BR-xx and referenced by tests ([06](06-TEST-SECURITY.md)). `r
 ### 6.7 Products and codes
 - **BR-19 Codes.** Product code (SKU) is unique, case-insensitive, generated when left empty (`P000123`). Barcodes are unique across all products and packs, stored exactly as scanned after trimming (leading zeros kept, case-sensitive), 1–64 printable characters, and may not equal another product's code. Lookup order: exact barcode, then exact product code. No fuzzy match for scans.
 - **BR-20** A product can be sold only if active, sellable and priced (> 0). Price changes affect future sales only; sale lines keep name, code, unit, price and cost snapshots.
-- **BR-21** Products and users are deactivated, never deleted, once referenced.
+- **BR-21** Products and users are deactivated, never deleted, once referenced. A product that still holds stock (a balance with a quantity or value other than 0 in any outlet) can be neither deactivated nor switched to untracked stock until a count brings it to 0, so every balance stays in the ledger and the stock value.
 - **BR-32 Quick registration (QREG).** Who registers an unknown barcode from Kasir, Terima or Hitung:
   - Admin Operasional and the Owner register it directly; Kasir needs a `products.quick_register` approval.
   - On the Kasir screen two fields are required: the selling price and **Jumlah di toko sekarang** (≥ 1, counting the units on the shelf and those the customer brings).
@@ -191,7 +191,7 @@ Period = WIB dates. Voided sales are excluded from every sales metric and listed
 - **Transaksi** = count of non-voided sales; **rata-rata per transaksi** = Σ grand totals ÷ transactions.
 - **Per metode** = Σ payments of non-voided sales − Σ refunds of returns, by method and date.
 - **HPP** = Σ cost of non-voided sale lines − Σ cost portions of restocked return lines; **laba kotor** = penjualan bersih − HPP (shown only if D-01 enables costing; lines with missing cost are flagged).
-- **Shift** figures use BR-09; **kas masuk/keluar** = cash movements of the shifts whose business date is in the period, Σ per reason and direction (equal to Σ cash in and cash out of those shifts); **stok menipis** = tracked, active, minimum > 0 and balance ≤ minimum; **nilai stok** = Σ balance values (costing only).
+- **Shift** figures use BR-09; **kas masuk/keluar** = cash movements of the shifts whose business date is in the period, Σ per reason and direction (equal to Σ cash in and cash out of those shifts); **stok menipis** = tracked, active, minimum > 0 and balance ≤ minimum; **nilai stok** = Σ balance values of active tracked products (costing only); balances of inactive or untracked products are listed apart as "Di luar nilai stok", and the two add up to every balance of the outlet.
 
 ## 7. Owner decisions
 

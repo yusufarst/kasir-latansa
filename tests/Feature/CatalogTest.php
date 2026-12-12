@@ -302,3 +302,32 @@ describe('FT-PROD-01 unit fixed after the first movement (KASIR-GAP-003)', funct
             ->and(auditEvents('product.updated')->last()->data)->toHaveKey('unit_id');
     });
 });
+
+describe('FT-PROD-01 no balance leaves the ledger (KASIR-GAP-014)', function () {
+    it('refuses to stop tracking or deactivate a product with a balance, and allows both at 0', function () {
+        $product = Product::factory()->create(['name' => 'Map plastik', 'unit_id' => $this->pcs, 'price' => 3_000])->fresh();
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $product->id, 'entered_qty_milli' => 4_000, 'unit_cost' => 2_000]]));
+        $version = $product->fresh()->version;
+        $audits = DB::table('audit_logs')->count();
+
+        $this->from("/products/{$product->id}/edit")->put("/products/{$product->id}", productPayload(['name' => $product->name, 'code' => $product->code, 'track_stock' => false, 'version' => $version, 'client_uuid' => null]))
+            ->assertSessionHasErrors(['track_stock' => 'Produk ini masih punya stok. Koreksi stoknya ke 0 lewat Hitung stok dulu.']);
+        $this->from('/products')->post("/products/{$product->id}/toggle")
+            ->assertSessionHasErrors(['product' => 'Produk ini masih punya stok. Koreksi stoknya ke 0 lewat Hitung stok dulu.']);
+        expect($product->fresh()->only(['track_stock', 'is_active', 'version']))->toBe(['track_stock' => true, 'is_active' => true, 'version' => $version])
+            ->and(DB::table('audit_logs')->count())->toBe($audits);
+
+        // A count to 0 leaves a COUNT movement in the ledger; then both are allowed.
+        $doc = StockCount::start($this->admin, $this->outlet, (string) Str::uuid(), null)->response['document_id'];
+        StockCount::upsert($this->admin, $this->outlet, $doc, ['client_uuid' => (string) Str::uuid(), 'product_id' => $product->id, 'counted_qty_milli' => 0]);
+        StockCount::post($this->admin, $this->outlet, $doc, (string) Str::uuid());
+        expect(DB::table('stock_balances')->where('product_id', $product->id)->first())->qty_milli->toBe(0)->value->toBe(0);
+
+        $this->post("/products/{$product->id}/toggle")->assertSessionHasNoErrors();
+        expect($product->fresh()->is_active)->toBeFalse();
+        $this->post("/products/{$product->id}/toggle")->assertSessionHasNoErrors();
+        $this->put("/products/{$product->id}", productPayload(['name' => $product->name, 'code' => $product->code, 'track_stock' => false, 'version' => $product->fresh()->version, 'client_uuid' => null]))
+            ->assertSessionHasNoErrors();
+        expect($product->fresh()->only(['track_stock', 'is_active']))->toBe(['track_stock' => false, 'is_active' => true]);
+    });
+});
