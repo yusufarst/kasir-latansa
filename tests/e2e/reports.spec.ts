@@ -88,6 +88,11 @@ async function seedActivity(page: Page): Promise<void> {
 
     await page.goto('/pos');
     const open = (await pageProps<PosProps>(page)).shift!;
+    // Kas masuk/keluar (KASIR-GAP-005): one movement each way, the second with a note.
+    const move = (direction: 'in' | 'out', amount: number, reason: string, note: string | null) =>
+        commit(page, `/shifts/${open.id}/cash-movements`, { client_uuid: uuid(), direction, amount, reason, note });
+    await move('in', 20_000, 'tambah_modal', null);
+    await move('out', 15_000, 'lainnya', 'Beli galon');
     await countShift(page, open.id, -5_000);
     await commit(page, `/shifts/${open.id}/close`, { client_uuid: uuid(), note: 'Uang di laci kurang' });
     await commit(page, '/shifts', { opening_float: 50_000, client_uuid: uuid() });
@@ -261,6 +266,7 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
                 'Produk',
                 'Pembayaran',
                 'Kasir & shift',
+                'Kas masuk/keluar',
                 'Retur & batal',
                 'Stok',
                 'Laba kotor',
@@ -506,6 +512,7 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
             'Produk',
             'Pembayaran',
             'Kasir & shift',
+            'Kas masuk/keluar',
             'Retur & batal',
             'Stok',
             'Laba kotor',
@@ -579,6 +586,25 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         await openTab(page, tabs, 'Kasir & shift', 'shifts');
         await expect(page.getByTestId('report-total')).toContainText('transaksi');
         await expect(page.locator('span:visible', { hasText: 'Kurang Rp 5.000' }).first()).toBeVisible();
+        await page.locator('a[data-action="RPT-DRILL"]:visible').first().click();
+        await expect(page).toHaveURL(/\/shifts\/\d+$/);
+        await page.goBack();
+
+        // Kas masuk/keluar (KASIR-GAP-005): Σ per reason, the notes listed, the CSV totals equal the screen; a row opens the shift.
+        await openTab(page, tabs, 'Kas masuk/keluar', 'cash');
+        const cashIn = int(await page.getByTestId('fig-cash-in').textContent());
+        const cashOut = int(await page.getByTestId('fig-cash-out').textContent());
+        expect(cashIn).toBeGreaterThanOrEqual(20_000);
+        expect(cashOut).toBeGreaterThanOrEqual(15_000);
+        await expect(page.getByRole('region', { name: 'Per alasan' })).toContainText('Tambah modal');
+        await expect(page.getByRole('region', { name: 'Daftar catatan' })).toContainText('Beli galon');
+        const cashCsv = await page.request.get(
+            (await page.getByRole('link', { name: 'Unduh CSV' }).getAttribute('href'))!,
+        );
+        const cashLines = (await cashCsv.text()).split('\r\n');
+        expect(cashLines).toContain(`Total kas masuk;;;${cashIn}`);
+        expect(cashLines).toContain(`Total kas keluar;;;${cashOut}`);
+        await page.screenshot(shot('laporan-kas', project));
         await page.locator('a[data-action="RPT-DRILL"]:visible').first().click();
         await expect(page).toHaveURL(/\/shifts\/\d+$/);
         await page.goBack();
@@ -788,6 +814,7 @@ test.describe('E2E-OPS-01 Beranda operasional', () => {
             'Produk',
             'Pembayaran',
             'Kasir & shift',
+            'Kas masuk/keluar',
             'Retur & batal',
             'Stok',
         ]);

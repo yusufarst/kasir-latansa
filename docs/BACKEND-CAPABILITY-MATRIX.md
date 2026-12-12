@@ -400,7 +400,7 @@ Roles are computed from `contracts/permissions.json` with feature flags at their
 | Action ID | Label | Type | Permission | Roles | Route(s) / client handler | Effect | Tests |
 |---|---|---|---|---|---|---|---|
 | `RPT-PERIOD` | Periode | filter | `reports.view` | `owner`, `admin` | `reports.index` | GET with from and to | `E2E-RPT-01`, `FT-RPT-01` |
-| `RPT-TAB` | Ringkasan / Produk / Pembayaran / Kasir & shift / Retur & batal / Stok / Laba kotor | nav | `reports.view` | `owner`, `admin` | `reports.index` | GET with tab | `E2E-RPT-01`, `FT-RPT-01` |
+| `RPT-TAB` | Ringkasan / Produk / Pembayaran / Kasir & shift / Kas masuk/keluar / Retur & batal / Stok / Laba kotor | nav | `reports.view` | `owner`, `admin` | `reports.index` | GET with tab | `E2E-RPT-01`, `FT-RPT-01` |
 | `RPT-OUTLET` | Outlet | filter | `reports.view` | `owner`, `admin` | `reports.index` | GET with outlet | `FT-ACL-02` |
 | `RPT-EXPORT` | Unduh CSV | button | `reports.view` | `owner`, `admin` | `reports.export` | CSV download (UTF-8 with BOM, semicolon separated for Excel id-ID) | `FT-RPT-01` |
 | `RPT-PRINT` | Cetak | button | `reports.view` | `owner`, `admin` | `client:print` | browser print with the print stylesheet | `E2E-RPT-01` |

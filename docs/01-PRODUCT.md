@@ -84,7 +84,7 @@ Classes: **MUST-P1** core, never cut · **MUST-P2** in the release unless the de
 | CAP-47 | Recipes/BOM deducting ingredients on sale | OUT | — | — | M | ATK retail sells finished goods (owner, 2026-12-04) |
 | CAP-48 | Camera barcode scanning on phones | NEXT | Medium | M | I | Prioritise if the storeroom has no scanner |
 | CAP-49 | Home "today": net sales, transactions, payment mix, open shifts, attention list | MUST-P1 | High / daily | S | I, H | Meaningful numbers, no vanity charts; setup checklist is P2 |
-| CAP-50 | Reports: sales by day, products and best sellers, payments, cashiers and shifts, returns and voids, stock and low stock | MUST-P1 | High | M | H | Definitions BR-30 |
+| CAP-50 | Reports: sales by day, products and best sellers, payments, cashiers and shifts, cash in and out by reason, returns and voids, stock and low stock | MUST-P1 | High | M | H | Definitions BR-30 |
 | CAP-51 | Cost (HPP) and gross profit, moving average | MUST-P1 | High | M | H, M | Cost data captured regardless (BR-15) |
 | CAP-52 | Report print and CSV export | MUST-P2 | Medium | S | I | Owner likely uses Excel [A] |
 | CAP-53 | Expenses module | NEXT | Medium | M | H | Shift cash-out reasons cover drawer expenses |
@@ -191,7 +191,7 @@ Period = WIB dates. Voided sales are excluded from every sales metric and listed
 - **Transaksi** = count of non-voided sales; **rata-rata per transaksi** = Σ grand totals ÷ transactions.
 - **Per metode** = Σ payments of non-voided sales − Σ refunds of returns, by method and date.
 - **HPP** = Σ cost of non-voided sale lines − Σ cost portions of restocked return lines; **laba kotor** = penjualan bersih − HPP (shown only if D-01 enables costing; lines with missing cost are flagged).
-- **Shift** figures use BR-09; **stok menipis** = tracked, active, minimum > 0 and balance ≤ minimum; **nilai stok** = Σ balance values (costing only).
+- **Shift** figures use BR-09; **kas masuk/keluar** = cash movements of the shifts whose business date is in the period, Σ per reason and direction (equal to Σ cash in and cash out of those shifts); **stok menipis** = tracked, active, minimum > 0 and balance ≤ minimum; **nilai stok** = Σ balance values (costing only).
 
 ## 7. Owner decisions
 

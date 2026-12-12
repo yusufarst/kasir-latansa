@@ -101,6 +101,7 @@ const REPORT_SUBS: NavSub[] = [
     reportSub('Produk', 'products'),
     reportSub('Pembayaran', 'payments'),
     reportSub('Kasir & shift', 'shifts'),
+    reportSub('Kas masuk/keluar', 'cash'),
     reportSub('Retur & batal', 'returns'),
     reportSub('Stok', 'stock'),
     reportSub('Laba kotor', 'profit', 'reports.costing'),
