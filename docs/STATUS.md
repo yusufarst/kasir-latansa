@@ -182,7 +182,7 @@ Run sebelumnya (`d045718`) juga 5 gagal, tetapi 2 di antaranya karena kesalahan 
 **Kontrak data Beranda (VS16-D, #26):**
 - [DASHBOARD-DATA-CONTRACTS](DASHBOARD-DATA-CONTRACTS.md) dan contoh `contracts/dashboard.example.json`.
 - FT-RPT-04 membandingkan props asli dengan contoh. Uji ini langsung menemukan satu selisih: item selisih kas Admin Operasional membawa `total` yang belum ada di contoh. Contoh dan dokumen sudah dilengkapi; kodenya benar.
-- Registri kemampuan `BACKEND-CAPABILITY-MATRIX`: 46 layar, 274 aksi, 121 route, 0 celah.
+- Registri kemampuan `BACKEND-CAPABILITY-MATRIX`: 46 layar, 274 aksi, 121 route, 0 celah. *Koreksi 2026-12-12 (KASIR-DEF-001): angka ini tidak memisahkan potongan dan belum memeriksa frontend. Angka sekarang: 278 aksi (276 tampil di frontend, 2 dipotong), 122 route di kontrak (121 terdaftar, 1 dipotong); daftar potongan resmi ada di `contracts/cuts.json`.*
 
 **Logo privat:** tidak disediakan di sesi cloud dan tidak dimasukkan ke repo. Jalur injeksi aman ada di [PREVIEW-GUIDE](PREVIEW-GUIDE.md). Branding **tidak** dinyatakan lulus.
 

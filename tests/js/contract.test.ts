@@ -1,50 +1,38 @@
-// FT-CONTRACT-01 (Vitest part, docs/06 §4): every action ID the front end renders exists in
-// contracts/actions.json, and every contract action handled on the device (target client:…) is
-// registered in the front end. NOT_YET_BUILT only shrinks; built entries must be removed from it.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+// FT-CONTRACT-01 (Vitest part, docs/06 §4), both ways (KASIR-DEF-001): every action ID the front end renders
+// exists in contracts/actions.json, and every contract action is rendered by the front end unless it is an
+// official cut in contracts/cuts.json, which is rendered nowhere. The route side (every contract route is
+// registered, except cut routes) is the Pest part in tests/Feature/ContractTest.php.
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { cuts, renderedActions } from '../../scripts/frontend-actions.mjs';
+
 type Action = { id: string; target: string; scr: string };
 
-const NOT_YET_BUILT: string[] = [];
-
 const root = new URL('../../', import.meta.url).pathname;
-const contract = JSON.parse(readFileSync(join(root, 'contracts/actions.json'), 'utf8')) as { actions: Action[] };
+const contract = JSON.parse(readFileSync(join(root, 'contracts/actions.json'), 'utf8')) as {
+    actions: Action[];
+    routes: Record<string, unknown>;
+};
 const ids = new Set(contract.actions.map((a) => a.id));
-
-function files(dir: string): string[] {
-    return readdirSync(dir).flatMap((name) => {
-        const path = join(dir, name);
-        return statSync(path).isDirectory() ? files(path) : /\.(tsx?|blade\.php)$/.test(name) ? [path] : [];
-    });
-}
-
-const sources = [...files(join(root, 'resources/js')), ...files(join(root, 'resources/views'))]
-    .filter((f) => !f.includes('/routes/') && !f.includes('/actions/') && !f.includes('/wayfinder/'))
-    .map((f) => readFileSync(f, 'utf8'))
-    .join('\n');
-
-const used = new Set(
-    [...sources.matchAll(/\b(?:data-action|closeAction|action)(?:=|:\s?)["']([A-Z0-9]+(?:-[A-Z0-9]+)+)["']/g)].map(
-        (m) => m[1],
-    ),
-);
+const used = renderedActions();
+const cutActions = new Set(cuts().flatMap((c) => c.actions));
+const cutRoutes = cuts().flatMap((c) => c.routes);
 
 describe('FT-CONTRACT-01 front end', () => {
     it('renders only action IDs that exist in the contract', () => {
         expect([...used].filter((id) => !ids.has(id))).toEqual([]);
     });
 
-    it('registers every client handler of the contract, except those not yet built', () => {
-        const client = contract.actions.filter((a) => a.target.split('|').some((t) => t.trim().startsWith('client:')));
-        for (const action of client) {
-            if (NOT_YET_BUILT.includes(action.id)) {
-                expect(used.has(action.id), `${action.id} is built: remove it from NOT_YET_BUILT`).toBe(false);
-            } else {
-                expect(used.has(action.id), `${action.id} (${action.target}) is not registered`).toBe(true);
-            }
-        }
-        expect(NOT_YET_BUILT.filter((id) => !ids.has(id))).toEqual([]);
+    it('renders every contract action except the official cuts (KASIR-DEF-001)', () => {
+        const missing = contract.actions.filter((a) => !cutActions.has(a.id) && !used.has(a.id)).map((a) => a.id);
+        expect(missing, 'contract actions with no control in resources/js').toEqual([]);
+    });
+
+    it('renders no cut action, and every cut names contract actions and routes', () => {
+        expect([...cutActions].filter((id) => used.has(id)), 'built: remove it from contracts/cuts.json').toEqual([]);
+        expect([...cutActions].filter((id) => !ids.has(id))).toEqual([]);
+        expect(cutRoutes.filter((r) => !(r in contract.routes))).toEqual([]);
     });
 });

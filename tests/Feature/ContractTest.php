@@ -10,9 +10,12 @@ use Illuminate\Support\Str;
  * removed from its list, and the release gate (G-05) requires every list to be empty except P2 cuts.
  */
 
-// P2 cut (VS13, docs/08 §5 item 4): the outlet switcher (CAP-06) only matters with several outlets;
-// D-02 defaults to one. It is listed in the release notes (G-05).
-const NOT_YET_BUILT_ROUTES = ['outlet.switch'];
+// Official cuts (docs/08 §5, release notes G-05) come from contracts/cuts.json, the one list the front-end gate
+// and the capability matrix read too (KASIR-DEF-001). Today: the outlet switcher (CAP-06), item 4.
+define('NOT_YET_BUILT_ROUTES', array_values(array_merge(...array_map(
+    fn (array $cut) => $cut['routes'],
+    json_decode((string) file_get_contents(dirname(__DIR__, 2).'/contracts/cuts.json'), true, flags: JSON_THROW_ON_ERROR)['cuts'],
+))));
 
 const NOT_YET_BUILT_SCREENS = [
 ];

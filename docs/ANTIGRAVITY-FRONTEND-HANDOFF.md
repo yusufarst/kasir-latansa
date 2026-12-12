@@ -75,7 +75,7 @@ flowchart TB
 - **Laporan** accepts the same presets (`period`) and explicit `from`/`to`.
 - **Pengguna** works and shows each approver's PIN state correctly (REV-09).
 - **Preview**: reliable start, correct public origin, rich demo data (REV-13, REV-14).
-- **Capability matrix**: 46 screens, 274 actions, 121 routes, no untested action, no orphan route; the four `HW-*` items are manual device checks.
+- **Capability matrix** (counts as generated; corrected by KASIR-DEF-001): 46 screens, 278 actions of which 276 are rendered and 2 cut, 122 contract routes of which 121 are registered and 1 cut (`contracts/cuts.json`), no untested action, no orphan route; the four `HW-*` items are manual device checks. FT-CONTRACT-01 fails when a contract action other than a cut has no control in `resources/js`.
 
 ## 6. Known frontend work (from the register)
 

@@ -19,7 +19,7 @@ P2 built in VS13: discount with approval, split payment, quick registration at s
 |---|---|---|---|
 | Item 4: CAP-06 outlet switcher | `SHELL-OUTLET-SWITCH` and the route `outlet.switch`; the report filter `RPT-OUTLET` | D-02 defaults to one outlet; the switcher and the filter only appear with several | Schema and authorization stay outlet-scoped. A second outlet needs this feature first |
 
-No other P2 item was cut. FT-CONTRACT-01 lists the same cut (`tests/Feature/ContractTest.php`).
+No other P2 item was cut. The machine-readable list is `contracts/cuts.json`: FT-CONTRACT-01 (`tests/Feature/ContractTest.php`, `tests/js/contract.test.ts`) and the capability matrix read it, so a cut is marked DIPOTONG there and never counted as built.
 
 ## Known limits
 
