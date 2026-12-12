@@ -5,6 +5,7 @@ use App\Models\User;
 use App\Support\ApiError;
 use App\Support\Approvals\Approvals;
 use App\Support\Catalog\ReferenceData;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -118,6 +119,18 @@ describe('FT-APPR-01', function () {
         $check(fn () => $this->admin->forceFill(['is_active' => false])->save(), fn () => $this->admin->forceFill(['is_active' => true])->save());
         $check(fn () => $this->admin->forceFill(['role' => 'cashier'])->save(), fn () => $this->admin->forceFill(['role' => 'admin'])->save());
         $check(fn () => $this->admin->outlets()->detach($this->outlet->id), fn () => $this->admin->outlets()->attach($this->outlet->id));
+    });
+
+    it('refuses a token whose approver no longer exists with APPROVAL_INVALID, not a server error', function () {
+        $token = approve($this->kasir, $this->admin)->assertOk()->json('token');
+        // The database keeps an approval's approver (restrict on delete); the row can only go missing outside the app.
+        expect(fn () => DB::transaction(fn () => DB::table('users')->where('id', $this->admin->id)->delete()))->toThrow(QueryException::class);
+        DB::statement('SET session_replication_role = replica');
+        DB::table('users')->where('id', $this->admin->id)->delete();
+        DB::statement('SET session_replication_role = DEFAULT');
+
+        expect(consume($token, $this->kasir, $this->outlet->id))->toBe('APPROVAL_INVALID')
+            ->and(DB::table('approvals')->whereNotNull('used_at')->count())->toBe(0);
     });
 
     it('refuses an expired token', function () {

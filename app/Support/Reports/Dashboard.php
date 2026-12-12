@@ -4,6 +4,7 @@ namespace App\Support\Reports;
 
 use App\Enums\Role;
 use App\Models\User;
+use App\Support\Backup\BackupStatus;
 use App\Support\Permissions;
 use App\Support\Shifts\ShiftCash;
 use Carbon\CarbonImmutable;
@@ -182,6 +183,7 @@ final class Dashboard
     private function attention(string $from, string $to, int $voided, array $cash): array
     {
         return array_values(array_filter([
+            $this->backupQueue(),
             $this->cashQueue($from, $to, $cash),
             ...$this->stockQueues('negative'),
             $this->voidsQueue($from, $to, $voided),
@@ -190,6 +192,20 @@ final class Dashboard
             $this->productQueue('noprice'),
             $this->noPinQueue(),
         ]));
+    }
+
+    /**
+     * HOME-ATTN-BACKUP (docs/09 §6.4, §11): the warnings of Backup & Pemulihan in one item, for the holder of
+     * backup.manage only, read from BackupStatus so both screens always agree; it opens Backup & Pemulihan.
+     */
+    private function backupQueue(): ?array
+    {
+        if (! Permissions::has($this->user, 'backup.manage')) {
+            return null;
+        }
+        $warnings = (new BackupStatus)->summary()['warnings'];
+
+        return $warnings === [] ? null : ['id' => 'HOME-ATTN-BACKUP', 'count' => count($warnings), 'warnings' => $warnings, 'route' => 'admin.backup.index', 'params' => []];
     }
 
     private function cashQueue(string $from, string $to, array $cash): ?array

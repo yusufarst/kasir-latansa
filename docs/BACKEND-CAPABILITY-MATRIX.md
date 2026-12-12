@@ -9,7 +9,7 @@ This document maps every screen action in `contracts/actions.json` to the backen
 | Item | Count |
 |---|---|
 | Screens | 46 |
-| Actions | 274 |
+| Actions | 275 |
 | Routes | 121 (110 non-system) |
 | Actions without tests | 0 |
 | Test IDs not found in test sources | 0 |
@@ -111,6 +111,7 @@ Roles are computed from `contracts/permissions.json` with feature flags at their
 | `HOME-ATTN-UNPRICED` | {n} produk belum ada harga jual | link | `products.view` | `owner`, `admin` | `products.index` | GET filter=unpriced | `E2E-RPT-01`, `FT-PROD-02` |
 | `HOME-ATTN-COUNT` | Hitung stok menunggu posting | link | `stock.count` | `owner`, `admin` | `stock.counts.show` | GET | `E2E-INV-02` |
 | `HOME-ATTN-NOPIN` | {n} penyetuju belum membuat PIN | link | `users.manage` | `owner` | `admin.users.index` | GET with nopin=1 | `E2E-ADMIN-01` |
+| `HOME-ATTN-BACKUP` | {n} peringatan backup | link | `backup.manage` | `owner` | `admin.backup.index` | GET | `E2E-RPT-01`, `FT-RPT-02` |
 | `HOME-ATTN-COST` | {n} produk HPP belum lengkap | link | `reports.costing` | `owner` | `reports.index` | GET tab=profit | `FT-RPT-01` |
 | `HOME-OPEN-SHIFT` | Shift berjalan: {outlet} · Shift {nama} · {kasir} sejak {jam}, kas seharusnya | link | `shift.manage` | `owner`, `admin` | `shifts.show` | GET | `E2E-SHIFT-01` |
 | `HOME-SHIFT-MORE` | Shift | link | `shift.manage` | `owner`, `admin` | `shifts.index` | GET | `E2E-SHIFT-01` |
@@ -639,7 +640,7 @@ No actions.
 | `admin.users.reset-password` | POST | `/admin/users/{user}/reset-password` | `users.manage` | `owner` | P1 | `USR-RESET` |
 | `admin.users.toggle` | POST | `/admin/users/{user}/toggle` | `users.manage` | `owner` | P1 | `USR-TOGGLE` |
 | `admin.audit.index` | GET | `/admin/audit` | `audit.view` | `owner` | P1 | `ADM-AUDIT`, `AUD-FILTER`, `AUD-MORE`, `CMDK-NAV`, `SHELL-NAV-SUB` |
-| `admin.backup.index` | GET | `/admin/backup` | `backup.manage` | `owner` | P1 | `ADM-BACKUP` |
+| `admin.backup.index` | GET | `/admin/backup` | `backup.manage` | `owner` | P1 | `ADM-BACKUP`, `HOME-ATTN-BACKUP` |
 | `admin.backup.store` | POST | `/admin/backup` | `backup.manage` | `owner` | P1 | `BKP-NOW` |
 | `admin.backup.link` | POST | `/admin/backup/{run}/link` | `backup.manage` | `owner` | P1 | `BKP-DOWNLOAD`, `BKP-SAVE` |
 | `admin.backup.download` | GET | `/admin/backup/{run}/download` | `backup.manage` | `owner` | P1 | `BKP-DOWNLOAD`, `BKP-SAVE` |

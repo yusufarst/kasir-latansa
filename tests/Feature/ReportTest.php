@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\Shift;
 use App\Models\Unit;
 use App\Models\User;
+use App\Support\Backup\BackupKey;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Reports\DateRange;
 use App\Support\Stock\Receiving;
@@ -189,7 +190,8 @@ describe('FT-RPT-02', function () {
             ->and($page['openShifts'])->toHaveCount(1)->and($page['openShifts'][0]['expectedCash'])->toBe(18_000 + 5_000 + 10_000 + 7_000 - 5_000);
 
         $items = collect($page['attention'])->keyBy('id');
-        expect($items->keys()->all())->toBe(['HOME-ATTN-CASH', 'HOME-ATTN-VOIDS', 'HOME-ATTN-LOW', 'HOME-ATTN-NOPIN'])
+        // A fresh install also carries the backup warnings (HOME-ATTN-BACKUP, most serious first).
+        expect($items->keys()->all())->toBe(['HOME-ATTN-BACKUP', 'HOME-ATTN-CASH', 'HOME-ATTN-VOIDS', 'HOME-ATTN-LOW', 'HOME-ATTN-NOPIN'])
             ->and($items['HOME-ATTN-CASH']['route'])->toBe('shifts.show')
             ->and($items['HOME-ATTN-VOIDS']['count'])->toBe(1);
         $low = $this->actingAs($this->owner)->getJson('/stock?filter=low')->json('total');
@@ -516,6 +518,58 @@ function dashboardShapeDiff(mixed $example, mixed $actual, string $path = '$', b
 
     return $type($example) === $type($actual) ? [] : ["$path: expected {$type($example)}, got {$type($actual)}"];
 }
+
+/*
+ * HOME-ATTN-BACKUP (KASIR-GAP-001, docs/09 §6.4): the Backup & Pemulihan warnings reach the Owner's Beranda
+ * as one attention item that lists them and opens Backup & Pemulihan; nobody without backup.manage sees it.
+ */
+describe('FT-RPT-02 backup attention (HOME-ATTN-BACKUP)', function () {
+    function backupItem(User $user): ?array
+    {
+        $attention = test()->actingAs($user)->get('/dashboard')->assertOk()->viewData('page')['props']['attention'] ?? [];
+
+        return collect($attention)->firstWhere('id', 'HOME-ATTN-BACKUP');
+    }
+
+    function backupRunAt(string $status, string $finishedUtc): void
+    {
+        DB::table('backup_runs')->insert([
+            'uuid' => (string) Str::uuid(), 'kind' => 'daily', 'status' => $status, 'queued_at' => $finishedUtc, 'started_at' => $finishedUtc,
+            'finished_at' => $finishedUtc, 'file_name' => $status === 'VERIFIED' ? 'kasir-latansa_aaaaaaaa_'.Str::random(8).'_daily.klb' : null,
+            'size' => $status === 'VERIFIED' ? 1000 : null, 'sha256' => $status === 'VERIFIED' ? str_repeat('b', 64) : null,
+            'key_id' => 'abcdef0123456789', 'failure_reason' => $status === 'FAILED' ? 'DISK_LOW' : null,
+        ]);
+    }
+
+    it('lists every backup warning of a fresh install for the Owner and opens Backup & Pemulihan', function () {
+        atWib('2026-12-05 15:00');
+
+        expect(backupItem($this->owner))->toBe([
+            'id' => 'HOME-ATTN-BACKUP', 'count' => 4, 'warnings' => ['NO_KEY', 'BACKUP_OVERDUE', 'EXTERNAL_OVERDUE', 'WORKER_STALE'],
+            'route' => 'admin.backup.index', 'params' => [],
+        ])->and(backupItem($this->admin))->toBeNull()->and(backupItem($this->kasir))->toBeNull();
+    });
+
+    it('shows a failed backup on the next load and drops it once a later backup is verified', function () {
+        atWib('2026-12-05 15:00'); // 08:00 UTC
+        $params = BackupKey::newParameters();
+        $public = BackupKey::publicKey(BackupKey::keyPair(BackupKey::generateCode(), $params));
+        DB::table('backup_keys')->insert(['key_id' => BackupKey::keyId($public), 'public_key' => DB::raw("decode('".bin2hex($public)."', 'hex')"),
+            'salt' => DB::raw("decode('".bin2hex($params['salt'])."', 'hex')"), 'opslimit' => $params['opslimit'], 'memlimit' => $params['memlimit'],
+            'active' => true, 'created_by' => $this->owner->id, 'created_at' => '2026-12-01 00:00:00']);
+        backupRunAt('VERIFIED', '2026-12-05 02:30:00');
+        $run = DB::table('backup_runs')->value('id');
+        DB::table('backup_transfers')->insert(['backup_run_id' => $run, 'user_id' => $this->owner->id, 'method' => 'FSA', 'stage' => 'FILE_VERIFIED', 'created_at' => '2026-12-03 10:00:00']);
+        DB::table('ops_status')->insert(['id' => 1, 'last_heartbeat_at' => '2026-12-05 07:59:00', 'worker_version' => 'abc123', 'backups_free_bytes' => 600, 'backups_total_bytes' => 1000]);
+        expect(backupItem($this->owner))->toBeNull();
+
+        backupRunAt('FAILED', '2026-12-05 05:00:00');
+        expect(backupItem($this->owner))->toMatchArray(['count' => 1, 'warnings' => ['BACKUP_FAILED']]);
+
+        backupRunAt('VERIFIED', '2026-12-05 07:00:00');
+        expect(backupItem($this->owner))->toBeNull();
+    });
+});
 
 describe('FT-RPT-04 Beranda data contract (VS16-D)', function () {
     it('keeps the shape of contracts/dashboard.example.json for the Owner and Admin Operasional', function () {
