@@ -43,11 +43,24 @@ test.describe('E2E-UI-01 shell', () => {
 
             // Skip link, then the account page as the landing fallback until start pages exist.
             await expect(page).toHaveTitle(/ · Kasir Latansa$/);
-            // FT-BRAND-01: without a provisioned logo the sidebar (top bar on phones) shows the wordmark.
+            // FT-BRAND-01: without a provisioned logo the brand is the wordmark, or the "K" mark on the collapsed
+            // rail, never an image. The Kasir lands on the POS, whose phone top bar shows the screen title: there
+            // the wordmark is checked in the menu drawer.
             await expect(page.locator('img[src*="/media/brand/"]')).toHaveCount(0);
-            await expect(
-                page.getByText('Kasir Latansa', { exact: true }).filter({ visible: true }).first(),
-            ).toBeVisible();
+            if (role === 'cashier' && info.project.name === 'phone') {
+                await page.locator('[data-action="SHELL-MENU-SHEET"]:visible').first().click();
+                await expect(page.getByRole('dialog').getByText('Kasir Latansa', { exact: true })).toBeVisible();
+                await page.keyboard.press('Escape');
+                await expect(page.getByRole('dialog')).toHaveCount(0);
+            } else {
+                await expect(
+                    page
+                        .getByText('Kasir Latansa', { exact: true })
+                        .or(page.locator('[aria-label="Kasir Latansa"]'))
+                        .filter({ visible: true })
+                        .first(),
+                ).toBeVisible();
+            }
             await expectNoDeadControls(page);
             await expectAccessible(page);
             if (info.project.name === 'phone') await expectPhoneLayout(page);

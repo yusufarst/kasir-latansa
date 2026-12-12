@@ -258,7 +258,8 @@ test.describe('VS2 catalog', () => {
         await expect(page.getByRole('combobox', { name: 'Kategori' }).locator('option:checked')).toHaveText(category);
         await expect(page.getByLabel('Nama produk')).toHaveValue(names.c);
         await expect(page.getByRole('list', { name: 'Daftar barcode' }).getByText(`${code}3`)).toBeVisible();
-        await expect(page).toHaveURL(/\/products\/create$/);
+        // Still the new-product form, with the unit and category "Simpan & tambah lagi" carried: the dialog never left it.
+        await expect(page).toHaveURL(/\/products\/create(\?.*)?$/);
         await clearToasts(page);
         await save(page);
 
