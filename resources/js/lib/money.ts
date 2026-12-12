@@ -1,5 +1,8 @@
 // Whole-rupiah arithmetic mirroring App\Support\Money (BR-01, docs/03 §8). Display only: the server recomputes.
 
+/** The largest amount any money input takes, as App\Support\Money::MAX (docs/03 §12, KASIR-DEF-009). */
+export const MAX_MONEY = 999_999_999;
+
 /** round(a × b ÷ c), half away from zero, with exact BigInt arithmetic. */
 export function mulDiv(a: number | bigint, b: number | bigint, c: number | bigint): number {
     const n = BigInt(a) * BigInt(b);

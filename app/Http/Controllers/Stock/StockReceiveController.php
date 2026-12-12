@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Stock;
 
 use App\Support\Catalog\QuickRegistration;
+use App\Support\Money;
 use App\Support\OutletContext;
 use App\Support\Permissions;
 use App\Support\Stock\Receiving;
@@ -48,7 +49,7 @@ class StockReceiveController
             'lines.*.product_id' => ['required', 'integer', 'min:1'],
             'lines.*.pack_id' => ['nullable', 'integer', 'min:1'],
             'lines.*.entered_qty_milli' => ['required', 'integer', 'min:1', 'max:'.Receiving::MAX_QTY_MILLI],
-            'lines.*.unit_cost' => ['nullable', 'integer', 'min:0', 'max:999999999'],
+            'lines.*.unit_cost' => ['nullable', 'integer', 'min:0', 'max:'.Money::MAX],
         ], [
             'lines.required' => 'Tambahkan minimal satu produk.',
             'lines.*.entered_qty_milli.*' => 'Jumlah tidak valid.',

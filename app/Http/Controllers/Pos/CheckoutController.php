@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Pos;
 
+use App\Support\Money;
 use App\Support\OutletContext;
 use App\Support\Sales\Checkout;
 use Illuminate\Http\JsonResponse;
@@ -26,16 +27,16 @@ class CheckoutController
             'lines' => ['required', 'array', 'min:1', 'max:200'],
             'lines.*.product_id' => ['required', 'integer', 'min:1'],
             'lines.*.qty_milli' => ['required', 'integer', 'min:1', 'max:99999000'],
-            'lines.*.expected_price' => ['required', 'integer', 'min:1', 'max:999999999'],
+            'lines.*.expected_price' => ['required', 'integer', 'min:1', 'max:'.Money::MAX],
             'payments' => ['required', 'array', 'min:1', 'max:5'],
             'payments.*.payment_method_id' => ['required', 'integer', 'min:1'],
-            'payments.*.amount' => ['nullable', 'integer', 'min:1', 'max:999999999'],
-            'payments.*.tendered' => ['nullable', 'integer', 'min:1', 'max:999999999'],
+            'payments.*.amount' => ['nullable', 'integer', 'min:1', 'max:'.Money::MAX],
+            'payments.*.tendered' => ['nullable', 'integer', 'min:1', 'max:'.Money::MAX],
             'payments.*.reference' => ['nullable', 'string', 'max:60'],
             // CAP-22: a transaction discount, `percent` in basis points (1250 = 12,5 %); the amount is the server's.
             'discount' => ['nullable', 'array'],
             'discount.type' => ['required_with:discount.value', Rule::in(['amount', 'percent'])],
-            'discount.value' => ['required_with:discount.type', 'integer', 'min:1', 'max:999999999'],
+            'discount.value' => ['required_with:discount.type', 'integer', 'min:1', 'max:'.Money::MAX],
             'approval_token' => ['nullable', 'string', 'max:128'],
         ], [
             'lines.required' => 'Keranjang masih kosong.',

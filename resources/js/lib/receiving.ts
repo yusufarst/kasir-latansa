@@ -3,12 +3,12 @@
 // thousandths and money integer rupiah; the server recomputes base quantities, values and the number (CS-06).
 
 import type { CatalogPack, CatalogProduct } from '@/lib/catalog';
-import { mulDiv } from '@/lib/money';
+import { MAX_MONEY, mulDiv } from '@/lib/money';
 import { isWholeQty, parseQty, qtyToInput } from '@/lib/qty';
 
 /** Mirrors App\Support\Stock\Receiving::MAX_QTY_MILLI and the unit cost bound of the store request. */
 export const MAX_QTY_MILLI = 99_999_000;
-export const MAX_UNIT_COST = 999_999_999;
+export const MAX_UNIT_COST = MAX_MONEY;
 export const MAX_LINES = 200;
 
 export type ReceiveLine = {

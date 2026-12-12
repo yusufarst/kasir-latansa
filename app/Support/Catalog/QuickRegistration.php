@@ -13,6 +13,7 @@ use App\Support\Audit;
 use App\Support\BusinessTime;
 use App\Support\Commit;
 use App\Support\CommitResult;
+use App\Support\Money;
 use App\Support\Numbering;
 use App\Support\Permissions;
 use App\Support\Qty;
@@ -50,7 +51,7 @@ final class QuickRegistration
     /** The screen the request comes from: it decides the price rule, the opening count and the needed permission. */
     public const CONTEXTS = ['pos' => 'pos.sell', 'receive' => 'stock.receive', 'count' => 'stock.count'];
 
-    public const MAX_PRICE = 999_999_999_999;
+    public const MAX_PRICE = Money::MAX;
 
     /**
      * @param  array{client_uuid: string, mode: string, context: string, code: string, product_id: ?int, pack_id: ?int, name: ?string, unit_id: ?int,

@@ -5,7 +5,7 @@
 // basis points (percent × 100: 12,5 % = 1250), so it stays an exact integer end to end and feeds money.percent.
 
 import { formatMoney } from '@/lib/format';
-import { percent } from '@/lib/money';
+import { MAX_MONEY, percent } from '@/lib/money';
 
 export type DiscountType = 'amount' | 'percent';
 
@@ -23,7 +23,7 @@ export type CartDiscount = {
 };
 
 export const MAX_PERCENT_BP = 10_000;
-export const MAX_DISCOUNT_VALUE = 999_999_999;
+export const MAX_DISCOUNT_VALUE = MAX_MONEY;
 
 export const DISCOUNT_ERRORS = {
     percentFormat: 'Persen paling banyak 100 dengan 2 desimal.',

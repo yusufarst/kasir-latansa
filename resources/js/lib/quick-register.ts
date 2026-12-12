@@ -4,6 +4,7 @@
 
 import { countedMilli, MAX_COUNT_MILLI } from '@/lib/counting';
 import { formatMoney, formatQtyUnit } from '@/lib/format';
+import { MAX_MONEY } from '@/lib/money';
 import { parseQty, qtyToInput } from '@/lib/qty';
 
 export type QregMode = 'new' | 'attach' | 'price';
@@ -11,7 +12,7 @@ export type QregMode = 'new' | 'attach' | 'price';
 export type QregContext = 'pos' | 'receive' | 'count';
 
 export const MAX_QTY_MILLI = MAX_COUNT_MILLI;
-export const MAX_PRICE = 999_999_999_999;
+export const MAX_PRICE = MAX_MONEY;
 export const NAME_MAX = 120;
 
 export type QregUnit = { id: number; code: string; name: string; allowsDecimal: boolean };

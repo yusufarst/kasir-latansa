@@ -10,6 +10,7 @@ use App\Support\Catalog\ProductPhotos;
 use App\Support\Catalog\ProductWriter;
 use App\Support\Commit;
 use App\Support\CommitResult;
+use App\Support\Money;
 use App\Support\OutletContext;
 use App\Support\Permissions;
 use App\Support\Tx;
@@ -217,7 +218,7 @@ class ProductController
             'code' => ['nullable', 'string', 'max:30', 'regex:/^\S(.*\S)?$/'],
             'category_id' => ['nullable', 'integer', Rule::exists('categories', 'id')->where(fn ($q) => $q->where('is_active', true)->orWhere('id', $product?->category_id))],
             'unit_id' => ['required', 'integer', Rule::exists('units', 'id')],
-            'price' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
+            'price' => ['nullable', 'integer', 'min:0', 'max:'.Money::MAX],
             'min_stock_milli' => ['nullable', 'integer', 'min:0', 'max:999999999999', $unitDecimal ? 'multiple_of:1' : 'multiple_of:1000'],
             'track_stock' => ['boolean'],
             'is_sellable' => ['boolean'],

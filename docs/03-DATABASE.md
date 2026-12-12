@@ -151,7 +151,7 @@ products
   category_id         fk, null
   unit_id             fk; fixed after the first stock movement, sale line, stock document line or count line
                       (ProductWriter::unitLocked under FOR UPDATE, KASIR-GAP-003)
-  price               bigint = 0, ck >= 0, ix (list sort); 0 = unpriced and not sellable (BR-20, R6)
+  price               bigint = 0, ck >= 0 and <= 999999999 (KASIR-DEF-009), ix (list sort); 0 = unpriced and not sellable (BR-20, R6)
   min_stock_milli     bigint = 0, ck >= 0
   track_stock         boolean = true
   is_sellable         boolean = true                  false = store supply (not sold)
@@ -462,7 +462,7 @@ Definitions are BR-30; periods filter `business_date`; voided sales count only i
 
 | Item | Limit |
 |---|---|
-| Any money input (price, cost, payment, float, cash in/out) | Rp 0 to Rp 999.999.999 |
+| Any money input (price, cost, payment, discount, float, cash in/out) | Rp 0 to Rp 999.999.999: one constant, `App\Support\Money::MAX` (front end `MAX_MONEY` in `resources/js/lib/money.ts`), used by every validation and the import; the database checks it on `products.price`, `shifts.opening_float` and `cash_movements.amount` (KASIR-DEF-009). The counted cash of a shift is a drawer total, not an input amount: up to Rp 999.999.999.999 |
 | Line quantity | ≤ 99.999 base units, ≤ 3 decimals (decimals only for units that allow them) |
 | Cart lines | ≤ 200 |
 | Receiving or issue lines | ≤ 300 |
