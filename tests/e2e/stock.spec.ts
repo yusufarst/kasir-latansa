@@ -373,7 +373,7 @@ test.describe('VS4 stock in and views', () => {
         await expect(page.getByLabel('No. penerimaan')).toHaveCount(0);
 
         // DOC-CANCEL: an Admin Operasional needs the Owner's PIN, and only the Owner is offered as approver. The PIN
-        // itself is covered by FT-INV-01 (ReceiptCancelTest): E2E-POS-03 locks the Owner's PIN earlier in this run.
+        // itself is covered by FT-INV-01 (ReceiptCancelTest): the Kasir discount test locks the Owner's PIN earlier in this run.
         await page.goto(`/stock/documents/${number}`);
         await page.locator('[data-action="DOC-CANCEL"]').click();
         const confirm = page.getByRole('dialog', { name: 'Batal penerimaan' });
