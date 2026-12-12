@@ -364,6 +364,8 @@ test.describe('VS2 catalog', () => {
         await clearToasts(page);
         await page.getByRole('button', { name: 'Nonaktifkan produk' }).click();
         await expect(page.getByRole('button', { name: 'Aktifkan produk' })).toBeVisible();
+        // Wait for this toast: otherwise the flash can still be pending and arrive on the list page.
+        await expect(page.getByText(`${names.a} dinonaktifkan.`)).toBeVisible();
         await clearToasts(page);
 
         // Status filter: Nonaktif shows only A; Aktif the other two.
@@ -379,6 +381,7 @@ test.describe('VS2 catalog', () => {
         await page.getByRole('button', { name: `Aktifkan ${names.a}` }).click();
         await expect(page.getByText(`${names.a} diaktifkan.`)).toBeVisible();
         await expect(page.getByText('Menampilkan 1 dari 1 produk')).toHaveCount(0);
+        await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
         await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Urungkan' }).click();
         await expect(page.getByText(`${names.a} dinonaktifkan.`)).toBeVisible();
         await expect(page.getByText('Menampilkan 1 dari 1 produk')).toBeVisible();
