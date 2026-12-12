@@ -296,6 +296,7 @@ test.describe('E2E-SALES-01', () => {
         await confirm.click();
         const approval = page.getByRole('dialog', { name: 'Perlu persetujuan' });
         await expect(approval).toBeVisible();
+        await expect(approval.getByTestId('approval-summary')).toContainText(saleB);
         await approval.getByRole('button', { name: 'Kembali' }).click();
         await expect(dialog).toBeVisible();
         await expect(dialog.getByRole('radio', { name: 'Salah input' })).toHaveAttribute('aria-checked', 'true');

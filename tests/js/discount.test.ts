@@ -2,8 +2,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseDraft, serializeDraft } from '@/lib/cart';
+import { formatMoney } from '@/lib/format';
+import { bindsSignature } from '@/components/approvals/approval-dialog';
 import {
     approvalBinds,
+    approvalSummary,
     type CartDiscount,
     checkDiscount,
     checkInput,
@@ -147,7 +150,41 @@ describe('the cart summary', () => {
             discount: { type: 'percent', value: 1250 },
             approval_token: 'tok',
         });
-        expect(approvalBinds(pct(1250))).toEqual({ discount_type: 'percent', discount_value: 1250 });
+    });
+
+    it('binds the approval to the discount and to the cart it is given for (GAP-004)', () => {
+        const lines = [
+            { product_id: 3, qty_milli: 2000, expected_price: 5_000 },
+            { product_id: 1, qty_milli: 1000, expected_price: 12_000 },
+        ];
+        expect(approvalBinds(pct(1250), lines)).toEqual({ discount_type: 'percent', discount_value: 1250, lines });
+        const same = bindsSignature(approvalBinds(pct(1250), [...lines].reverse()));
+        expect(same).toBe(bindsSignature(approvalBinds(pct(1250), lines)));
+        // Another quantity, another price shown or another discount is another content.
+        const other = [{ ...lines[0], qty_milli: 3000 }, lines[1]];
+        expect(bindsSignature(approvalBinds(pct(1250), other))).not.toBe(same);
+        expect(bindsSignature(approvalBinds(pct(1250), [{ ...lines[0], expected_price: 4_000 }, lines[1]]))).not.toBe(
+            same,
+        );
+        expect(bindsSignature(approvalBinds(pct(1500), lines))).not.toBe(same);
+    });
+
+    it('shows the approver the discount and the totals it is given for (GAP-020)', () => {
+        expect(approvalSummary(pct(1000), 22_000, 2).rows).toEqual([
+            { label: 'Diskon', value: `10% = ${formatMoney(2_200)}` },
+            { label: 'Subtotal', value: `${formatMoney(22_000)} (2 baris)` },
+            { label: 'Total setelah diskon', value: formatMoney(19_800) },
+        ]);
+        expect(approvalSummary(rp(5_000), 22_000, 1).rows[0]).toEqual({ label: 'Diskon', value: formatMoney(5_000) });
+    });
+
+    it('keeps the cart signature of an approval in the device draft', () => {
+        const raw = serializeDraft({
+            lines: [{ productId: 1, qtyMilli: 1000 }],
+            uuid: null,
+            discount: { ...pct(1000, 'tok'), bound: 'sig' },
+        });
+        expect(parseDraft(raw).discount?.bound).toBe('sig');
     });
 });
 

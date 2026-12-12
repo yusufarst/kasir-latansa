@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Field } from '@/components/app/field';
 import { PageBody } from '@/components/app/page-header';
 import { ResponsiveDialog } from '@/components/app/responsive-dialog';
-import { type Approver, ApprovalDialog } from '@/components/approvals/approval-dialog';
+import { type Approver, ApprovalDialog, bindsSignature } from '@/components/approvals/approval-dialog';
 import { CartPanel, CartSheet, PhoneBar, type SummaryProps } from '@/components/pos/cart-panel';
 import type { DiscountView } from '@/components/pos/cart-summary';
 import { DiscountDialog } from '@/components/pos/discount-dialog';
@@ -53,6 +53,7 @@ import {
 import { CommitSession, type CommitOutcome, type StatusReply } from '@/lib/commit';
 import {
     approvalBinds,
+    approvalSummary,
     type CartDiscount,
     discountOf,
     discountProblem,
@@ -285,6 +286,15 @@ function Register({
     const subtotal = useMemo(() => cartTotal(lines, index.byId), [lines, index]);
     const total = useMemo(() => netTotal(subtotal, discount), [subtotal, discount]);
     const discountCut = useMemo(() => discountOf(subtotal, discount), [subtotal, discount]);
+    // GAP-004: a Kasir's discount approval backs exactly the cart it was given for (lines, quantities and the prices
+    // shown). Once the cart differs, its token is dropped and Bayar asks for a new approval (J-06).
+    const checkoutLines = useMemo(() => toCheckoutLines(lines, index.byId), [lines, index]);
+    const cartSignature = useMemo(() => bindsSignature({ lines: checkoutLines }), [checkoutLines]);
+    useEffect(() => {
+        const current = discountRef.current;
+        if (catalog === null || current === null || current.token === null) return;
+        if (current.bound !== cartSignature) setDiscount({ ...current, token: null, approver: null, bound: null });
+    }, [catalog, cartSignature, setDiscount]);
     const discountIssue = useMemo(() => discountProblem(subtotal, discount), [subtotal, discount]);
     const count = useMemo(() => itemCount(rows.map((r) => r.line)), [rows]);
     const inCart = useMemo(() => new Map(lines.map((l) => [l.productId, l.qtyMilli])), [lines]);
@@ -497,7 +507,7 @@ function Register({
     };
 
     const applyDiscount = (next: CartDiscount) => {
-        setDiscount(next);
+        setDiscount({ ...next, bound: next.token ? cartSignature : null });
         setAnnounce(next.approver ? `Diskon diterapkan, disetujui ${next.approver}` : 'Diskon diterapkan');
         closeDiscount();
     };
@@ -778,7 +788,7 @@ function Register({
                 const given = (details as { approvers?: Approver[] }).approvers;
                 if (given) setAskers(given);
                 const current = discountRef.current;
-                if (current) setDiscount({ ...current, token: null, approver: null });
+                if (current) setDiscount({ ...current, token: null, approver: null, bound: null });
                 setPayOpen(false);
                 setRenewOpen(true);
                 playSound('warning');
@@ -1211,6 +1221,7 @@ function Register({
             {discountOpen && (
                 <DiscountDialog
                     subtotal={subtotal}
+                    lines={checkoutLines}
                     direct={discountDirect}
                     approvers={askers}
                     scanIgnored={scanIgnored}
@@ -1222,12 +1233,19 @@ function Register({
             {renewOpen && discount && (
                 <ApprovalDialog
                     action="pos.discount"
-                    binds={approvalBinds(discount)}
+                    binds={approvalBinds(discount, checkoutLines)}
+                    summary={approvalSummary(discount, subtotal, checkoutLines.length)}
                     approvers={askers}
                     onBack={() => setRenewOpen(false)}
                     onApproved={(approved) => {
                         const current = discountRef.current;
-                        if (current) setDiscount({ ...current, token: approved.token, approver: approved.approver });
+                        if (current)
+                            setDiscount({
+                                ...current,
+                                token: approved.token,
+                                approver: approved.approver,
+                                bound: cartSignature,
+                            });
                         setRenewOpen(false);
                         openPay();
                     }}

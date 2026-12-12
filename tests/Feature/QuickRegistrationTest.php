@@ -52,6 +52,18 @@ function qrNew(array $extra = []): array
     return $extra + ['mode' => 'new', 'code' => '8991234599990', 'name' => 'Penggaris 30 cm', 'unit_id' => Unit::query()->where('code', 'pcs')->value('id'), 'price' => 4000, 'opening_qty_milli' => 5000];
 }
 
+/** The binds a products.quick_register approval carries for a request body: what that mode stores, null for the rest. */
+function qrBinds(array $body): array
+{
+    $none = ['product_id' => null, 'pack_id' => null, 'name' => null, 'unit_id' => null, 'price' => null, 'opening_qty_milli' => null];
+
+    return ['mode' => $body['mode'], 'code' => $body['code']] + match ($body['mode']) {
+        'new' => ['name' => $body['name'], 'unit_id' => $body['unit_id'], 'price' => $body['price'] ?? null, 'opening_qty_milli' => $body['opening_qty_milli'] ?? null] + $none,
+        'attach' => ['product_id' => $body['product_id'], 'pack_id' => $body['pack_id'] ?? null] + $none,
+        'price' => ['product_id' => $body['product_id'], 'price' => $body['price']] + $none,
+    };
+}
+
 function qrToken(User $requester, User $approver, array $binds): string
 {
     return test()->actingAs($requester)->postJson('/approvals', [
@@ -238,8 +250,7 @@ describe('FT-PROD-02', function () {
             ->assertJsonCount(2, 'error.details.approvers');
         expect(Product::query()->count())->toBe(2);
 
-        $binds = ['mode' => 'new', 'code' => '8991234599990', 'product_id' => null];
-        $token = qrToken($this->kasir, $this->admin, $binds);
+        $token = qrToken($this->kasir, $this->admin, qrBinds(qrNew()));
         // A token for another code, another mode or another requester is refused, and stays unspent.
         qrPost($this->kasir, qrNew(['code' => '8991234599991', 'approval_token' => $token]))->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
         qrPost($this->kasir, ['mode' => 'attach', 'code' => '8991234599990', 'product_id' => $this->lakban->id, 'approval_token' => $token])->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
@@ -260,27 +271,49 @@ describe('FT-PROD-02', function () {
         expect(Product::query()->count())->toBe(3);
     });
 
+    it('backs only the price, quantity, name, unit and pack that were approved (GAP-010)', function () {
+        $token = qrToken($this->kasir, $this->admin, qrBinds(qrNew(['price' => 10000, 'opening_qty_milli' => 1000])));
+        foreach ([
+            ['price' => 100, 'opening_qty_milli' => 1000],
+            ['price' => 10000, 'opening_qty_milli' => 9000],
+            ['price' => 10000, 'opening_qty_milli' => 1000, 'name' => 'Penggaris 50 cm'],
+            ['price' => 10000, 'opening_qty_milli' => 1000, 'unit_id' => Unit::query()->where('code', '!=', 'pcs')->value('id')],
+        ] as $change) {
+            qrPost($this->kasir, qrNew($change + ['approval_token' => $token]))->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        }
+        expect(Product::query()->count())->toBe(2)->and(DB::table('approvals')->whereNull('used_at')->count())->toBe(1);
+        qrPost($this->kasir, qrNew(['price' => 10000, 'opening_qty_milli' => 1000, 'approval_token' => $token]))->assertOk()->assertJson(['price' => 10000]);
+
+        // Isi harga: another price is another approval.
+        $this->lakban->forceFill(['price' => 0])->save();
+        $price = ['mode' => 'price', 'code' => 'P000011', 'product_id' => $this->lakban->id, 'price' => 7000];
+        $priceToken = qrToken($this->kasir, $this->admin, qrBinds($price));
+        qrPost($this->kasir, ['price' => 70] + $price + ['approval_token' => $priceToken])->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        expect($this->lakban->fresh()->price)->toBe(0);
+        qrPost($this->kasir, $price + ['approval_token' => $priceToken])->assertOk();
+    });
+
     it('lets a Kasir attach a barcode or fill a price only with an approval, and never from Terima or Hitung', function () {
         $attach = ['mode' => 'attach', 'code' => '8991234500086', 'product_id' => $this->lakban->id];
         qrPost($this->kasir, $attach)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_REQUIRED');
-        qrPost($this->kasir, $attach + ['approval_token' => qrToken($this->kasir, $this->owner, ['mode' => 'attach', 'code' => '8991234500086', 'product_id' => $this->lakban->id])])
+        qrPost($this->kasir, $attach + ['approval_token' => qrToken($this->kasir, $this->owner, qrBinds($attach))])
             ->assertOk()->assertJson(['mode' => 'attach']);
 
         $price = ['mode' => 'price', 'code' => 'P000011', 'product_id' => $this->lakban->id, 'price' => 7000];
         qrPost($this->kasir, $price)->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_REQUIRED');
-        qrPost($this->kasir, $price + ['approval_token' => qrToken($this->kasir, $this->admin, ['mode' => 'price', 'code' => 'P000011', 'product_id' => $this->lakban->id])])
+        qrPost($this->kasir, $price + ['approval_token' => qrToken($this->kasir, $this->admin, qrBinds($price))])
             ->assertOk()->assertJson(['price' => 7000]);
         expect(auditEvents('product.quick_registered')->pluck('approver_id')->all())->toBe([$this->owner->id, $this->admin->id]);
 
         // The screens of the stock people are not the Kasir's, token or not.
-        $token = qrToken($this->kasir, $this->admin, ['mode' => 'new', 'code' => '8991234599990', 'product_id' => null]);
+        $token = qrToken($this->kasir, $this->admin, qrBinds(qrNew()));
         qrPost($this->kasir, qrNew(['context' => 'receive', 'price' => null, 'opening_qty_milli' => null, 'approval_token' => $token]))->assertForbidden();
         qrPost($this->kasir, qrNew(['context' => 'count', 'price' => null, 'opening_qty_milli' => null, 'approval_token' => $token]))->assertForbidden();
         expect(DB::table('approvals')->whereNull('used_at')->count())->toBe(1);
     });
 
     it('does not spend the token of a user who is allowed directly, and lists no approver for the requester himself', function () {
-        $token = qrToken($this->kasir, $this->admin, ['mode' => 'new', 'code' => '8991234599990', 'product_id' => null]);
+        $token = qrToken($this->kasir, $this->admin, qrBinds(qrNew()));
         qrPost($this->admin, qrNew(['approval_token' => $token]))->assertOk();
         expect(DB::table('approvals')->whereNull('used_at')->count())->toBe(1)
             ->and(auditEvents('product.quick_registered')->sole()->approver_id)->toBeNull();

@@ -69,11 +69,25 @@ function voidSale(User $user, string $number, array $extra = [])
     return test()->actingAs($user)->postJson("/sales/$number/void", $extra + ['client_uuid' => (string) Str::uuid(), 'reason' => 'salah_input']);
 }
 
-function approvalToken(User $requester, User $approver, string $action, int $saleId): string
+function approvalToken(User $requester, User $approver, string $action, int $saleId, array $binds = []): string
 {
     return test()->actingAs($requester)->postJson('/approvals', [
-        'client_uuid' => (string) Str::uuid(), 'action' => $action, 'binds' => ['sale_id' => $saleId], 'approver_id' => $approver->id, 'pin' => '482916',
+        'client_uuid' => (string) Str::uuid(), 'action' => $action, 'binds' => ['sale_id' => $saleId] + $binds, 'approver_id' => $approver->id, 'pin' => '482916',
     ])->assertOk()->json('token');
+}
+
+/** The binds of a sales.return approval for these request lines: the refund method and the lines as recorded. */
+function returnBinds(array $lines, ?int $method = null, string $reason = 'salah_barang'): array
+{
+    $rows = [];
+    foreach ($lines as $line) {
+        if ((int) $line['qty_milli'] === 0) {
+            continue;
+        }
+        $rows[] = ['sale_line_id' => $line['sale_line_id'], 'qty_milli' => $line['qty_milli'], 'restock' => (bool) ($line['restock'] ?? $reason !== 'rusak')];
+    }
+
+    return ['refund_method_id' => $method ?? test()->cash, 'lines' => $rows];
 }
 
 function balanceOf(Product $product): object
@@ -126,7 +140,8 @@ describe('FT-SALE-03 (void)', function () {
         voidSale($this->admin, $voided)->assertStatus(409)->assertJsonPath('error.code', 'VOID_NOT_ALLOWED');
 
         $returned = checkoutAs($this->kasir, [[$this->buku, 2]]);
-        returnSale($this->kasir, $returned, [['sale_line_id' => lineOf($returned, $this->buku->id)->id, 'qty_milli' => 1000]], ['approval_token' => approvalToken($this->kasir, $this->admin, 'sales.return', DB::table('sales')->where('number', $returned)->value('id'))])->assertOk();
+        $returnLines = [['sale_line_id' => lineOf($returned, $this->buku->id)->id, 'qty_milli' => 1000]];
+        returnSale($this->kasir, $returned, $returnLines, ['approval_token' => approvalToken($this->kasir, $this->admin, 'sales.return', DB::table('sales')->where('number', $returned)->value('id'), returnBinds($returnLines))])->assertOk();
         voidSale($this->admin, $returned)->assertStatus(409)->assertJsonPath('error.message', 'Transaksi ini tidak bisa dibatalkan: sudah ada retur. Gunakan Retur.');
 
         $late = checkoutAs($this->kasir, [[$this->buku, 1]]);
@@ -196,11 +211,30 @@ describe('FT-RET-01', function () {
             ->component('sales/return')->where('defaultRefundMethod', $this->qris)->where('shiftOpen', true)
             ->where('sale.lines.0.qtyMilli', 2000)->has('approvers', 1));
 
-        $token = approvalToken($this->kasir, $this->admin, 'sales.return', $sale->id);
+        $token = approvalToken($this->kasir, $this->admin, 'sales.return', $sale->id, returnBinds([['sale_line_id' => $line->id, 'qty_milli' => 1000]]));
         returnSale($this->kasir, $number, [['sale_line_id' => $line->id, 'qty_milli' => 1000]], ['approval_token' => $token])->assertOk();
         expect(DB::table('sale_returns')->value('approved_by'))->toBe($this->admin->id)
             ->and(DB::table('sale_returns')->value('shift_id'))->toBe($this->shift->id)
             ->and(expectedCash($this->shift))->toBe(82_000); // a cash refund from Rina's drawer
+    });
+
+    it('backs only the approved lines, quantities, restock and refund method with a Kasir\'s token (GAP-004)', function () {
+        $number = checkoutAs($this->kasir, [[$this->buku, 2], [$this->jasa, 1]]);
+        $sale = DB::table('sales')->where('number', $number)->first();
+        $l1 = ['sale_line_id' => lineOf($number, $this->buku->id)->id, 'qty_milli' => 1000];
+        $l2 = ['sale_line_id' => lineOf($number, $this->jasa->id)->id, 'qty_milli' => 1000];
+        $token = approvalToken($this->kasir, $this->admin, 'sales.return', $sale->id, returnBinds([$l1]));
+
+        returnSale($this->kasir, $number, [$l1, $l2], ['approval_token' => $token])->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        returnSale($this->kasir, $number, [['qty_milli' => 2000] + $l1], ['approval_token' => $token])->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        returnSale($this->kasir, $number, [['restock' => false] + $l1], ['approval_token' => $token])->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        returnSale($this->kasir, $number, [$l1], ['approval_token' => $token, 'refund_method_id' => $this->qris])->assertStatus(403)->assertJsonPath('error.code', 'APPROVAL_INVALID');
+        expect(DB::table('sale_returns')->count())->toBe(0)->and(DB::table('approvals')->whereNull('used_at')->count())->toBe(1);
+
+        // Exactly what was approved: a line left at 0 is not part of the return.
+        returnSale($this->kasir, $number, [$l1, ['qty_milli' => 0] + $l2], ['approval_token' => $token])->assertOk();
+        expect(DB::table('sale_returns')->count())->toBe(1)->and(DB::table('sale_return_lines')->count())->toBe(1);
+        expect(Artisan::call('kasir:integrity'))->toBe(0);
     });
 
     it('returns a sale of a closed shift by its exact number and refuses without an open shift', function () {
@@ -213,7 +247,7 @@ describe('FT-RET-01', function () {
         returnSale($this->kasir2, $number, [['sale_line_id' => $line->id, 'qty_milli' => 1000]])->assertStatus(403); // token first
         $this->actingAs($this->kasir2)->postJson("/shifts/{$shift2->id}/close", ['client_uuid' => (string) Str::uuid()])->assertOk();
         $sale = DB::table('sales')->where('number', $number)->first();
-        $token = approvalToken($this->kasir2, $this->admin, 'sales.return', $sale->id);
+        $token = approvalToken($this->kasir2, $this->admin, 'sales.return', $sale->id, returnBinds([['sale_line_id' => $line->id, 'qty_milli' => 1000]]));
         returnSale($this->kasir2, $number, [['sale_line_id' => $line->id, 'qty_milli' => 1000]], ['approval_token' => $token])
             ->assertStatus(409)->assertJsonPath('error.code', 'SHIFT_NOT_OPEN');
 

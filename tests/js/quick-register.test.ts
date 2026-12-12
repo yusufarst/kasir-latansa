@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { formatMoney, formatQtyUnit } from '@/lib/format';
 import {
     approvalBinds,
+    approvalSummary,
     attachBody,
     defaultQty,
     deltaText,
@@ -30,7 +32,10 @@ const form = (change: Partial<QregForm> = {}): QregForm => ({
     qty: '5',
     ...change,
 });
-const can = (...granted: string[]) => (expression: string) => granted.includes(expression);
+const can =
+    (...granted: string[]) =>
+    (expression: string) =>
+        granted.includes(expression);
 
 describe('opening quantity (BR-32)', () => {
     it('defaults to the multiplier or 1', () => {
@@ -78,11 +83,50 @@ describe('who needs an approval (R6, mirrors QuickRegistration::direct)', () => 
         expect(submitLabel('price', false)).toBe('Simpan (perlu persetujuan)');
     });
 
-    it('binds the approval to mode, code and product (null for a new product)', () => {
-        expect(approvalBinds('new', '899', null)).toEqual({ mode: 'new', code: '899', product_id: null });
-        expect(approvalBinds('new', '899', 7)).toEqual({ mode: 'new', code: '899', product_id: null });
-        expect(approvalBinds('attach', '899', 7)).toEqual({ mode: 'attach', code: '899', product_id: 7 });
-        expect(approvalBinds('price', 'P000011', 11)).toEqual({ mode: 'price', code: 'P000011', product_id: 11 });
+    it('binds the approval to what each mode stores (GAP-010), null for what it ignores', () => {
+        const none = {
+            product_id: null,
+            pack_id: null,
+            name: null,
+            unit_id: null,
+            price: null,
+            opening_qty_milli: null,
+        };
+        const unit = { id: 2, code: 'pcs', name: 'Pcs', allowsDecimal: false };
+        const form = { name: ' Sabun ', unitId: 2, categoryId: null, price: 10_000, qty: '3' };
+        expect(approvalBinds(newBody('899', 'pos', form, unit, null))).toEqual({
+            ...none,
+            mode: 'new',
+            code: '899',
+            name: 'Sabun',
+            unit_id: 2,
+            price: 10_000,
+            opening_qty_milli: 3000,
+        });
+        expect(approvalBinds(attachBody('899', 'pos', 7, 4, 'tok'))).toEqual({
+            ...none,
+            mode: 'attach',
+            code: '899',
+            product_id: 7,
+            pack_id: 4,
+        });
+        expect(approvalBinds(priceBody('P000011', 'pos', 11, 2_500, null))).toEqual({
+            ...none,
+            mode: 'price',
+            code: 'P000011',
+            product_id: 11,
+            price: 2_500,
+        });
+        // Another price or quantity is another approval.
+        const cheaper = approvalBinds(newBody('899', 'pos', { ...form, price: 100 }, unit, null));
+        expect(cheaper.price).toBe(100);
+        expect(approvalSummary(approvalBinds(newBody('899', 'pos', form, unit, null)), { unit }).rows).toEqual([
+            { label: 'Barcode', value: '899' },
+            { label: 'Nama', value: 'Sabun' },
+            { label: 'Satuan', value: 'Pcs' },
+            { label: 'Harga jual', value: formatMoney(10_000) },
+            { label: 'Jumlah di toko', value: formatQtyUnit(3000, 'pcs') },
+        ]);
     });
 });
 
@@ -93,7 +137,9 @@ describe('QREG-NEW checks', () => {
 
     it('needs a name of 1 to 120 characters and a unit', () => {
         expect(validateNew(form({ name: '   ' }), 'pos', pcs).name).toBe('Nama produk wajib diisi.');
-        expect(validateNew(form({ name: 'x'.repeat(121) }), 'pos', pcs).name).toBe('Nama produk maksimal 120 karakter.');
+        expect(validateNew(form({ name: 'x'.repeat(121) }), 'pos', pcs).name).toBe(
+            'Nama produk maksimal 120 karakter.',
+        );
         expect(validateNew(form({ name: 'x'.repeat(120) }), 'pos', pcs)).toEqual({});
         expect(validateNew(form(), 'pos', undefined).unit).toBe('Pilih satuan.');
     });

@@ -337,6 +337,7 @@ export default function SaleShow({ sale, can: allowed, approvers }: Props) {
                 <VoidDialog
                     number={sale.number}
                     saleId={sale.id}
+                    total={sale.total}
                     cashOut={cashOut}
                     needsApproval={!can('sales.void')}
                     approvers={approvers}

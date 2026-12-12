@@ -65,13 +65,14 @@
   "approvals": {
     "ttl_seconds": 300,
     "pin": { "digits": 6, "max_failures": 5, "lock_minutes": 15, "rejected": ["000000", "111111", "123456", "654321"] },
-    "rule": "A user who lacks the action's permission but holds requester_needs may request an approval; approvers satisfy R5. Tokens are single-use and bound to the action, the binds values, the requester and the outlet.",
+    "rule": "A user who lacks the action's permission but holds requester_needs may request an approval; approvers satisfy R5. Tokens are single-use and bound to the action, the binds values, the requester and the outlet. A key named in list_binds holds a list of rows with exactly those keys; the rows are compared regardless of order, and every row, value and count must match. On use, the approver must still be active, hold approvals.give and the approver_needs, and have access to the outlet.",
     "actions": {
       "pos.discount": {
         "label": "Diskon transaksi",
         "requester_needs": ["pos.sell"],
         "approver_needs": ["pos.discount"],
-        "binds": ["discount_type", "discount_value"]
+        "binds": ["discount_type", "discount_value", "lines"],
+        "list_binds": { "lines": ["product_id", "qty_milli", "expected_price"] }
       },
       "sales.void": {
         "label": "Batalkan transaksi",
@@ -83,13 +84,14 @@
         "label": "Retur",
         "requester_needs": ["pos.sell"],
         "approver_needs": ["sales.return"],
-        "binds": ["sale_id"]
+        "binds": ["sale_id", "refund_method_id", "lines"],
+        "list_binds": { "lines": ["sale_line_id", "qty_milli", "restock"] }
       },
       "products.quick_register": {
         "label": "Daftar barcode atau isi harga di Kasir",
         "requester_needs": ["pos.sell"],
         "approver_needs": ["products.manage", "products.price"],
-        "binds": ["mode", "code", "product_id"]
+        "binds": ["mode", "code", "product_id", "pack_id", "name", "unit_id", "price", "opening_qty_milli"]
       }
     }
   },

@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { ActionBar } from '@/components/app/action-bar';
 import { Field, focusFirstError } from '@/components/app/field';
 import { PageBody, PageHeader } from '@/components/app/page-header';
-import { type Approver, ApprovalDialog } from '@/components/approvals/approval-dialog';
+import { type Approver, ApprovalDialog, bindsSignature } from '@/components/approvals/approval-dialog';
 import { ChoiceChips } from '@/components/sales/choice-chips';
 import { useShiftCommit } from '@/components/shifts/use-shift-commit';
 import { Alert } from '@/components/ui/alert';
@@ -85,7 +85,8 @@ export default function SaleReturn({ sale, defaultRefundMethod, refundMethods, s
         refundMethods.some((m) => m.id === defaultRefundMethod) ? defaultRefundMethod : (refundMethods[0]?.id ?? null),
     );
     const [stage, setStage] = useState<'form' | 'approve'>('form');
-    const [token, setToken] = useState<string | null>(null);
+    // The token of a Kasir's approval and the content it was given for (GAP-004): it is sent only while unchanged.
+    const [approval, setApproval] = useState<{ token: string; bound: string } | null>(null);
     const [askers, setAskers] = useState<Approver[]>(approvers);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
@@ -122,6 +123,11 @@ export default function SaleReturn({ sale, defaultRefundMethod, refundMethods, s
     const chosen = rows.filter((r) => r.qty > 0);
     const needsNote = reason === 'lainnya';
     const method = refundMethods.find((m) => m.id === methodId) ?? null;
+    const bodyLines = chosen.map((r) => ({ sale_line_id: r.line.id, qty_milli: r.qty, restock: r.restock }));
+    // The binds of the sales.return approval: the sale, the refund method and exactly these lines.
+    const binds = { sale_id: sale.id, refund_method_id: method?.id ?? null, lines: bodyLines };
+    const signature = bindsSignature(binds);
+    const token = approval !== null && approval.bound === signature ? approval.token : null;
 
     let blocked: string | null = null;
     if (!shiftOpen) blocked = 'Buka shift dulu untuk mengembalikan uang';
@@ -156,7 +162,7 @@ export default function SaleReturn({ sale, defaultRefundMethod, refundMethods, s
         switch (out.kind) {
             case 'success':
                 setDone(out.result);
-                setToken(null);
+                setApproval(null);
                 setNotice(null);
                 toast.success(`Retur ${out.result.number} tersimpan.`);
                 return;
@@ -169,10 +175,12 @@ export default function SaleReturn({ sale, defaultRefundMethod, refundMethods, s
                 return;
             case 'rejected': {
                 setPending(false);
+                // A refused return never reuses its approval: the next attempt is approved again (GAP-004).
+                setApproval(null);
                 const e = out.error as HttpError;
                 if (e.code === 'APPROVAL_REQUIRED' || e.code === 'APPROVAL_INVALID') {
                     // RC-06: an approval that expired or was never given is requested again.
-                    setToken(null);
+                    setApproval(null);
                     const given = (e.body?.details as { approvers?: Approver[] } | undefined)?.approvers;
                     if (given) setAskers(given);
                     setNotice({ tone: 'error', text: e.message });
@@ -206,7 +214,7 @@ export default function SaleReturn({ sale, defaultRefundMethod, refundMethods, s
         const trimmed = note.trim();
         finish(
             await commit.submit({
-                lines: chosen.map((r) => ({ sale_line_id: r.line.id, qty_milli: r.qty, restock: r.restock })),
+                lines: bodyLines,
                 reason,
                 note: trimmed === '' ? null : trimmed,
                 refund_method_id: method.id,
@@ -319,11 +327,22 @@ export default function SaleReturn({ sale, defaultRefundMethod, refundMethods, s
         return (
             <ApprovalDialog
                 action="sales.return"
-                binds={{ sale_id: sale.id }}
+                binds={binds}
+                summary={{
+                    rows: [
+                        { label: 'Transaksi', value: sale.number },
+                        { label: 'Pengembalian', value: formatMoney(refund) },
+                        { label: 'Metode', value: method?.name ?? '—' },
+                    ],
+                    items: chosen.map(
+                        (r) =>
+                            `${r.line.name} × ${formatQtyUnit(r.qty, r.line.unit)}${r.line.trackStock && !r.restock ? ' (tidak masuk stok)' : ''}`,
+                    ),
+                }}
                 approvers={askers}
                 onBack={() => setStage('form')}
                 onApproved={(approved) => {
-                    setToken(approved.token);
+                    setApproval({ token: approved.token, bound: signature });
                     setStage('form');
                     void send(approved.token);
                 }}

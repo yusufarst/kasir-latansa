@@ -3,7 +3,7 @@
 // wrong form from being sent.
 
 import { countedMilli, MAX_COUNT_MILLI } from '@/lib/counting';
-import { formatQtyUnit } from '@/lib/format';
+import { formatMoney, formatQtyUnit } from '@/lib/format';
 import { parseQty, qtyToInput } from '@/lib/qty';
 
 export type QregMode = 'new' | 'attach' | 'price';
@@ -59,13 +59,60 @@ export function submitLabel(mode: QregMode, direct: boolean): string {
     return mode === 'new' ? 'Simpan & tambahkan' : mode === 'attach' ? 'Tambahkan barcode' : 'Simpan harga';
 }
 
-/** The binds of the products.quick_register approval (contracts/permissions.json): mode, code and product. */
-export function approvalBinds(
-    mode: QregMode,
-    code: string,
-    productId: number | null,
-): Record<string, number | string | null> {
-    return { mode, code, product_id: mode === 'new' ? null : productId };
+export type QregBinds = {
+    mode: QregMode;
+    code: string;
+    product_id: number | null;
+    pack_id: number | null;
+    name: string | null;
+    unit_id: number | null;
+    price: number | null;
+    opening_qty_milli: number | null;
+};
+
+const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+
+/**
+ * The binds of the products.quick_register approval (contracts/permissions.json), read from the request body exactly
+ * as QuickRegistration::approvalBinds reads it: what this mode stores (price, opening quantity, name, unit, pack),
+ * null for what it ignores. The approval backs only this content (GAP-010).
+ */
+export function approvalBinds(body: QregBody): QregBinds {
+    const isNew = body.mode === 'new';
+    return {
+        mode: body.mode,
+        code: body.code,
+        product_id: isNew ? null : num(body.product_id),
+        pack_id: body.mode === 'attach' ? num(body.pack_id) : null,
+        name: isNew && typeof body.name === 'string' ? body.name : null,
+        unit_id: isNew ? num(body.unit_id) : null,
+        price: body.mode === 'attach' ? null : num(body.price),
+        opening_qty_milli: isNew ? num(body.opening_qty_milli) : null,
+    };
+}
+
+/** What the approver reads (SCR-APPROVAL): the barcode and what this mode stores, from the same binds. */
+export function approvalSummary(
+    binds: QregBinds,
+    names: { product?: string | null; unit?: QregUnit | null; pack?: string | null },
+): { rows: { label: string; value: string }[] } {
+    const rows: { label: string; value: string }[] = [];
+    if (binds.mode !== 'price') rows.push({ label: 'Barcode', value: binds.code });
+    if (binds.mode === 'new') {
+        rows.push({ label: 'Nama', value: binds.name ?? '—' });
+        rows.push({ label: 'Satuan', value: names.unit?.name ?? '—' });
+    } else {
+        rows.push({ label: 'Produk', value: names.product ?? '—' });
+    }
+    if (binds.mode === 'attach') rows.push({ label: 'Kemasan', value: names.pack ?? 'Satuan dasar' });
+    if (binds.mode !== 'attach')
+        rows.push({ label: 'Harga jual', value: binds.price ? formatMoney(binds.price) : '—' });
+    if (binds.opening_qty_milli !== null)
+        rows.push({
+            label: 'Jumlah di toko',
+            value: formatQtyUnit(binds.opening_qty_milli, names.unit?.code ?? ''),
+        });
+    return { rows };
 }
 
 /** Opening quantity of the Kasir screen: ≥ 1, whole for whole-number units, at most 99.999. */

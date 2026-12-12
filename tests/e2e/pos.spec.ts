@@ -753,6 +753,11 @@ test.describe('VS13 discount and split payment', () => {
         const approval = page.getByRole('dialog', { name: 'Perlu persetujuan' });
         await expect(approval).toBeVisible();
         await expect(approval.getByText(/untuk memberi diskon/)).toBeVisible();
+        // GAP-020: the approver reads what the token will back before typing the PIN.
+        const approved = approval.getByTestId('approval-summary');
+        await expect(approved).toContainText('10%');
+        await expect(approved).toContainText('Total setelah diskon');
+        await expect(approved).toContainText(/Rp\s*10\.800/);
         const pin = approval.getByLabel('PIN penyetuju');
         // A wrong PIN shows the attempts left and clears the field.
         await approval.getByRole('radio', { name: /Dimas Operasional/ }).click();
@@ -934,6 +939,8 @@ test.describe('VS13 quick registration', () => {
         await save.click();
         const approval = page.getByRole('dialog', { name: 'Perlu persetujuan' });
         await expect(approval.getByText(/untuk mendaftarkan barang atau mengisi harga/)).toBeVisible();
+        await expect(approval.getByTestId('approval-summary')).toContainText(name);
+        await expect(approval.getByTestId('approval-summary')).toContainText(/Rp\s*2\.500/);
         await approval.getByRole('radio', { name: /Dimas Operasional/ }).click();
         const answered = page.waitForResponse(
             (r) => r.url().endsWith('/products/quick') && r.request().method() === 'POST' && r.status() === 200,
