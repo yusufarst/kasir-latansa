@@ -9,6 +9,7 @@ import {
     hidScan,
     humanType,
     login,
+    ROLES,
     rupiah,
 } from './helpers';
 
@@ -343,7 +344,7 @@ test.describe('VS4 stock in and views', () => {
         await page.waitForURL(/\/stock\/documents$/);
     });
 
-    test('E2E-INV-01 supplier return link and receipt cancellation with the Owner PIN (KASIR-GAP-002)', async ({
+    test('E2E-INV-01 supplier return link and receipt cancellation by the Owner (KASIR-GAP-002)', async ({
         page,
     }, info) => {
         test.setTimeout(120_000);
@@ -371,7 +372,8 @@ test.describe('VS4 stock in and views', () => {
         await page.getByRole('button', { name: 'Hapus draf' }).click();
         await expect(page.getByLabel('No. penerimaan')).toHaveCount(0);
 
-        // DOC-CANCEL: an Admin Operasional needs the Owner's PIN; the receipt is then cancelled by a BK.
+        // DOC-CANCEL: an Admin Operasional needs the Owner's PIN, and only the Owner is offered as approver. The PIN
+        // itself is covered by FT-INV-01 (ReceiptCancelTest): E2E-POS-03 locks the Owner's PIN earlier in this run.
         await page.goto(`/stock/documents/${number}`);
         await page.locator('[data-action="DOC-CANCEL"]').click();
         const confirm = page.getByRole('dialog', { name: 'Batal penerimaan' });
@@ -379,9 +381,19 @@ test.describe('VS4 stock in and views', () => {
         await confirm.getByRole('button', { name: 'Batalkan penerimaan' }).click();
         const approval = page.getByRole('dialog', { name: 'Perlu persetujuan' });
         await expect(approval).toBeVisible();
+        await expect(approval.getByText('Perlu persetujuan Owner untuk membatalkan penerimaan barang.')).toBeVisible();
         await expect(approval.getByRole('radio')).toHaveCount(1);
-        await approval.getByRole('radio', { name: /Rina Pemilik/ }).click();
-        await approval.getByLabel('PIN penyetuju').fill(process.env.DEMO_PIN ?? '246810');
+        await expect(approval.getByRole('radio', { name: /Rina Pemilik/ })).toBeVisible();
+        await approval.getByRole('button', { name: 'Kembali' }).click();
+        await expect(approval).toHaveCount(0);
+
+        // The Owner cancels it directly; a BK reverses the receipt.
+        await page.context().clearCookies();
+        await login(page, ROLES.owner);
+        await page.goto(`/stock/documents/${number}`);
+        await page.locator('[data-action="DOC-CANCEL"]').click();
+        await expect(confirm.getByText('Perlu PIN Owner.')).toHaveCount(0);
+        await confirm.getByRole('button', { name: 'Batalkan penerimaan' }).click();
         await expect(
             page.getByText(new RegExp(`Penerimaan ${number} dibatalkan dengan BK-LTS1-\\d{6}-\\d{4}\\.`)),
         ).toBeVisible();
