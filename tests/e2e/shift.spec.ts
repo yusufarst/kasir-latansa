@@ -416,7 +416,7 @@ test.describe('E2E-SHIFT-01', () => {
         await page.getByRole('button', { name: 'Cetak rekap' }).click();
         await expect.poll(async () => (await printCalls(page)).length).toBe(1);
         const [call] = await printCalls(page);
-        expect(call.url).toBe(`/shifts/${shiftId}/print`);
+        expect(call.url).toBe(`/shifts/${shiftId}/print?width=58`);
         expect(call.html).toContain('REKAP SHIFT');
         expect(call.html).toContain('Uang receh terselip, dicek besok.');
         expect(call.html).toContain('Hitungan pertama');

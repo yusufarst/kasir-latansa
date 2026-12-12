@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { withPaperWidth } from '@/lib/device';
 import { printUrl } from '@/lib/print';
 import { print } from '@/routes/shifts';
 
@@ -23,7 +24,7 @@ export function PrintRecap({
 }) {
     const [working, setWorking] = useState(false);
     const [failed, setFailed] = useState(false);
-    const url = print.url({ shift: shiftId });
+    const url = withPaperWidth(print.url({ shift: shiftId }));
 
     const run = async () => {
         if (working) return;

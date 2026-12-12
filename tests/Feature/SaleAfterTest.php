@@ -280,6 +280,52 @@ describe('FT-RET-02', function () {
     });
 });
 
+describe('FT-SALE-01 receipts (PR-01, PR-02, BR-27)', function () {
+    it('prints the receipt, the return receipt and the shift recap at the paper width of the device (KASIR-DEF-002)', function () {
+        $number = checkoutAs($this->kasir, [[$this->buku, 2]]);
+        $rt = returnSale($this->admin, $number, [['sale_line_id' => lineOf($number, $this->buku->id)->id, 'qty_milli' => 1000]])->assertOk()->json('number');
+        $this->actingAs($this->kasir);
+        foreach (["/sales/$number/receipt?copy=1", "/returns/$rt/receipt"] as $url) {
+            expect($this->get($url.(str_contains($url, '?') ? '&' : '?').'width=80')->assertOk()->getContent())->toContain('size: 80mm auto')->toContain('width: 80mm');
+            expect($this->get($url)->assertOk()->getContent())->toContain('size: 58mm auto');
+            expect($this->get($url.(str_contains($url, '?') ? '&' : '?').'width=72')->assertOk()->getContent())->toContain('size: 58mm auto');
+        }
+        $shift = Shift::query()->where('user_id', $this->kasir2->id)->sole(); // opened with 100.000, no sales
+        $this->actingAs($this->kasir2)->postJson("/shifts/{$shift->id}/count", ['client_uuid' => (string) Str::uuid(), 'counted_cash' => 100_000])->assertOk();
+        $this->actingAs($this->kasir2)->postJson("/shifts/{$shift->id}/close", ['client_uuid' => (string) Str::uuid()])->assertOk();
+        expect($this->actingAs($this->kasir2)->get("/shifts/{$shift->id}/print?width=80")->assertOk()->getContent())->toContain('size: 80mm auto');
+        expect($this->actingAs($this->kasir2)->get("/shifts/{$shift->id}/print")->assertOk()->getContent())->toContain('size: 58mm auto');
+    });
+
+    it('prints one original per sale; every later receipt is SALINAN whatever the client asks (KASIR-DEF-003)', function () {
+        $number = checkoutAs($this->kasir, [[$this->buku, 1]]);
+        // Another viewer first: a copy, which leaves the original to the selling cashier.
+        expect($this->actingAs($this->admin)->get("/sales/$number/receipt")->assertOk()->getContent())->toContain('SALINAN');
+        $first = $this->actingAs($this->kasir)->get("/sales/$number/receipt")->assertOk()->getContent();
+        expect($first)->not->toContain('SALINAN')->not->toContain('DIBATALKAN');
+        expect(DB::table('sales')->where('number', $number)->value('receipt_printed_at'))->not->toBeNull();
+        foreach (range(1, 2) as $_) {
+            expect($this->actingAs($this->kasir)->get("/sales/$number/receipt")->assertOk()->getContent())->toContain('SALINAN');
+        }
+        // A copy asked first never takes the original.
+        $other = checkoutAs($this->kasir, [[$this->buku, 1]]);
+        expect($this->actingAs($this->kasir)->get("/sales/$other/receipt?copy=1")->assertOk()->getContent())->toContain('SALINAN');
+        expect(DB::table('sales')->where('number', $other)->value('receipt_printed_at'))->toBeNull();
+        expect($this->actingAs($this->kasir)->get("/sales/$other/receipt")->assertOk()->getContent())->not->toContain('SALINAN');
+    });
+
+    it('marks the receipt of a voided sale DIBATALKAN and never prints it as an original (KASIR-DEF-003)', function () {
+        $number = checkoutAs($this->admin, [[$this->buku, 1]]);
+        voidSale($this->admin, $number)->assertOk();
+        $html = $this->actingAs($this->admin)->get("/sales/$number/receipt")->assertOk()->getContent();
+        expect($html)->toContain('DIBATALKAN')->toContain('SALINAN')->toContain('TRANSAKSI DIBATALKAN')->toContain('tidak berlaku sebagai bukti pembayaran');
+        expect(DB::table('sales')->where('number', $number)->value('receipt_printed_at'))->toBeNull();
+        expect($this->actingAs($this->kasir)->get("/sales/$number/receipt?copy=1")->assertOk()->getContent())->toContain('DIBATALKAN');
+        $ok = checkoutAs($this->admin, [[$this->buku, 1]]);
+        expect($this->actingAs($this->admin)->get("/sales/$ok/receipt")->assertOk()->getContent())->not->toContain('DIBATALKAN');
+    });
+});
+
 describe('FT-ACL-02 (R-VIEW, R1) and FT-LIST-01 (sales)', function () {
     it('lists own sales for a Kasir but opens any outlet sale by its exact number', function () {
         $mine = checkoutAs($this->kasir, [[$this->buku, 1]]);
