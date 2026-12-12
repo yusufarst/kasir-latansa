@@ -263,6 +263,23 @@ describe('SCR-PIN', function () {
         expect(json_encode(auditEvents('user.pin_changed')->first()->data))->not->toContain('482916');
     });
 
+    it('never flashes a PIN or a password back into the session when validation fails (KASIR-DEF-010)', function () {
+        $admin = userWithRole('admin', [$this->lts1], ['pin_hash' => null]);
+        $this->actingAs($admin)->from('/settings/pin')
+            ->put('/settings/pin', ['current_password' => 'password', 'pin' => '482916', 'pin_confirmation' => '482917'])
+            ->assertSessionHasErrors('pin');
+        $old = (array) session('_old_input', []);
+        expect($old)->not->toHaveKeys(['pin', 'pin_confirmation', 'current_password'])
+            ->and(json_encode(session()->all()))->not->toContain('482916')->not->toContain('482917');
+
+        // The approval dialog's PIN, a refused grant (BR-25).
+        $this->from('/pos')->post('/approvals', ['action' => 'sales.void', 'approver_id' => $admin->id, 'pin' => '935172'])->assertSessionHasErrors();
+        expect(json_encode(session()->all()))->not->toContain('935172');
+
+        // Whatever is flashed (a temporary password, shown once) is encrypted in the session store by default.
+        expect(config('session.encrypt'))->toBeTrue();
+    });
+
     it('refuses the PIN page to a cashier', function () {
         $this->actingAs(userWithRole('cashier', [$this->lts1]))->get('/settings/pin')->assertForbidden();
     });

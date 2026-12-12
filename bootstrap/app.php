@@ -56,7 +56,9 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontReport([ApiError::class]);
-        // The recovery code (RCV-START) is never flashed back into a session, whatever refuses the request.
-        $exceptions->dontFlash(['code']);
+        // Secrets are never flashed back into a session, whatever refuses the request (KASIR-DEF-010): the
+        // recovery code (RCV-START) and the two-factor codes, the approval PIN and its confirmation, an approval
+        // token; Laravel already keeps the passwords out.
+        $exceptions->dontFlash(['code', 'recovery_code', 'pin', 'pin_confirmation', 'approval_token']);
         $exceptions->respond(fn (Response $response, Throwable $e, Request $request) => ErrorRenderer::respond($response, $e, $request));
     })->create();
