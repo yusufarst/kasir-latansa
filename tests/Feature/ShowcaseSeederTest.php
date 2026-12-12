@@ -38,6 +38,9 @@ function showcaseCounts(): array
 describe('PreviewSeeder', function () {
     it('builds a consistent, rich dataset and leaves it alone on a second run', function () {
         $this->seed(PreviewSeeder::class);
+        // Planner statistics for the rows just written in this test's transaction (autovacuum never sees them),
+        // so the report queries keep a sane plan under the statement timeout the seeder's commits leave set.
+        DB::statement('ANALYZE');
 
         $this->artisan('kasir:integrity')->assertSuccessful();
 
