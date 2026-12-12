@@ -38,7 +38,7 @@ Statuses:
 | KASIR-DEF-007 | P1 | 4 | DONE | Removing a pack, used or not, deactivates it (never a DELETE, which the production role may not run); its barcodes are released; its name can be reused; FT-DB-01 maps every delete call site of the code to its table | `ProductWriter::syncPacks`, `config/kasir.php` (unchanged list), docs/09 §2.1, docs/03 | FT-DB-01 (DatabaseRolesTest, as `kasir_app`), FT-PROD-02 (ProductPackTest) |
 | KASIR-DEF-002 | P0 | 5 | MISSING | | | |
 | KASIR-DEF-003 | P0 | 5 | MISSING | | | |
-| KASIR-DEF-008 | P0 | 5 | MISSING | | | |
+| KASIR-DEF-008 | P0 | 5 | DONE | Every report figure is an SQL aggregate over all rows, never a count of the listed rows: Stok shows **Produk terlacak**, **Stok menipis** and the stock value over every active tracked product; Kasir & shift and Retur & batal show counts and totals from the server. A list cut on screen (500 rows; 1.000 for Stok) carries its full count in `more` and says "Menampilkan N dari M …. Unduh CSV untuk daftar lengkap." The CSV export takes every row of every list, streamed in chunks | `ReportController` (`capped`, `slice`, `more`, aggregates), `ReportCsv` (generator, *Produk terlacak* row), `report-tabs.tsx` (`CutNotice`, `ReportMore`) | FT-RPT-01 (ReportTest: 1.102 tracked products, 520 cash movements, server totals) |
 | KASIR-DEF-001 | P0 | 6 | MISSING | | | |
 | COMMON-GAP-002 | P0 | 6 | MISSING | | | |
 | KASIR-GAP-011 | P1 | 6 | MISSING | | | |
