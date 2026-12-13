@@ -168,6 +168,20 @@ export function ResultSummary({ request }: { request: RecoveryRequest }) {
                     </div>
                 </Alert>
             )}
+            {request.backup_key?.changed && (
+                <Alert
+                    role="status"
+                    data-testid="recovery-key-kept"
+                    className="border-warning/40 bg-warning-tint text-warning"
+                >
+                    <TriangleAlert aria-hidden />
+                    <div className="col-start-2 text-sm font-medium">
+                        {request.backup_key.active
+                            ? `Paket memakai kunci backup lain. Kunci yang aktif sebelum pemulihan tetap dipakai (${request.backup_key.active}).`
+                            : 'Paket memakai kunci backup lain. Belum ada kunci backup aktif: atur kunci di Backup & Pemulihan.'}
+                    </div>
+                </Alert>
+            )}
             {!drill && (
                 <Card title="Data lama">
                     <Facts

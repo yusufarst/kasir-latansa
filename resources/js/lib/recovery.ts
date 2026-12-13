@@ -61,6 +61,8 @@ export type Summary = {
         schema_version: string;
         pg_version: string;
         same_instance: boolean;
+        /** KASIR-NEW-08: signed by this installation, or not (older packages, another APP_KEY, or altered). */
+        origin?: 'signed' | 'unsigned' | 'invalid';
     };
     counts: Record<string, number>;
     last_numbers: { outlet: string; doc_type: string; business_date: string; last_no: number }[];
@@ -82,6 +84,8 @@ export type RecoveryRequest = {
     summary: Summary | null;
     checks: Check[];
     numbering: NumberingResult | null;
+    /** The key active before a restore stays active; changed says the package had another one. */
+    backup_key: { changed: boolean; active: string | null } | null;
     pre_backup: { file_name: string } | null;
     previous_database: string | null;
     previous_files: string | null;
@@ -193,6 +197,11 @@ export const LOST_LABELS: Record<string, string> = {
 };
 
 /** What would be lost, as rows to show; only what is not zero. */
+/** A package this installation signed restores with the usual confirmation; any other needs the Owner's word. */
+export function originSigned(summary: Summary): boolean {
+    return summary.package.origin === 'signed';
+}
+
 export function lostRows(summary: Summary): { key: string; label: string; count: number }[] {
     return Object.entries(LOST_LABELS)
         .map(([key, label]) => ({ key, label, count: Number(summary.lost[key] ?? 0) }))

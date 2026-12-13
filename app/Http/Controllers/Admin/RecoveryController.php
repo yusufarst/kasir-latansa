@@ -12,6 +12,7 @@ use App\Support\Backup\BackupFiles;
 use App\Support\Backup\BackupKey;
 use App\Support\Backup\Package;
 use App\Support\Backup\PackageException;
+use App\Support\Backup\PackageSignature;
 use App\Support\Backup\Recovery\RecoverySeal;
 use App\Support\Backup\Recovery\RecoveryView;
 use App\Support\Backup\Uploads;
@@ -23,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -112,19 +114,30 @@ class RecoveryController
     public function confirm(Request $http, string $request): RedirectResponse
     {
         $request = $this->find($request);
-        $data = $http->validate(['client_uuid' => ['required', 'uuid'], 'phrase' => ['nullable', 'string', 'max:40']]);
+        $data = $http->validate(['client_uuid' => ['required', 'uuid'], 'phrase' => ['nullable', 'string', 'max:40'], 'accept_origin' => ['sometimes', 'boolean']]);
         if ($request->mode === 'restore' && ($data['phrase'] ?? '') !== 'PULIHKAN') {
             throw new ApiError('CONFIRM_PHRASE', fields: ['phrase' => ApiError::message('CONFIRM_PHRASE')]);
         }
         $user = $http->user();
+        $acceptOrigin = (bool) ($data['accept_origin'] ?? false);
 
-        Commit::run($user, 'admin.recovery.confirm', $data['client_uuid'], ['request' => $request->uuid], function () use ($user, $request): CommitResult {
+        Commit::run($user, 'admin.recovery.confirm', $data['client_uuid'], ['request' => $request->uuid, 'accept_origin' => $acceptOrigin], function () use ($user, $request, $acceptOrigin): CommitResult {
             $row = RecoveryRequest::query()->safe()->whereKey($request->id)->lockForUpdate()->firstOrFail();
             if ($row->status !== RecoveryRequest::VALIDATED || $row->expires_at->isPast()) {
                 throw new ApiError('RECOVERY_STATE', ['status' => $this->statusWord($row)]);
             }
-            $row->update(['status' => RecoveryRequest::CONFIRMED, 'confirmed_by' => $user->id, 'confirmed_at' => now()]);
-            Audit::record('recovery.confirmed', null, ['mode' => $row->mode, 'key_id' => $row->key_id], $row->uuid);
+            // KASIR-NEW-08: a package this installation did not sign needs the Owner to confirm where it comes from.
+            $origin = (string) ($row->summary['package']['origin'] ?? PackageSignature::UNSIGNED);
+            $unsigned = $origin !== PackageSignature::SIGNED;
+            if ($unsigned && ! $acceptOrigin) {
+                throw ValidationException::withMessages(['accept_origin' => 'Backup ini tidak bertanda tangan instalasi ini. Centang konfirmasi asal backup dulu.']);
+            }
+            $update = ['status' => RecoveryRequest::CONFIRMED, 'confirmed_by' => $user->id, 'confirmed_at' => now()];
+            if ($unsigned) {
+                $update['summary'] = ['origin_accepted_by' => $user->id] + (array) $row->summary;
+            }
+            $row->update($update);
+            Audit::record('recovery.confirmed', null, ['mode' => $row->mode, 'key_id' => $row->key_id, 'origin' => $origin, 'origin_accepted' => $unsigned], $row->uuid);
 
             return new CommitResult(['request' => $row->uuid], 'recovery_request', $row->id);
         });

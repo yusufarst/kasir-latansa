@@ -39,6 +39,10 @@ final class RecoveryFailure extends \RuntimeException
 
     public const VERIFY_FAILED = 'VERIFY_FAILED';
 
+    public const ORIGIN_UNCONFIRMED = 'ORIGIN_UNCONFIRMED';
+
+    public const SCRIPT_REFUSED = 'SCRIPT_REFUSED';
+
     public const UNEXPECTED = 'UNEXPECTED';
 
     private const MESSAGES = [
@@ -56,6 +60,8 @@ final class RecoveryFailure extends \RuntimeException
         self::NUMBERING_FAILED => 'Penyesuaian penomoran gagal. Data lama tidak berubah.',
         self::SWITCH_FAILED => 'Penggantian data gagal dan dibatalkan. Data lama tetap dipakai.',
         self::VERIFY_FAILED => 'Pemeriksaan data baru gagal dan penggantian dibatalkan. Data lama tetap dipakai.',
+        self::ORIGIN_UNCONFIRMED => 'Backup ini tidak bertanda tangan instalasi ini dan asalnya belum dikonfirmasi Owner. Data lama tidak berubah.',
+        self::SCRIPT_REFUSED => 'Isi database di backup ini memuat perintah yang tidak diizinkan, jadi tidak dipulihkan. Data lama tidak berubah.',
         self::UNEXPECTED => 'Pemulihan berhenti karena kesalahan tak terduga. Data lama tidak berubah.',
     ];
 

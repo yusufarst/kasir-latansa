@@ -76,11 +76,11 @@ function rrBody(array $over = []): array
 }
 
 /** A request the worker has validated, waiting for the Owner. */
-function rrValidated(string $mode = 'restore'): RecoveryRequest
+function rrValidated(string $mode = 'restore', string $origin = 'signed'): RecoveryRequest
 {
     rrOwner()->post('/admin/recovery', rrBody(['mode' => $mode]))->assertSessionHasNoErrors();
     $request = RecoveryRequest::query()->safe()->firstOrFail();
-    DB::table('recovery_requests')->where('id', $request->id)->update(['status' => 'VALIDATED', 'validated_at' => now(), 'summary' => json_encode(['package' => ['created_at' => '2026-12-08T01:00:00Z', 'kind' => 'manual', 'size' => 1, 'key_id' => 'k', 'app_version' => 't', 'schema_version' => 's', 'pg_version' => '18', 'same_instance' => true], 'counts' => [], 'last_numbers' => [], 'files' => ['count' => 0, 'bytes' => 0], 'ledger' => 'included', 'plain_bytes' => 1, 'disk' => ['needed_bytes' => 1, 'free_bytes' => 2, 'ok' => true], 'lost' => ['since' => '2026-12-08T01:00:00Z']])]);
+    DB::table('recovery_requests')->where('id', $request->id)->update(['status' => 'VALIDATED', 'validated_at' => now(), 'summary' => json_encode(['package' => ['created_at' => '2026-12-08T01:00:00Z', 'kind' => 'manual', 'size' => 1, 'key_id' => 'k', 'app_version' => 't', 'schema_version' => 's', 'pg_version' => '18', 'same_instance' => true, 'origin' => $origin], 'counts' => [], 'last_numbers' => [], 'files' => ['count' => 0, 'bytes' => 0], 'ledger' => 'included', 'plain_bytes' => 1, 'disk' => ['needed_bytes' => 1, 'free_bytes' => 2, 'ok' => true], 'lost' => ['since' => '2026-12-08T01:00:00Z']])]);
 
     return $request->refresh();
 }
@@ -199,6 +199,22 @@ describe('RCV-CONFIRM and RCV-DRILL', function () {
         expect($request->refresh()->status)->toBe('CONFIRMED')->and($request->confirmed_by)->toBe($this->owner->id)
             ->and(auditEvents('recovery.confirmed'))->toHaveCount(1);
     });
+
+    it('needs the Owner to confirm the origin of a package this installation did not sign, and audits it (KASIR-NEW-08)', function (string $mode, string $origin) {
+        $request = rrValidated($mode, $origin);
+        $url = '/admin/recovery/'.$request->uuid.'/confirm';
+        $body = fn (array $extra = []) => ['client_uuid' => (string) Str::uuid(), 'phrase' => 'PULIHKAN'] + $extra;
+
+        rrOwner()->post($url, $body())->assertSessionHasErrors('accept_origin');
+        rrOwner()->post($url, $body(['accept_origin' => false]))->assertSessionHasErrors('accept_origin');
+        expect($request->refresh()->status)->toBe('VALIDATED')->and(auditEvents('recovery.confirmed'))->toHaveCount(0);
+
+        rrOwner()->post($url, $body(['accept_origin' => true]))->assertSessionHasNoErrors();
+        $request->refresh();
+        expect($request->status)->toBe('CONFIRMED')->and($request->summary['origin_accepted_by'])->toBe($this->owner->id)
+            ->and($request->summary['package']['origin'])->toBe($origin)
+            ->and((array) auditEvents('recovery.confirmed')->sole()->data)->toMatchArray(['origin' => $origin, 'origin_accepted' => true]);
+    })->with([['restore', 'unsigned'], ['drill', 'invalid']]);
 
     it('starts a drill without a phrase', function () {
         $request = rrValidated('drill');

@@ -12,7 +12,7 @@ Statuses:
 | OPTIONAL | Done only if the owner asks for it |
 | CUT | Removed with the owner's approval (date given) |
 
-**Last updated:** 2026-12-12 (batch 1: approvals)
+**Last updated:** 2026-12-12 (batch 2: accounts and backup)
 
 ## 1. Audit items (Kasir and shared)
 
@@ -22,11 +22,11 @@ Statuses:
 | KASIR-GAP-010 | P0 | 1 | DONE | A quick-registration approval covers the mode, the code, the product or pack, the name, unit, selling price and opening quantity that were approved | `QuickRegistration::approvalBinds`, `resources/js/lib/quick-register.ts` | FT-PROD-02 (QuickRegistrationTest), Vitest `quick-register.test.ts` |
 | KASIR-NEW-04 | P1 | 1 | DONE | The approver is checked again when the token is used: still active, PIN set, `approvals.give`, the target permission, outlet access and not the requester; otherwise `APPROVAL_INVALID` | `Approvals::consume` | FT-APPR-01 (ApprovalTest) |
 | KASIR-GAP-020 | P1 | 1 | DONE | The approval dialog shows the approver what is being approved (discount and totals, return lines and method, void number and cash out, new product, price and quantity); a token is reused only for unchanged content | `components/approvals/approval-dialog.tsx` (`summary`, `bindsSignature`), POS, return, void and quick-registration screens | E2E-POS-03, E2E-POS-05, E2E-SALES-01 (`approval-summary`), Vitest `discount.test.ts` |
-| KASIR-NEW-01 | P0 | 2 | MISSING | | | |
-| KASIR-NEW-02 | P0 | 2 | MISSING | | | |
-| KASIR-NEW-03 | P1 | 2 | MISSING | | | |
-| KASIR-NEW-08 | P1 | 2 | MISSING | | | |
-| KASIR-GAP-001 | P0 | 2 | MISSING | | | |
+| KASIR-NEW-01 | P0 | 2 | DONE | The required-password form (no current password asked) serves only a user who must replace a temporary password; anyone else gets 403 and changes the password on the security page | `RequiredPasswordController::update`, `contracts/actions.json` PWD-REQ-SUBMIT | FT-AUTH-02 (AuthTest) |
+| KASIR-NEW-02 | P0 | 2 | DONE | After a recovery the backup key that was active before it stays active, whatever key the package had; a difference is audited (`backup.key_kept`) and shown in the result | `RecoveryWorker::keepAccess`, `carryBookkeeping`, `RecoveryView`, `recovery-summary.tsx` | FT-RECOVERY-01 (RecoveryWorkerTest) |
+| KASIR-NEW-03 | P1 | 2 | DONE | After a recovery no session or "remember me" cookie from before it is accepted: sessions are not in a package and every remember token is cleared | `RecoveryWorker::keepAccess`, `BackupEngine::EXCLUDED_DATA` | FT-RECOVERY-01 (RecoveryWorkerTest) |
+| KASIR-NEW-08 | P1 | 2 | DONE | A package proves it was made by this installation (manifest HMAC under a key derived from APP_KEY, previous keys still verify); any other package runs only after the Owner confirms its origin, audited and checked again before the restore; a dump whose script changes the role or the session user, manages or grants roles, uses ALTER SYSTEM or COPY PROGRAM is refused before any database is touched | `PackageSignature`, `PackageWriter::finish`, `RecoveryWorker::checkOrigin`, `RecoveryDatabase::checkScript`, `RecoveryController::confirm`, `pages/admin/recovery.tsx`; docs/09 §6.2, §9 | FT-BACKUP-02 (BackupPackageTest), FT-BACKUP-03 (RecoveryWorkerTest) |
+| KASIR-GAP-001 | P0 | 2 | DONE | Every Backup & Pemulihan warning of docs/09 §6.4 (no key, failed, overdue, no external copy, disk high, worker stale) reaches the Owner's Beranda as one attention item that names them and opens Backup & Pemulihan; never for a role without backup.manage | `Dashboard::backupQueue` (HOME-ATTN-BACKUP), `contracts/actions.json`, `dashboard.example.json`, `home-parts.tsx` | FT-RPT-02 (ReportTest), E2E-RPT-01, Vitest `reports.test.ts` |
 | KASIR-DEF-004 | P0 | 3 | MISSING | | | |
 | KASIR-NEW-05 | P0 | 3 | MISSING | | | |
 | KASIR-GAP-005 | P0 | 3 | MISSING | | | |

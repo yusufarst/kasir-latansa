@@ -123,6 +123,11 @@ final class PackageWriter
             'members' => $this->members,
             'info' => $info,
         ];
+        // Proof of origin over everything above (KASIR-NEW-08); left out only when there is no APP_KEY to sign with.
+        $signature = PackageSignature::sign($manifest);
+        if ($signature !== null) {
+            $manifest[PackageSignature::FIELD] = $signature;
+        }
         $json = json_encode($manifest, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
         $this->plainWrite(Tar::header(Package::MANIFEST, strlen($json)).$json.Tar::padding(strlen($json)).Tar::end());
         $this->push($this->plain, SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL);

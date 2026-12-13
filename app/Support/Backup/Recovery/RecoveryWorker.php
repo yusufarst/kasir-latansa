@@ -16,6 +16,7 @@ use App\Support\Backup\OpsLock;
 use App\Support\Backup\OpsWorker;
 use App\Support\Backup\Package;
 use App\Support\Backup\PackageException;
+use App\Support\Backup\PackageSignature;
 use App\Support\Backup\Pg;
 use App\Support\Backup\Uploads;
 use App\Support\NumberingFence;
@@ -248,6 +249,8 @@ final class RecoveryWorker
                 'schema_version' => (string) ($header['schema_version'] ?? ''),
                 'pg_version' => (string) ($header['pg_version'] ?? ''),
                 'same_instance' => $this->sameInstance($header),
+                // KASIR-NEW-08: made by this installation (signed), or not; anything else needs the Owner's word.
+                'origin' => PackageSignature::status($manifest),
             ],
             'counts' => (array) ($info['counts'] ?? []),
             'last_numbers' => (array) ($info['numbering'] ?? []),
@@ -257,6 +260,22 @@ final class RecoveryWorker
             'disk' => ['needed_bytes' => $needed, 'free_bytes' => $free === null ? 0 : (int) $free, 'ok' => $free !== null && $free >= $needed],
             'lost' => $lost,
         ];
+    }
+
+    /**
+     * KASIR-NEW-08: a package this installation did not sign is restored only when the Owner confirmed its origin
+     * (RecoveryController::confirm records who); checked on the extracted manifest, right before pg_restore.
+     */
+    private function checkOrigin(RecoveryRequest $request, array $manifest): void
+    {
+        if (PackageSignature::status($manifest) === PackageSignature::SIGNED) {
+            return;
+        }
+        $summary = json_decode((string) DB::connection($this->connection())->table('recovery_requests')->where('id', $request->id)->value('summary'), true);
+        $accepted = is_array($summary) ? ($summary['origin_accepted_by'] ?? null) : null;
+        if ($accepted === null) {
+            throw new RecoveryFailure(RecoveryFailure::ORIGIN_UNCONFIRMED, 'package '.PackageSignature::status($manifest));
+        }
     }
 
     private function sameInstance(array $header): bool
@@ -320,6 +339,8 @@ final class RecoveryWorker
             $this->step($request, 'extract');
             $phase = 'extract';
             $manifest = $this->extract($path, $pair, $names['restore_dir']);
+            $this->checkOrigin($request, $manifest);
+            $db->checkScript($names['restore_dir'].'/'.Package::DB_DUMP);
 
             $this->step($request, 'restore');
             $phase = 'restore';
@@ -349,6 +370,7 @@ final class RecoveryWorker
                 return $this->finishDrill($request, $result, $header);
             }
 
+            $result['backup_key'] = $this->keepAccess($target, $request);
             $this->stampGeneration($target, $names['generation']);
             $db->lockDown($names['temp_db']);
             $this->step($request, 'switch');
@@ -474,6 +496,52 @@ final class RecoveryWorker
         $restored->unprepared($roles->grantsSql());
         $this->db()->lockDown($database);
         $this->db()->copySettings($database);
+    }
+
+    /**
+     * What a package must not bring back (docs/09 §9 step 10a), settled on the restored database before the
+     * switch: the backup key that was active before the recovery stays the active one, whatever key the
+     * package had (a key replaced since the package is never active again), and every "remember me" token is
+     * cleared, so every device signs in again. The key's
+     * creator is kept when the restored data knows them, else the requester, else the first Owner.
+     *
+     * @return array{restored: ?string, active: ?string, changed: bool}
+     */
+    private function keepAccess(string $target, RecoveryRequest $request): array
+    {
+        $live = DB::connection($this->connection());
+        $restored = DB::connection($target);
+        $before = $live->selectOne("SELECT id, key_id, encode(public_key, 'hex') AS public_hex, encode(salt, 'hex') AS salt_hex, opslimit, memlimit, created_by, created_at FROM backup_keys WHERE active");
+        $packaged = $restored->selectOne('SELECT key_id FROM backup_keys WHERE active')->key_id ?? null;
+        // With no key set before (a new server recovering its first package) nothing was replaced: the package's key stays.
+        $active = $before === null ? $packaged : null;
+
+        $restored->transaction(function () use ($restored, $before, $request, &$active) {
+            if ($before !== null) {
+                $restored->update('UPDATE backup_keys SET active = false WHERE active');
+                if ($restored->selectOne('SELECT 1 AS found FROM backup_keys WHERE key_id = ?', [$before->key_id]) !== null) {
+                    $restored->update('UPDATE backup_keys SET active = true WHERE key_id = ?', [$before->key_id]);
+                    $active = $before->key_id;
+                } else {
+                    $known = fn ($id) => $id !== null && $restored->selectOne('SELECT 1 AS found FROM users WHERE id = ?', [(int) $id]) !== null ? (int) $id : null;
+                    $creator = $known($before->created_by) ?? $known($request->requested_by)
+                        ?? $restored->selectOne("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")->id ?? null;
+                    if ($creator !== null) {
+                        // The previous database's id when it is free, so carryBookkeeping() can copy the other keys by id.
+                        $id = $restored->selectOne('SELECT 1 AS found FROM backup_keys WHERE id = ?', [$before->id]) === null ? (int) $before->id : null;
+                        $restored->insert(
+                            "INSERT INTO backup_keys (id, key_id, public_key, salt, opslimit, memlimit, active, created_by, created_at) VALUES (coalesce(?::bigint, nextval(pg_get_serial_sequence('backup_keys', 'id'))), ?, decode(?, 'hex'), decode(?, 'hex'), ?, ?, true, ?, ?)",
+                            [$id, $before->key_id, $before->public_hex, $before->salt_hex, $before->opslimit, $before->memlimit, $creator, $before->created_at],
+                        );
+                        $restored->selectOne("SELECT setval(pg_get_serial_sequence('backup_keys', 'id'), greatest((SELECT max(id) FROM backup_keys), 1), true)");
+                        $active = $before->key_id;
+                    }
+                }
+            }
+            $restored->update('UPDATE users SET remember_token = NULL WHERE remember_token IS NOT NULL');
+        });
+
+        return ['restored' => $packaged, 'active' => $active, 'changed' => $packaged !== $active];
     }
 
     /**
@@ -908,18 +976,25 @@ final class RecoveryWorker
     {
         $carried = ['backup_runs' => 0, 'backup_keys' => 0, 'backup_transfers' => 0];
         try {
+            // Read the previous database first, then write as the databases' owner: the ops role may neither
+            // insert keys or transfers nor set a sequence (docs/09 §2), and the target connection holds one database.
             $prev = DB::connection($this->db()->target($names['prev_db']));
-            $new = DB::connection($this->connection());
+            $keys = $prev->select("SELECT id, key_id, encode(public_key, 'hex') AS public_hex, encode(salt, 'hex') AS salt_hex, opslimit, memlimit, created_by, created_at FROM backup_keys ORDER BY id");
+            $runs = $prev->select('SELECT * FROM backup_runs ORDER BY id');
+            $transfers = $prev->select('SELECT t.*, r.uuid AS run_uuid FROM backup_transfers t JOIN backup_runs r ON r.id = t.backup_run_id ORDER BY t.id');
+            $new = DB::connection($this->db()->target($names['live_db']));
             $users = array_flip(array_map(fn ($r) => (int) $r->id, $new->select('SELECT id FROM users')));
-            $firstUser = array_key_first($users);
 
-            foreach ($prev->select('SELECT * FROM backup_keys ORDER BY id') as $key) {
-                if ($new->selectOne('SELECT 1 AS found FROM backup_keys WHERE key_id = ?', [$key->key_id]) === null && isset($users[(int) $key->created_by])) {
-                    $new->table('backup_keys')->insert(['id' => $key->id, 'key_id' => $key->key_id, 'public_key' => $key->public_key, 'salt' => $key->salt, 'opslimit' => $key->opslimit, 'memlimit' => $key->memlimit, 'active' => false, 'created_by' => $key->created_by, 'created_at' => $key->created_at]);
+            foreach ($keys as $key) {
+                if ($new->selectOne('SELECT 1 AS found FROM backup_keys WHERE key_id = ? OR id = ?', [$key->key_id, $key->id]) === null && isset($users[(int) $key->created_by])) {
+                    $new->insert(
+                        "INSERT INTO backup_keys (id, key_id, public_key, salt, opslimit, memlimit, active, created_by, created_at) VALUES (?, ?, decode(?, 'hex'), decode(?, 'hex'), ?, ?, false, ?, ?)",
+                        [$key->id, $key->key_id, $key->public_hex, $key->salt_hex, $key->opslimit, $key->memlimit, $key->created_by, $key->created_at],
+                    );
                     $carried['backup_keys']++;
                 }
             }
-            foreach ($prev->select('SELECT * FROM backup_runs ORDER BY id') as $run) {
+            foreach ($runs as $run) {
                 $row = (array) $run;
                 $row['requested_by'] = isset($users[(int) $run->requested_by]) ? $run->requested_by : null;
                 $existing = $new->selectOne('SELECT id, status FROM backup_runs WHERE uuid = ?', [$run->uuid]);
@@ -932,7 +1007,7 @@ final class RecoveryWorker
                     $new->table('backup_runs')->where('id', $existing->id)->update($row);
                 }
             }
-            foreach ($prev->select('SELECT t.*, r.uuid AS run_uuid FROM backup_transfers t JOIN backup_runs r ON r.id = t.backup_run_id ORDER BY t.id') as $t) {
+            foreach ($transfers as $t) {
                 $runId = $new->selectOne('SELECT id FROM backup_runs WHERE uuid = ?', [$t->run_uuid])->id ?? null;
                 $has = $runId !== null && $new->selectOne('SELECT 1 AS found FROM backup_transfers WHERE id = ?', [$t->id]) !== null;
                 if ($runId !== null && ! $has && isset($users[(int) $t->user_id])) {
@@ -943,9 +1018,10 @@ final class RecoveryWorker
             foreach (['backup_keys', 'backup_runs', 'backup_transfers'] as $table) {
                 $new->selectOne("SELECT setval(pg_get_serial_sequence('{$table}', 'id'), greatest((SELECT coalesce(max(id), 1) FROM {$table}), 1), true)");
             }
-            unset($firstUser);
         } catch (Throwable $e) {
             $carried['error'] = Pg::sanitize(class_basename($e).': '.$e->getMessage());
+        } finally {
+            $this->db()->forgetTarget();
         }
 
         return $carried;
@@ -1026,6 +1102,13 @@ final class RecoveryWorker
                 'request' => $uuid, 'package_created_at' => $state['package_created_at'] ?? null, 'previous_database' => $names['prev_db'],
                 'previous_files' => basename((string) $names['prev_dir']), 'pre_backup' => $result['pre_backup']['uuid'] ?? null,
                 'numbering' => ['blocked' => $blocked, 'register' => $result['numbering']['register'] ?? null, 'raised' => $result['numbering']['raised'] ?? null],
+                'backup_key' => $result['backup_key'] ?? null,
+            ], $uuid);
+        }
+        $key = (array) ($result['backup_key'] ?? []);
+        if (($key['changed'] ?? false) && $live->selectOne("SELECT 1 AS found FROM audit_logs WHERE event = 'backup.key_kept' AND subject_label = ?", [$uuid]) === null) {
+            $this->audit($names['live_db'], 'backup.key_kept', isset($row['requested_by']) ? (int) $row['requested_by'] : null, [
+                'request' => $uuid, 'package_key_id' => $key['restored'] ?? null, 'active_key_id' => $key['active'] ?? null,
             ], $uuid);
         }
         RecoveryFaults::check('finish.recorded');

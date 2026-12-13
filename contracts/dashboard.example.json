@@ -53,6 +53,7 @@
             { "productId": 3, "code": "P000003", "name": "Pulpen gel hitam 0,5 mm", "photo": null, "unit": "pcs", "qtyMilli": 410000, "amount": 1845000 }
         ],
         "attention": [
+            { "id": "HOME-ATTN-BACKUP", "count": 2, "warnings": ["BACKUP_FAILED", "EXTERNAL_OVERDUE"], "route": "admin.backup.index", "params": {} },
             { "id": "HOME-ATTN-CASH", "count": 2, "total": -15000, "route": "shifts.index", "params": { "status": "CLOSED", "from": "2026-12-01", "to": "2026-12-11" } },
             { "id": "HOME-ATTN-LOW", "count": 6, "outlet": null, "route": "stock.index", "params": { "filter": "low" } },
             { "id": "HOME-ATTN-NOPIN", "count": 1, "route": "admin.users.index", "params": { "nopin": 1 } }

@@ -382,6 +382,22 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         const count = (id: string) => Number(ids.find((i) => i.startsWith(id))!.split(':')[1]);
         const item = (id: string) => figure(page, 'attention').locator(`[data-id="${id}"] a`);
 
+        // Backup warnings (HOME-ATTN-BACKUP, KASIR-GAP-001): first when present, and Backup & Pemulihan shows as many.
+        const backupWarnings = page.getByRole('list', { name: 'Peringatan backup' }).getByRole('listitem');
+        if (ids.some((i) => i.startsWith('HOME-ATTN-BACKUP'))) {
+            expect(ids[0]).toMatch(/^HOME-ATTN-BACKUP:/);
+            await expect(item('HOME-ATTN-BACKUP')).toContainText(`${count('HOME-ATTN-BACKUP')} peringatan backup`);
+            await item('HOME-ATTN-BACKUP').click();
+            await expect(page).toHaveURL(/\/admin\/backup$/);
+            await expect(backupWarnings).toHaveCount(count('HOME-ATTN-BACKUP'));
+            await page.goBack();
+        } else {
+            await page.goto('/admin/backup');
+            await expect(page.getByRole('region', { name: 'Status backup' })).toBeVisible();
+            await expect(backupWarnings).toHaveCount(0);
+            await page.goBack();
+        }
+
         // Voids: the report lists as many cancelled sales as the item says.
         await expect(item('HOME-ATTN-VOIDS')).toContainText(`${count('HOME-ATTN-VOIDS')} transaksi dibatalkan`);
         await item('HOME-ATTN-VOIDS').click();
