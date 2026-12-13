@@ -75,6 +75,10 @@ jobs:
 
       - name: Stop the smoke stack
         if: always()
+        # The compose file requires these, but `down` uses neither: the smoke script's own values stay in its process.
+        env:
+          KASIR_IMAGE: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          SMOKE_APP_KEY: unused
         run: docker compose -f .github/release/compose.smoke.yaml down -v || true
 
       - name: Save the smoked image
