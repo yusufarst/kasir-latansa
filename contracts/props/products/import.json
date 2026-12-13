@@ -1,0 +1,11 @@
+{
+    "canPrice": "bool",
+    "costing": "bool",
+    "limits": {
+        "bytes": "int",
+        "rows": "int"
+    },
+    "units": [
+        "string"
+    ]
+}

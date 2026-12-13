@@ -1,0 +1,21 @@
+{
+    "qreg": {
+        "categories": [
+            {
+                "id": "int",
+                "name": "string"
+            }
+        ],
+        "units": [
+            {
+                "allowsDecimal": "bool",
+                "code": "string",
+                "id": "int",
+                "name": "string"
+            }
+        ]
+    },
+    "suppliers": [
+        "string"
+    ]
+}

@@ -1,0 +1,43 @@
+{
+    "categories": [
+        {
+            "id": "int",
+            "name": "string"
+        }
+    ],
+    "filters": {
+        "category": "null",
+        "nophoto": "bool",
+        "noprice": "bool",
+        "q": "string",
+        "sellable": "bool",
+        "status": "null"
+    },
+    "outletName": "string",
+    "products": {
+        "data": [
+            {
+                "allowsDecimal": "bool",
+                "category": "string",
+                "code": "string",
+                "id": "int",
+                "isActive": "bool",
+                "isSellable": "bool",
+                "minStockMilli": "int",
+                "name": "string",
+                "price": "int",
+                "stockMilli": "int|null",
+                "thumb": "null|string",
+                "unit": "string"
+            }
+        ],
+        "from": "int",
+        "nextPage": "int",
+        "total": "int"
+    },
+    "scanMiss": "null",
+    "sort": {
+        "dir": "string",
+        "key": "string"
+    }
+}

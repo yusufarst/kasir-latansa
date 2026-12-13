@@ -1,0 +1,44 @@
+{
+    "active": "null",
+    "history": {
+        "data": [],
+        "from": "int",
+        "last_page": "int",
+        "page": "int",
+        "people": [],
+        "per_page": "int",
+        "total": "int"
+    },
+    "recovery": {
+        "active": "null",
+        "last_drill_at": "null",
+        "password_recent": "bool",
+        "sources": [],
+        "upload": {
+            "max_bytes": "int"
+        },
+        "uploads": [],
+        "worker_ready": "bool"
+    },
+    "status": {
+        "disk": {
+            "free_bytes": "null",
+            "total_bytes": "null",
+            "used_percent": "null"
+        },
+        "key": {
+            "key_id": "null",
+            "set": "bool"
+        },
+        "last_automatic": "null",
+        "last_external": "null",
+        "last_verified": "null",
+        "warnings": [
+            "string"
+        ],
+        "worker": {
+            "last_heartbeat_at": "null",
+            "version": "null"
+        }
+    }
+}

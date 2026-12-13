@@ -1,0 +1,11 @@
+{
+    "$comment": "Official cuts of the first release (docs/08 §5, docs/RELEASE-NOTES.md). The only list of what is absent on purpose: FT-CONTRACT-01 (tests/Feature/ContractTest.php, tests/js/contract.test.ts) and scripts/capability-matrix.mjs read it. A cut route is not registered and a cut action is rendered nowhere; an entry is removed when it is built.",
+    "cuts": [
+        {
+            "item": "docs/08 §5 item 4: CAP-06 outlet switcher",
+            "reason": "D-02 defaults to one outlet; the switcher and the report filter only appear with several",
+            "actions": ["SHELL-OUTLET-SWITCH", "RPT-OUTLET"],
+            "routes": ["outlet.switch"]
+        }
+    ]
+}

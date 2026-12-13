@@ -1,0 +1,67 @@
+{
+    "outlet": "null",
+    "password_confirmed_for": "int",
+    "recovery": {
+        "backup_key": "null",
+        "can_cancel": "bool",
+        "can_confirm": "bool",
+        "checks": [],
+        "confirmed_at": "null",
+        "created_at": "string",
+        "expires_at": "string",
+        "failure": "null",
+        "finished_at": "null",
+        "mode": "string",
+        "numbering": "null",
+        "pre_backup": "null",
+        "previous_database": "null",
+        "previous_files": "null",
+        "source": {
+            "created_at": "string",
+            "label": "string",
+            "size": "int",
+            "type": "string"
+        },
+        "status": "string",
+        "step": "null",
+        "steps": [
+            {
+                "key": "string",
+                "label": "string",
+                "status": "string"
+            }
+        ],
+        "summary": {
+            "counts": [],
+            "disk": {
+                "free_bytes": "int",
+                "needed_bytes": "int",
+                "ok": "bool"
+            },
+            "files": {
+                "bytes": "int",
+                "count": "int"
+            },
+            "last_numbers": [],
+            "ledger": "string",
+            "lost": {
+                "since": "string"
+            },
+            "package": {
+                "app_version": "string",
+                "created_at": "string",
+                "key_id": "string",
+                "kind": "string",
+                "origin": "string",
+                "pg_version": "string",
+                "same_instance": "bool",
+                "schema_version": "string",
+                "size": "int"
+            },
+            "plain_bytes": "int"
+        },
+        "uuid": "string",
+        "validated_at": "string",
+        "working": "bool"
+    }
+}

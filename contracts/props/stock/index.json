@@ -1,0 +1,31 @@
+{
+    "counts": {
+        "empty": "int",
+        "low": "int",
+        "negative": "int"
+    },
+    "filters": {
+        "filter": "null",
+        "q": "string"
+    },
+    "outletName": "string",
+    "scanMiss": "null",
+    "stock": {
+        "data": [
+            {
+                "active": "bool",
+                "code": "string",
+                "id": "int",
+                "minMilli": "int",
+                "name": "string",
+                "photo": "null|string",
+                "qtyMilli": "int",
+                "state": "string",
+                "unit": "string"
+            }
+        ],
+        "from": "int",
+        "nextPage": "int",
+        "total": "int"
+    }
+}

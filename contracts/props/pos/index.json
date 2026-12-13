@@ -1,0 +1,53 @@
+{
+    "approvers": [
+        {
+            "id": "int",
+            "lockedUntil": "null",
+            "name": "string",
+            "role": "string"
+        }
+    ],
+    "can": {
+        "discount": "bool",
+        "discountDirect": "bool",
+        "reprint": "bool"
+    },
+    "categories": [
+        {
+            "id": "int",
+            "name": "string"
+        }
+    ],
+    "paymentMethods": [
+        {
+            "id": "int",
+            "kind": "string",
+            "name": "string",
+            "requiresReference": "bool"
+        }
+    ],
+    "qreg": {
+        "categories": [
+            {
+                "id": "int",
+                "name": "string"
+            }
+        ],
+        "units": [
+            {
+                "allowsDecimal": "bool",
+                "code": "string",
+                "id": "int",
+                "name": "string"
+            }
+        ]
+    },
+    "shift": {
+        "businessDate": "string",
+        "id": "int",
+        "openedAt": "string",
+        "openingFloat": "int",
+        "status": "string"
+    },
+    "suggestedFloat": "int"
+}

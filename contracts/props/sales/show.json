@@ -1,0 +1,63 @@
+{
+    "approvers": [],
+    "can": {
+        "reprint": "bool",
+        "return": "bool",
+        "returnNeedsShift": "bool",
+        "shift": "bool",
+        "void": "bool",
+        "voidable": "bool"
+    },
+    "sale": {
+        "at": "string",
+        "cashier": "string",
+        "change": "int",
+        "discount": "int",
+        "discountApprover": "null",
+        "id": "int",
+        "lines": [
+            {
+                "amount": "int",
+                "code": "string",
+                "gross": "int",
+                "id": "int",
+                "name": "string",
+                "price": "int",
+                "qtyMilli": "int",
+                "returnedMilli": "int",
+                "unit": "string"
+            }
+        ],
+        "number": "string",
+        "payments": [
+            {
+                "amount": "int",
+                "kind": "string",
+                "method": "string",
+                "reference": "null"
+            }
+        ],
+        "returns": [
+            {
+                "at": "string",
+                "method": "string",
+                "number": "string",
+                "reason": "string",
+                "refund": "int",
+                "user": "string"
+            }
+        ],
+        "shiftId": "int",
+        "shiftStatus": "string",
+        "status": "string",
+        "subtotal": "int",
+        "tendered": "int",
+        "total": "int",
+        "voidNote": "null",
+        "voidReason": "null|string",
+        "voidedAt": "null|string"
+    },
+    "voidReasons": [
+        "string"
+    ]
+}

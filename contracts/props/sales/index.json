@@ -1,0 +1,36 @@
+{
+    "can": {
+        "shifts": "bool",
+        "viewAll": "bool"
+    },
+    "cashiers": [
+        {
+            "id": "int",
+            "name": "string"
+        }
+    ],
+    "filters": {
+        "from": "string",
+        "status": "null",
+        "to": "string",
+        "user": "null"
+    },
+    "sales": {
+        "data": [
+            {
+                "at": "string",
+                "cashier": "string",
+                "id": "int",
+                "lines": "int",
+                "number": "string",
+                "returned": "bool",
+                "status": "string",
+                "total": "int"
+            }
+        ],
+        "from": "int",
+        "nextPage": "null",
+        "total": "int"
+    },
+    "scanMiss": "null"
+}

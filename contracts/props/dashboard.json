@@ -1,0 +1,234 @@
+{
+    "attention?": [
+        {
+            "count": "int",
+            "id": "string",
+            "outlet?": "null",
+            "params": {
+                "count?": "int",
+                "filter?": "string",
+                "from?": "string",
+                "nopin?": "int",
+                "noprice?": "int",
+                "sellable?": "int",
+                "status?": "string",
+                "tab?": "string",
+                "to?": "string"
+            },
+            "route": "string",
+            "total?": "int",
+            "warnings?": [
+                "string"
+            ]
+        }
+    ],
+    "can": {
+        "count": "bool",
+        "issue": "bool",
+        "products": "bool",
+        "receive": "bool",
+        "reports": "bool",
+        "sales": "bool",
+        "shifts": "bool",
+        "stock": "bool"
+    },
+    "composition": "string",
+    "costing?": {
+        "baseline": {
+            "__nullable": true,
+            "__shape": {
+                "cost": "int",
+                "missingLines": "int",
+                "missingProducts": "int",
+                "profit": "int"
+            }
+        },
+        "cost": "int",
+        "missingLines": "int",
+        "missingProducts": "int",
+        "profit": "int"
+    },
+    "date?": "string",
+    "documents?": [
+        {
+            "at": "string",
+            "date": "string",
+            "number": "string",
+            "reason": "null|string",
+            "supplier": "null",
+            "type": "string"
+        }
+    ],
+    "kpis?": {
+        "average": {
+            "baseline": "int|null",
+            "value": "int"
+        },
+        "cash": {
+            "baseline": "null",
+            "closed": "int",
+            "value": "int"
+        },
+        "discount": {
+            "baseline": "int|null",
+            "value": "int"
+        },
+        "gross": {
+            "baseline": "int|null",
+            "value": "int"
+        },
+        "net": {
+            "baseline": "int|null",
+            "value": "int"
+        },
+        "returns": {
+            "baseline": "int|null",
+            "value": "int"
+        },
+        "transactions": {
+            "baseline": "int|null",
+            "value": "int"
+        }
+    },
+    "mix?": {
+        "categories": [
+            {
+                "amount": "int",
+                "category": "string"
+            }
+        ],
+        "payments": [
+            {
+                "amount": "int",
+                "kind": "string",
+                "method": "string"
+            }
+        ]
+    },
+    "openShifts": [
+        {
+            "cashier": "string",
+            "expectedCash": "int",
+            "id": "int",
+            "openedAt": "string",
+            "outlet": "null",
+            "status": "string"
+        }
+    ],
+    "period?": {
+        "baselineFrom": "string",
+        "baselineTo": "string",
+        "from": "string",
+        "key": "string",
+        "to": "string"
+    },
+    "queues?": [
+        {
+            "count": "int",
+            "id": "string",
+            "outlet?": "null",
+            "params": {
+                "count?": "int",
+                "filter?": "string",
+                "nophoto?": "int",
+                "noprice?": "int",
+                "sellable?": "int",
+                "status?": "string"
+            },
+            "route": "string"
+        }
+    ],
+    "range?": {
+        "baselineFrom": "string",
+        "baselineTo": "string",
+        "baselineUntil": "null|string",
+        "days": "int",
+        "earliest": "string",
+        "error": "null",
+        "from": "string",
+        "granularity": "string",
+        "key": "string",
+        "maxDays": "int",
+        "partial": "bool",
+        "presets": [
+            "string"
+        ],
+        "query": {
+            "period": "string"
+        },
+        "to": "string"
+    },
+    "recent?": [
+        {
+            "at": "string",
+            "cashier": "string",
+            "number": "string",
+            "total": "int"
+        }
+    ],
+    "setup": [
+        {
+            "done": "bool|null",
+            "extra": {
+                "__nullable": true,
+                "__shape": {
+                    "href": "string",
+                    "label": "string"
+                }
+            },
+            "hint": "string",
+            "href": "string",
+            "key": "string",
+            "label": "string"
+        }
+    ],
+    "stock?": {
+        "drilldown": {
+            "filters": [
+                "string"
+            ],
+            "route": "string"
+        },
+        "empty": "int",
+        "inStock": {
+            "denominator": "int",
+            "numerator": "int"
+        },
+        "low": "int",
+        "negative": "int",
+        "tracked": "int",
+        "value": "int"
+    },
+    "summary?": {
+        "average": "int",
+        "discount": "int",
+        "gross": "int",
+        "net": "int",
+        "returns": "int",
+        "transactions": "int",
+        "voided": "int",
+        "voidedTotal": "int"
+    },
+    "top?": [
+        {
+            "amount": "int",
+            "code": "string",
+            "name": "string",
+            "photo": "null|string",
+            "productId": "int",
+            "qtyMilli": "int",
+            "unit": "string"
+        }
+    ],
+    "trend?": {
+        "points": [
+            {
+                "baseline": "int",
+                "final": "bool",
+                "label": "string",
+                "value": "int|null"
+            }
+        ],
+        "unit": "string"
+    }
+}

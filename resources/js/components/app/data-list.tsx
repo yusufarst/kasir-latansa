@@ -33,6 +33,7 @@ export function DataList<T>({
     caption,
     openAction,
     sortAction,
+    rowAction,
 }: {
     rows: T[];
     from: number;
@@ -45,6 +46,8 @@ export function DataList<T>({
     caption: string;
     openAction?: string;
     sortAction?: string;
+    /** A control of the row beside its link (never inside it): the last cell on tablets and desktops, the row end on phones. */
+    rowAction?: (row: T) => ReactNode;
 }) {
     return (
         <>
@@ -99,6 +102,11 @@ export function DataList<T>({
                                     )}
                                 </th>
                             ))}
+                            {rowAction && (
+                                <th scope="col" className="w-px px-2 lg:px-3">
+                                    <span className="sr-only">Tindakan</span>
+                                </th>
+                            )}
                             {href && <th scope="col" className="w-8" aria-label="Buka" />}
                         </tr>
                     </thead>
@@ -133,6 +141,7 @@ export function DataList<T>({
                                         )}
                                     </td>
                                 ))}
+                                {rowAction && <td className="px-2 py-1 text-right lg:px-3">{rowAction(row)}</td>}
                                 {href && (
                                     <td className="pr-2 text-muted-foreground">
                                         <ChevronRight className="size-4" aria-hidden />
@@ -170,18 +179,21 @@ export function DataList<T>({
                         </>
                     );
                     return (
-                        <li key={rowKey(row)}>
+                        <li key={rowKey(row)} className={cn(rowAction && 'flex items-center')}>
                             {href ? (
                                 <Link
                                     href={href(row)}
                                     data-action={openAction}
-                                    className="flex min-h-14 items-start gap-3 px-4 py-2.5"
+                                    className="flex min-h-14 min-w-0 flex-1 items-start gap-3 px-4 py-2.5"
                                 >
                                     {content}
                                 </Link>
                             ) : (
-                                <div className="flex min-h-14 items-start gap-3 px-4 py-2.5">{content}</div>
+                                <div className="flex min-h-14 min-w-0 flex-1 items-start gap-3 px-4 py-2.5">
+                                    {content}
+                                </div>
                             )}
+                            {rowAction && <div className="shrink-0 pr-2">{rowAction(row)}</div>}
                         </li>
                     );
                 })}

@@ -1,0 +1,35 @@
+{
+    "approvers": [],
+    "defaultRefundMethod": "int",
+    "reasons": [
+        "string"
+    ],
+    "refundMethods": [
+        {
+            "id": "int",
+            "kind": "string",
+            "name": "string"
+        }
+    ],
+    "sale": {
+        "id": "int",
+        "lines": [
+            {
+                "allowsDecimal": "bool",
+                "amount": "int",
+                "id": "int",
+                "name": "string",
+                "price": "int",
+                "qtyMilli": "int",
+                "returnedAmount": "int",
+                "returnedMilli": "int",
+                "trackStock": "bool",
+                "unit": "string"
+            }
+        ],
+        "number": "string",
+        "status": "string",
+        "total": "int"
+    },
+    "shiftOpen": "bool"
+}

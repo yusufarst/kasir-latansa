@@ -1,0 +1,25 @@
+{
+    "documents": {
+        "data": [
+            {
+                "date": "string",
+                "id": "int",
+                "lines": "int",
+                "number": "string",
+                "reason": "null|string",
+                "status": "string",
+                "supplier": "null|string",
+                "type": "string",
+                "user": "string"
+            }
+        ],
+        "from": "int",
+        "nextPage": "null",
+        "total": "int"
+    },
+    "filters": {
+        "from": "null",
+        "to": "null",
+        "type": "null"
+    }
+}

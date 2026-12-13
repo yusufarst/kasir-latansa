@@ -19,6 +19,8 @@ Everything visual and interactive: palette (one of your own, different from Lata
 | Schema, locking, idempotency, numbering | `docs/03-DATABASE.md` |
 | Every action, route, error code, screen | `contracts/actions.json` (generated view: `contracts/backend-map.json`, `docs/BACKEND-CAPABILITY-MATRIX.md`) |
 | Roles, permissions, approvals, flags | `contracts/permissions.json` |
+| Request schema of every write route (fields, types, limits, allowed values, messages) | `contracts/forms.json` (generated from the validation code; FT-CONTRACT-02) |
+| Props schema of every page | `contracts/props/<page>.json`, shared props in `contracts/props/_shared.json` (recorded from real responses; FT-CONTRACT-03) |
 | Shared standard with Latansa Jogja | `COMMON-STANDARD.md` (owner-reset overlay in its §0) |
 | Tests and release gate | `docs/06-TEST-SECURITY.md` |
 | Frontend code | `resources/js/` (`pages/` one per Inertia page, `components/`, `lib/` pure helpers with Vitest tests, `hooks/`) |
@@ -75,7 +77,7 @@ flowchart TB
 - **Laporan** accepts the same presets (`period`) and explicit `from`/`to`.
 - **Pengguna** works and shows each approver's PIN state correctly (REV-09).
 - **Preview**: reliable start, correct public origin, rich demo data (REV-13, REV-14).
-- **Capability matrix**: 46 screens, 274 actions, 121 routes, no untested action, no orphan route; the four `HW-*` items are manual device checks.
+- **Capability matrix** (counts as generated; corrected by KASIR-DEF-001): 46 screens, 278 actions of which 276 are rendered and 2 cut, 122 contract routes of which 121 are registered and 1 cut (`contracts/cuts.json`), no untested action, no orphan route; the four `HW-*` items are manual device checks. FT-CONTRACT-01 fails when a contract action other than a cut has no control in `resources/js`.
 
 ## 6. Known frontend work (from the register)
 

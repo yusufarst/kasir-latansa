@@ -1,0 +1,12 @@
+{
+    "outlet": {
+        "address": "string",
+        "allowNegativeStock": "bool",
+        "code": "string",
+        "name": "string",
+        "phone": "string",
+        "receiptFooter": "string",
+        "receiptHeader": "string",
+        "version": "int"
+    }
+}

@@ -1,0 +1,33 @@
+{
+    "can": {
+        "manage": "bool"
+    },
+    "cashiers": [
+        {
+            "id": "int",
+            "name": "string"
+        }
+    ],
+    "filters": {
+        "from": "null",
+        "status": "null",
+        "to": "null",
+        "user": "null"
+    },
+    "shifts": {
+        "data": [
+            {
+                "cashier": "string",
+                "closedAt": "null|string",
+                "date": "string",
+                "difference": "int|null",
+                "id": "int",
+                "openedAt": "string",
+                "status": "string"
+            }
+        ],
+        "from": "int",
+        "nextPage": "null",
+        "total": "int"
+    }
+}

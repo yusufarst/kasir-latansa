@@ -1,0 +1,43 @@
+{
+    "approvers": [],
+    "can": {
+        "cancel": "bool",
+        "supplierReturn": "bool"
+    },
+    "countLines": [],
+    "document": {
+        "cancelledAt": "null",
+        "date": "string",
+        "id": "int",
+        "note": "null|string",
+        "number": "string",
+        "postedAt": "string",
+        "reason": "null|string",
+        "reference": "null",
+        "related": [],
+        "source": "null",
+        "status": "string",
+        "supplier": "null|string",
+        "total": "int",
+        "type": "string",
+        "user": "string"
+    },
+    "lines": [
+        {
+            "code": "string",
+            "costMissing": "bool",
+            "enteredMilli": "int",
+            "factorMilli": "int",
+            "name": "string",
+            "no": "int",
+            "pack": "null",
+            "photo": "null|string",
+            "productId": "int",
+            "qtyMilli": "int",
+            "unit": "string",
+            "unitCost": "int|null",
+            "value": "int"
+        }
+    ],
+    "showCost": "bool"
+}

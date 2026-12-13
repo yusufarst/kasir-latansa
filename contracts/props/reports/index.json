@@ -1,0 +1,112 @@
+{
+    "can": {
+        "costing": "bool",
+        "sales": "bool",
+        "shifts": "bool",
+        "stock": "bool"
+    },
+    "period": {
+        "from": "string",
+        "to": "string"
+    },
+    "report": {
+        "categories?": [
+            {
+                "amount": "int",
+                "category": "string"
+            }
+        ],
+        "costing?": {
+            "cost": "int",
+            "missingLines": "int",
+            "missingProducts": "int",
+            "profit": "int"
+        },
+        "count?": "int",
+        "days?": [
+            {
+                "date": "string",
+                "net": "int"
+            }
+        ],
+        "excluded?": [],
+        "excludedValue?": "int",
+        "items?": [
+            {
+                "code": "string",
+                "low": "bool",
+                "minMilli": "int",
+                "name": "string",
+                "productId": "int",
+                "qtyMilli": "int",
+                "unit": "string",
+                "value": "int"
+            }
+        ],
+        "low?": "int",
+        "methods?": [
+            {
+                "amount": "int",
+                "kind": "string",
+                "method": "string"
+            }
+        ],
+        "more": [],
+        "movements?": [],
+        "products?": [
+            {
+                "amount": "int",
+                "code": "string",
+                "cost?": "int",
+                "costMissing?": "bool",
+                "name": "string",
+                "photo": "null|string",
+                "productId": "int",
+                "profit?": "int",
+                "qtyMilli": "int",
+                "unit": "string"
+            }
+        ],
+        "reasons?": [],
+        "returnCount?": "int",
+        "returnTotal?": "int",
+        "returns?": [],
+        "sales?": "int",
+        "shifts?": [
+            {
+                "cashier": "string",
+                "closedAt": "null",
+                "countedCash": "int|null",
+                "difference": "null",
+                "expectedCash": "int",
+                "id": "int",
+                "openedAt": "string",
+                "sales": "int",
+                "status": "string",
+                "total": "int"
+            }
+        ],
+        "total?": "int",
+        "totalIn?": "int",
+        "totalOut?": "int",
+        "totalValue?": "int",
+        "tracked?": "int",
+        "voidCount?": "int",
+        "voidTotal?": "int",
+        "voids?": []
+    },
+    "summary": {
+        "average": "int",
+        "discount": "int",
+        "gross": "int",
+        "net": "int",
+        "returns": "int",
+        "transactions": "int",
+        "voided": "int",
+        "voidedTotal": "int"
+    },
+    "tab": "string",
+    "tabs": [
+        "string"
+    ]
+}

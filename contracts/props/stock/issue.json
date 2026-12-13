@@ -1,0 +1,12 @@
+{
+    "outlet": {
+        "allowNegativeStock": "bool",
+        "id": "int",
+        "name": "string"
+    },
+    "product": "null",
+    "reasons": [
+        "string"
+    ],
+    "receipt": "null"
+}

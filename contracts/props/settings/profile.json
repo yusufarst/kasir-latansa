@@ -1,0 +1,8 @@
+{
+    "profile": {
+        "name": "string",
+        "roleLabel": "string",
+        "username": "string",
+        "version": "int"
+    }
+}

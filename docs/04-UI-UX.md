@@ -260,8 +260,8 @@ Route names are the contract keys in [actions.json](../contracts/actions.json); 
 | SCR-COUNT | Lembar hitung | `stock.counts.show` → /stock/counts/{count} | stock.count | Count → **Tinjau selisih** → **Posting penyesuaian** | P1 |
 | SCR-DOCS | Riwayat dokumen stok | `stock.documents.index` → /stock/documents | stock.view | TB/BK/SO list | P1 |
 | SCR-DOC | Detail dokumen | `stock.documents.show` → /stock/documents/{number} | stock.view | Lines and effects; a posted receipt offers **Retur ke pemasok** and **Batal penerimaan** (Owner, or Owner PIN); links between a receipt and the BKs that cancel it or return its goods (KASIR-GAP-002) | P1 |
-| SCR-PRODUCTS | Produk | `products.index` → /products | products.view | Search/scan, filters (category, status, without price, without photo), sort, numbered rows with thumbnails → **Tambah produk** | P1 |
-| SCR-PRODUCT-FORM | Tambah/Ubah produk | `products.create`, `products.edit` | products.manage | Photo, fields, barcodes, packs (P2), **Cetak label** (P2) → **Simpan** | P1 |
+| SCR-PRODUCTS | Produk | `products.index` → /products | products.view | Search/scan, filters (category, status, without price, without photo), sort, numbered rows with thumbnails and **Nonaktifkan / Aktifkan** per row (with Urungkan; refused while the product holds stock) → **Tambah produk** | P1 |
+| SCR-PRODUCT-FORM | Tambah/Ubah produk | `products.create`, `products.edit` | products.manage | Photo, fields, barcodes, packs (P2), **+ Kategori baru** under Kategori (a dialog that saves and selects the category, keeping every typed value; P2), **Cetak label** (P2), **Lihat kartu stok** (stock.view) → **Simpan** | P1 |
 | SCR-CATEGORIES | Kategori | `categories.index` → /categories | categories.manage | Add, rename, deactivate | P1 |
 | SCR-IMPORT | Impor produk | `products.import.create` → /products/import | products.import | Template → upload → preview → **Impor** | P2 |
 | SCR-REPORTS | Laporan | `reports.index` → /reports | reports.view | Period, tabs (CSV and print P2) | P1 |

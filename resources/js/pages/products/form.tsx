@@ -7,6 +7,7 @@ import { Field, focusFirstError } from '@/components/app/field';
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import { ProductThumb } from '@/components/app/product-thumb';
 import InputError from '@/components/input-error';
+import { CategoryNewDialog } from '@/components/products/category-new-dialog';
 import { LabelDialog } from '@/components/products/label-dialog';
 import { PackField } from '@/components/products/pack-field';
 import { Alert } from '@/components/ui/alert';
@@ -26,6 +27,7 @@ import { parseQty, qtyToInput } from '@/lib/qty';
 import { cn } from '@/lib/utils';
 import { lookup } from '@/routes/catalog';
 import { edit, index, store, toggle, update } from '@/routes/products';
+import { show as stockItem } from '@/routes/stock/items';
 
 type Unit = { id: number; code: string; name: string; allowsDecimal: boolean };
 type Category = { id: number; name: string };
@@ -461,7 +463,15 @@ function initial(product: EditableProduct | null, units: Unit[], defaults: Props
     };
 }
 
-function ProductActions({ product }: { product: EditableProduct }) {
+function ProductActions({
+    product,
+    canManage,
+    canStock,
+}: {
+    product: EditableProduct;
+    canManage: boolean;
+    canStock: boolean;
+}) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | undefined>();
 
@@ -471,31 +481,43 @@ function ProductActions({ product }: { product: EditableProduct }) {
                 Tindakan produk
             </h2>
             <ErrorAlert message={error} />
-            <div>
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-action="PF-TOGGLE"
-                    disabled={busy}
-                    onClick={() => {
-                        setError(undefined);
-                        router.post(
-                            toggle.url({ product: product.id }),
-                            {},
-                            {
-                                preserveScroll: true,
-                                onStart: () => setBusy(true),
-                                onError: (errors) =>
-                                    setError((errors as Record<string, string | undefined>).form ?? 'Gagal menyimpan.'),
-                                onFinish: () => setBusy(false),
-                            },
-                        );
-                    }}
-                    className={cn('w-full sm:w-auto', product.isActive && 'border-destructive text-destructive')}
-                >
-                    {busy && <Spinner />}
-                    {product.isActive ? 'Nonaktifkan produk' : 'Aktifkan produk'}
-                </Button>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                {canManage && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        data-action="PF-TOGGLE"
+                        disabled={busy}
+                        onClick={() => {
+                            setError(undefined);
+                            router.post(
+                                toggle.url({ product: product.id }),
+                                {},
+                                {
+                                    preserveScroll: true,
+                                    onStart: () => setBusy(true),
+                                    onError: (errors) => {
+                                        // BR-21: a product holding stock answers on `product` (KASIR-GAP-014).
+                                        const e = errors as Record<string, string | undefined>;
+                                        setError(e.product ?? e.form ?? 'Gagal menyimpan.');
+                                    },
+                                    onFinish: () => setBusy(false),
+                                },
+                            );
+                        }}
+                        className={cn('w-full sm:w-auto', product.isActive && 'border-destructive text-destructive')}
+                    >
+                        {busy && <Spinner />}
+                        {product.isActive ? 'Nonaktifkan produk' : 'Aktifkan produk'}
+                    </Button>
+                )}
+                {canStock && (
+                    <Button asChild variant="outline" className="w-full sm:w-auto">
+                        <Link href={stockItem.url({ product: product.id })} data-action="PF-STOCK">
+                            Lihat kartu stok
+                        </Link>
+                    </Button>
+                )}
             </div>
         </section>
     );
@@ -688,22 +710,27 @@ function ProductFormBody({ product, defaults, units, categories }: Props) {
                 </Field>
 
                 <div className="grid gap-5 md:grid-cols-2">
-                    <Field label="Kategori" error={form.errors.category_id}>
-                        <select
-                            name="category_id"
-                            data-action="PF-SAVE"
-                            className={selectClass}
-                            value={form.data.category_id}
-                            onChange={(e) => form.setData('category_id', e.target.value)}
-                        >
-                            <option value="">Tanpa kategori</option>
-                            {categories.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                    {c.name}
-                                </option>
-                            ))}
-                        </select>
-                    </Field>
+                    <div className="grid gap-1">
+                        <Field label="Kategori" error={form.errors.category_id}>
+                            <select
+                                name="category_id"
+                                data-action="PF-SAVE"
+                                className={selectClass}
+                                value={form.data.category_id}
+                                onChange={(e) => form.setData('category_id', e.target.value)}
+                            >
+                                <option value="">Tanpa kategori</option>
+                                {categories.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                        {c.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </Field>
+                        {can('categories.manage') && (
+                            <CategoryNewDialog onCreated={(id) => form.setData('category_id', String(id))} />
+                        )}
+                    </div>
                     <Field
                         label="Satuan"
                         error={form.errors.unit_id}
@@ -857,7 +884,7 @@ function ProductFormBody({ product, defaults, units, categories }: Props) {
                 </div>
             </form>
 
-            {editing && <ProductActions product={product} />}
+            {editing && <ProductActions product={product} canManage={canManage} canStock={can('stock.view')} />}
         </PageBody>
     );
 }

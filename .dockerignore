@@ -17,6 +17,8 @@ scripts
 !scripts/smoke.sh
 coverage
 test-results
+# D-10: the private logo lives on the files volume only, never in the image (FT-BRAND-01).
+storage/app/private/branding
 playwright-report
 blob-report
 *.md
