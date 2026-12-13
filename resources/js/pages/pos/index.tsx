@@ -60,7 +60,7 @@ import {
     netTotal,
     toCheckoutDiscount,
 } from '@/lib/discount';
-import { loadDevice, safeStorage } from '@/lib/device';
+import { loadDevice, safeStorage, withPaperWidth } from '@/lib/device';
 import { formatDateTime, formatQty, formatQtyUnit } from '@/lib/format';
 import { getJson, HttpError, requestJson } from '@/lib/http';
 import { applyMultiplier, MULTIPLIER_INVALID, readTypedMultiplier } from '@/lib/multiplier';
@@ -692,7 +692,7 @@ function Register({
 
     // ---- Checkout (CS-01…CS-06, RC-01, RC-08) ---------------------------------------------------------
     const printReceipt = async (copy: boolean, number: string) => {
-        const url = receipt.url({ number }) + (copy ? '?copy=1' : '');
+        const url = withPaperWidth(receipt.url({ number }) + (copy ? '?copy=1' : ''));
         const outcome = await printUrl(url, refocus);
         setPrintFailed(outcome === 'failed');
     };
@@ -963,7 +963,7 @@ function Register({
             autoPrint={device.autoPrint}
             canReprint={canReprint}
             printFailed={printFailed}
-            receiptUrl={receipt.url({ number: result.number })}
+            receiptUrl={withPaperWidth(receipt.url({ number: result.number }))}
             onPrint={(copy) => void printReceipt(copy, result.number)}
             onNewSale={() => {
                 setResult(null);

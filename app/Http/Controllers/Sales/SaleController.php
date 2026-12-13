@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Sales;
 use App\Models\Sale;
 use App\Support\Approvals\Approvals;
 use App\Support\OutletContext;
+use App\Support\PaperWidth;
 use App\Support\Permissions;
 use App\Support\Sales\SaleVoid;
 use Carbon\CarbonImmutable;
@@ -165,11 +166,15 @@ class SaleController
         abort_if($sale === null || ! $context->allows($sale->outlet_id), 404);
         $sale->load(['lines', 'payments', 'outlet', 'user:id,name']);
 
-        // Only the selling cashier prints the original; any other view is a copy (SALINAN).
-        $copy = $request->boolean('copy') || $sale->user_id !== $user->id;
-        abort_if($copy && ! Permissions::allows($user, 'sales.reprint'), 403);
+        // KASIR-DEF-003: a sale has one original. Only the selling cashier's first receipt of a completed sale is the
+        // original; the conditional update claims it, so two tabs or a repeated request cannot both get one. Every
+        // later receipt, any other viewer's and any of a voided sale is SALINAN, whatever the client asks.
+        $voided = $sale->status === 'VOIDED';
+        $original = ! $request->boolean('copy') && ! $voided && $sale->user_id === $user->id && $request->isMethod('GET')
+            && DB::table('sales')->where('id', $sale->id)->whereNull('receipt_printed_at')->update(['receipt_printed_at' => now()]) === 1;
+        abort_if(! $original && ! Permissions::allows($user, 'sales.reprint'), 403);
 
-        return response()->view('print.receipt', ['sale' => $sale, 'copy' => $copy, 'paperWidth' => 58])
+        return response()->view('print.receipt', ['sale' => $sale, 'copy' => ! $original, 'voided' => $voided, 'paperWidth' => PaperWidth::of($request)])
             ->header('Cache-Control', 'private, no-store');
     }
 

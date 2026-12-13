@@ -9,6 +9,7 @@ use App\Support\Reports\Metrics;
 use App\Support\Reports\ReportCsv;
 use App\Support\Shifts\ShiftCash;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -26,6 +27,15 @@ class ReportController
     public const TABS = ['summary', 'products', 'payments', 'shifts', 'cash', 'returns', 'stock', 'profit'];
 
     private const ROWS = 500;
+
+    /**
+     * KASIR-DEF-008: the screen lists at most ROWS rows per list (the stock list twice as many) and reports, per
+     * cut list, how many rows there are in all (`more`); the export (RPT-EXPORT) lists every row.
+     */
+    private bool $export = false;
+
+    /** @var array<string, int> */
+    private array $more = [];
 
     /** The tab names of the screen (REPORT_TAB_LABEL in resources/js/lib/reports.ts). */
     private const TAB_LABEL = ['summary' => 'Ringkasan', 'products' => 'Produk', 'payments' => 'Pembayaran', 'shifts' => 'Kasir & shift', 'cash' => 'Kas masuk/keluar', 'returns' => 'Retur & batal', 'stock' => 'Stok', 'profit' => 'Laba kotor'];
@@ -51,6 +61,7 @@ class ReportController
     public function export(Request $request, OutletContext $outlet): StreamedResponse
     {
         [$tab, $from, $to, $costing, $metrics] = $this->resolve($request, $outlet);
+        $this->export = true;
         $rows = ReportCsv::rows($tab, self::TAB_LABEL[$tab], $outlet->current()->name, $from, $to, $metrics->summary(),
             $this->body($tab, $metrics, $outlet->id(), $from, $to, $costing, $request->user()->id));
 
@@ -104,26 +115,69 @@ class ReportController
     private function body(string $tab, Metrics $metrics, int $outletId, string $from, string $to, bool $costing, int $viewerId): array
     {
         $outlets = [$outletId];
+        $this->more = [];
 
-        return match ($tab) {
+        $body = match ($tab) {
             'summary' => ['days' => collect($metrics->trend(false))->map(fn ($net, $date) => ['date' => $date, 'net' => $net])->values()->all()],
-            'products' => ['products' => array_slice($metrics->products(), 0, self::ROWS), 'categories' => $metrics->categories()],
+            'products' => ['products' => $this->slice($metrics->products(), 'products'), 'categories' => $metrics->categories()],
             'payments' => ['methods' => $metrics->payments()],
-            'shifts' => ['shifts' => $this->shifts($outlets, $from, $to, $viewerId)],
+            'shifts' => $this->shifts($outlets, $from, $to, $viewerId),
             'cash' => $this->cash($outlets, $from, $to),
             'returns' => $this->returnsAndVoids($outlets, $from, $to),
             'stock' => $this->stock($outletId, $costing),
             'profit' => $this->profit($metrics),
         };
+
+        return $body + ['more' => (object) $this->more];
+    }
+
+    /** A list of the screen, cut to `$limit` rows with its full count kept in `more`; the export takes every row. */
+    private function capped(Builder $query, string $key, int $limit = self::ROWS): Builder
+    {
+        if ($this->export) {
+            return $query;
+        }
+        $total = (clone $query)->reorder()->count();
+        if ($total > $limit) {
+            $this->more[$key] = $total;
+        }
+
+        return $query->limit($limit);
+    }
+
+    /** The same as capped() for a list that is already in memory. */
+    private function slice(array $rows, string $key): array
+    {
+        if ($this->export || count($rows) <= self::ROWS) {
+            return $rows;
+        }
+        $this->more[$key] = count($rows);
+
+        return array_slice($rows, 0, self::ROWS);
     }
 
     /** Kasir dan shift (BR-09): shifts still open or counted, then the period's shifts; closed ones show their frozen figures. */
     private function shifts(array $outlets, string $from, string $to, int $viewerId): array
     {
-        return DB::table('shifts as h')->join('users as u', 'u.id', '=', 'h.user_id')
-            ->whereIn('h.outlet_id', $outlets)
-            ->where(fn ($w) => $w->whereBetween('h.business_date', [$from, $to])->orWhereIn('h.status', ['OPEN', 'COUNTED']))
-            ->orderByRaw("h.status = 'CLOSED'")->orderByDesc('h.opened_at')->limit(self::ROWS)
+        $base = fn () => DB::table('shifts as h')->whereIn('h.outlet_id', $outlets)
+            ->where(fn ($w) => $w->whereBetween('h.business_date', [$from, $to])->orWhereIn('h.status', ['OPEN', 'COUNTED']));
+        // KASIR-DEF-008: the totals cover every shift of the list, also those past the cut.
+        $sold = DB::table('sales as s')->joinSub($base()->select('h.id'), 'h', 'h.id', '=', 's.shift_id')->where('s.status', 'COMPLETED')
+            ->selectRaw('count(*) AS n, coalesce(sum(s.grand_total), 0) AS total')->first();
+
+        return [
+            'shifts' => $this->shiftRows($base, $viewerId),
+            'count' => $base()->count(),
+            'sales' => (int) $sold->n,
+            'total' => (int) $sold->total,
+        ];
+    }
+
+    /** @param  \Closure(): Builder  $base */
+    private function shiftRows(\Closure $base, int $viewerId): array
+    {
+        return $this->capped($base()->join('users as u', 'u.id', '=', 'h.user_id')
+            ->orderByRaw("h.status = 'CLOSED'")->orderByDesc('h.opened_at'), 'shifts')
             ->get(['h.id', 'h.user_id', 'h.status', 'h.opened_at', 'h.closed_at', 'h.opening_float', 'h.cash_sales', 'h.cash_refunds', 'h.cash_in', 'h.cash_out', 'h.expected_cash', 'h.counted_cash', 'h.difference', 'u.name as cashier',
                 DB::raw("(SELECT count(*) FROM sales s WHERE s.shift_id = h.id AND s.status = 'COMPLETED') AS sales"),
                 DB::raw("(SELECT coalesce(sum(s.grand_total), 0) FROM sales s WHERE s.shift_id = h.id AND s.status = 'COMPLETED') AS total")])
@@ -168,7 +222,7 @@ class ReportController
             'totalIn' => (int) $reasons->where('direction', 'in')->sum('amount'),
             'totalOut' => (int) $reasons->where('direction', 'out')->sum('amount'),
             'count' => (int) $reasons->sum('count'),
-            'movements' => $base()->join('users as u', 'u.id', '=', 'm.user_id')->orderByDesc('m.id')->limit(self::ROWS)
+            'movements' => $this->capped($base()->join('users as u', 'u.id', '=', 'm.user_id')->orderByDesc('m.id'), 'movements')
                 ->get(['m.id', 'm.shift_id', 'h.business_date', 'm.direction', 'm.amount', 'm.reason', 'm.note', 'm.created_at', 'u.name as user'])
                 ->map(fn ($m) => ['id' => (int) $m->id, 'shift' => (int) $m->shift_id, 'date' => (string) $m->business_date, 'direction' => $m->direction, 'amount' => (int) $m->amount,
                     'reason' => $m->reason, 'note' => $m->note, 'at' => $m->created_at, 'user' => $m->user])->all(),
@@ -178,41 +232,54 @@ class ReportController
     /** Retur dan batal: returns by return date and the voided sales of the period. */
     private function returnsAndVoids(array $outlets, string $from, string $to): array
     {
+        $returns = fn () => DB::table('sale_returns as r')->whereIn('r.outlet_id', $outlets)->whereBetween('r.business_date', [$from, $to]);
+        $voids = fn () => DB::table('sales as s')->whereIn('s.outlet_id', $outlets)->where('s.status', 'VOIDED')->whereBetween('s.business_date', [$from, $to]);
+
         return [
-            'returns' => DB::table('sale_returns as r')->join('sales as s', 's.id', '=', 'r.sale_id')->join('users as u', 'u.id', '=', 'r.user_id')
-                ->whereIn('r.outlet_id', $outlets)->whereBetween('r.business_date', [$from, $to])->orderByDesc('r.id')->limit(self::ROWS)
+            // KASIR-DEF-008: counts and totals over every row, also those past the cut.
+            'returnCount' => $returns()->count(),
+            'returnTotal' => (int) $returns()->sum('r.refund_amount'),
+            'voidCount' => $voids()->count(),
+            'voidTotal' => (int) $voids()->sum('s.grand_total'),
+            'returns' => $this->capped($returns()->join('sales as s', 's.id', '=', 'r.sale_id')->join('users as u', 'u.id', '=', 'r.user_id')->orderByDesc('r.id'), 'returns')
                 ->get(['r.number', 's.number as sale', 'r.refund_amount', 'r.refund_method_name', 'r.reason', 'r.created_at', 'u.name as user'])
                 ->map(fn ($r) => ['number' => $r->number, 'sale' => $r->sale, 'amount' => (int) $r->refund_amount, 'method' => $r->refund_method_name, 'reason' => $r->reason, 'at' => $r->created_at, 'user' => $r->user])->all(),
-            'voids' => DB::table('sales as s')->join('users as u', 'u.id', '=', 's.voided_by')
-                ->whereIn('s.outlet_id', $outlets)->where('s.status', 'VOIDED')->whereBetween('s.business_date', [$from, $to])->orderByDesc('s.voided_at')->limit(self::ROWS)
+            'voids' => $this->capped($voids()->join('users as u', 'u.id', '=', 's.voided_by')->orderByDesc('s.voided_at')->orderByDesc('s.id'), 'voids')
                 ->get(['s.number', 's.grand_total', 's.void_reason', 's.voided_at', 'u.name as user'])
                 ->map(fn ($s) => ['number' => $s->number, 'total' => (int) $s->grand_total, 'reason' => $s->void_reason, 'at' => $s->voided_at, 'user' => $s->user])->all(),
         ];
     }
 
-    /** Stok: active tracked products with balances; low per BR-30; values only with costing. */
+    /**
+     * Stok: active tracked products with balances; low per BR-30; values only with costing. The figures are SQL
+     * aggregates over every product, never counts of the listed rows (KASIR-DEF-008); the export streams every row.
+     */
     private function stock(int $outletId, bool $costing): array
     {
-        $rows = DB::table('products as p')->join('units as u', 'u.id', '=', 'p.unit_id')
+        $tracked = fn () => DB::table('products as p')
             ->leftJoin('stock_balances as b', fn ($j) => $j->on('b.product_id', '=', 'p.id')->where('b.outlet_id', $outletId))
-            ->where('p.track_stock', true)->where('p.is_active', true)
-            ->orderByRaw('p.min_stock_milli > 0 AND coalesce(b.qty_milli, 0) <= p.min_stock_milli DESC')->orderByRaw('lower(p.name)')->limit(self::ROWS * 2)
-            ->get(['p.id', 'p.code', 'p.name', 'u.code as unit', 'p.min_stock_milli', DB::raw('coalesce(b.qty_milli, 0) AS qty'), DB::raw('coalesce(b.value, 0) AS value')]);
+            ->where('p.track_stock', true)->where('p.is_active', true);
+        $list = $this->capped($tracked()->join('units as u', 'u.id', '=', 'p.unit_id')
+            ->orderByRaw('p.min_stock_milli > 0 AND coalesce(b.qty_milli, 0) <= p.min_stock_milli DESC')->orderByRaw('lower(p.name)')->orderBy('p.id')
+            ->select(['p.id', 'p.code', 'p.name', 'u.code as unit', 'p.min_stock_milli', DB::raw('coalesce(b.qty_milli, 0) AS qty'), DB::raw('coalesce(b.value, 0) AS value')]), 'items', self::ROWS * 2);
+        $item = fn ($r) => [
+            'productId' => (int) $r->id, 'code' => $r->code, 'name' => $r->name, 'unit' => $r->unit, 'qtyMilli' => (int) $r->qty, 'minMilli' => (int) $r->min_stock_milli,
+            'low' => (int) $r->min_stock_milli > 0 && (int) $r->qty <= (int) $r->min_stock_milli, 'value' => $costing ? (int) $r->value : null,
+        ];
 
         return [
-            'items' => $rows->map(fn ($r) => [
-                'productId' => (int) $r->id, 'code' => $r->code, 'name' => $r->name, 'unit' => $r->unit, 'qtyMilli' => (int) $r->qty, 'minMilli' => (int) $r->min_stock_milli,
-                'low' => (int) $r->min_stock_milli > 0 && (int) $r->qty <= (int) $r->min_stock_milli, 'value' => $costing ? (int) $r->value : null,
-            ])->all(),
-            'low' => $rows->filter(fn ($r) => (int) $r->min_stock_milli > 0 && (int) $r->qty <= (int) $r->min_stock_milli)->count(),
+            // The export reads the list in chunks while it writes the file.
+            'items' => $this->export ? $list->lazy(500)->map($item) : $list->get()->map($item)->all(),
+            'tracked' => $tracked()->count(),
+            'low' => $tracked()->where('p.min_stock_milli', '>', 0)->whereRaw('coalesce(b.qty_milli, 0) <= p.min_stock_milli')->count(),
             'totalValue' => $costing ? (int) DB::table('stock_balances as b')->join('products as p', 'p.id', '=', 'b.product_id')
                 ->where('b.outlet_id', $outletId)->where('p.track_stock', true)->where('p.is_active', true)->sum('b.value') : null,
             // KASIR-GAP-014: a balance of an inactive or untracked product is listed apart, so the stock value and
             // these values add up to every balance of the outlet.
-            'excluded' => DB::table('stock_balances as b')->join('products as p', 'p.id', '=', 'b.product_id')->join('units as u', 'u.id', '=', 'p.unit_id')
+            'excluded' => $this->capped(DB::table('stock_balances as b')->join('products as p', 'p.id', '=', 'b.product_id')->join('units as u', 'u.id', '=', 'p.unit_id')
                 ->where('b.outlet_id', $outletId)->where(fn ($q) => $q->where('p.track_stock', false)->orWhere('p.is_active', false))
                 ->where(fn ($q) => $q->where('b.qty_milli', '!=', 0)->orWhere('b.value', '!=', 0))
-                ->orderByRaw('lower(p.name)')->limit(self::ROWS)
+                ->orderByRaw('lower(p.name)'), 'excluded')
                 ->get(['p.id', 'p.code', 'p.name', 'u.code as unit', 'p.is_active', 'p.track_stock', 'b.qty_milli', 'b.value'])
                 ->map(fn ($r) => ['productId' => (int) $r->id, 'code' => $r->code, 'name' => $r->name, 'unit' => $r->unit, 'qtyMilli' => (int) $r->qty_milli,
                     'reason' => $r->is_active ? 'untracked' : 'inactive', 'value' => $costing ? (int) $r->value : null])->all(),
@@ -227,11 +294,11 @@ class ReportController
 
         return [
             'costing' => $metrics->costing(),
-            'products' => collect($metrics->products())->map(fn ($p) => $p + [
+            'products' => $this->slice(collect($metrics->products())->map(fn ($p) => $p + [
                 'cost' => $costs[$p['productId']]['cost'] ?? 0,
                 'profit' => $p['amount'] - ($costs[$p['productId']]['cost'] ?? 0),
                 'costMissing' => ($costs[$p['productId']]['missing'] ?? 0) > 0,
-            ])->take(self::ROWS)->values()->all(),
+            ])->values()->all(), 'products'),
         ];
     }
 }

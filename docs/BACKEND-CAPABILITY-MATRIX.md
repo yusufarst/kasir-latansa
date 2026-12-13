@@ -153,8 +153,8 @@ Roles are computed from `contracts/permissions.json` with feature flags at their
 | `POS-PAY` | Bayar | dialog | `pos.sell` | `owner`, `admin`, `cashier` | `client:open SCR-POS-PAY` | client | `E2E-POS-01` |
 | `POS-CART-SHEET` | {n} barang · lihat keranjang / Tutup keranjang | dialog | `pos.sell` | `owner`, `admin`, `cashier` | `client:cart-sheet` | client | `E2E-POS-06` |
 | `POS-PENDING-RECHECK` | Periksa lagi | button | `pos.sell` | `owner`, `admin`, `cashier` | `pos.checkout.status` | read only | `E2E-POS-04`, `FT-SALE-02` |
-| `POS-PRINT` | Cetak struk | button | `pos.sell` | `owner`, `admin`, `cashier` | `sales.receipt` | hidden-iframe print (PR-03) | `E2E-POS-01`, `HW-03` |
-| `POS-REPRINT` | Cetak ulang | button | `sales.reprint` | `owner`, `admin`, `cashier` | `sales.receipt` | print with SALINAN (copy=1) | `E2E-POS-01`, `HW-03` |
+| `POS-PRINT` | Cetak struk | button | `pos.sell` | `owner`, `admin`, `cashier` | `sales.receipt` | hidden-iframe print (PR-03) at the device paper width (?width=58\|80); the server renders the original only on the first receipt of the selling cashier, later ones SALINAN (KASIR-DEF-002, KASIR-DEF-003) | `E2E-POS-01`, `HW-03` |
+| `POS-REPRINT` | Cetak ulang | button | `sales.reprint` | `owner`, `admin`, `cashier` | `sales.receipt` | print with SALINAN (copy=1) at the device paper width (?width=58\|80); a voided sale also says DIBATALKAN | `E2E-POS-01`, `HW-03` |
 | `POS-NEW-SALE` | Transaksi baru | button | `pos.sell` | `owner`, `admin`, `cashier` | `client:new-sale` | result panel closes; empty cart (a scan does the same, IS-16) | `E2E-POS-01` |
 | `POS-TAKEOVER` | Pakai tab ini | button | `pos.sell` | `owner`, `admin`, `cashier` | `client:tab-takeover` | this tab becomes active; the other turns read-only | `E2E-POS-04` |
 
@@ -243,7 +243,7 @@ Roles are computed from `contracts/permissions.json` with feature flags at their
 
 | Action ID | Label | Type | Permission | Roles | Route(s) / client handler | Effect | Tests |
 |---|---|---|---|---|---|---|---|
-| `SALE-REPRINT` | Cetak ulang | button | `sales.reprint` | `owner`, `admin`, `cashier` | `sales.receipt` | print with SALINAN (copy=1) | `E2E-SALES-01`, `HW-03` |
+| `SALE-REPRINT` | Cetak ulang | button | `sales.reprint` | `owner`, `admin`, `cashier` | `sales.receipt` | print with SALINAN (copy=1) at the device paper width (?width=58\|80); a voided sale also says DIBATALKAN | `E2E-SALES-01`, `HW-03` |
 | `SALE-RETURN` | Retur | link | `sales.return\|approval:sales.return` | `owner`, `admin`, `cashier` | `sales.returns.create` | GET | `E2E-SALES-01` |
 | `SALE-VOID` | Batalkan transaksi | dialog | `sales.void\|approval:sales.void` | `owner`, `admin`, `cashier` | `sales.void` | one DB transaction: payments reversed into the original shift, tracked stock returned at line cost, status VOIDED, audit with approver; idempotent client_uuid | `E2E-SALES-01`, `FT-SALE-03` |
 | `SALE-RETURN-RECEIPT` | Struk retur {nomor} | button | `pos.sell\|sales.view_all` | `owner`, `admin`, `cashier` | `returns.receipt` | hidden-iframe print | `E2E-SALES-01` |

@@ -228,7 +228,9 @@ test.describe('VS3 first sale', () => {
         await page.getByRole('button', { name: 'Cetak struk' }).click();
         await expect.poll(async () => (await printCalls(page)).length).toBe(1);
         const [printed] = await printCalls(page);
-        expect(printed.url).toBe(`/sales/${number}/receipt`);
+        // KASIR-DEF-002: the device's paper width (58 mm by default) reaches the server.
+        expect(printed.url).toBe(`/sales/${number}/receipt?width=58`);
+        expect(printed.html).toContain('size: 58mm auto');
         expect(printed.html).toContain(number);
         expect(printed.html).toContain('Pulpen gel hitam 0,5 mm');
         expect(printed.html).toContain('TOTAL');
@@ -236,11 +238,12 @@ test.describe('VS3 first sale', () => {
         expect(printed.html).toContain('Kembalian');
         expect(printed.html).not.toContain('SALINAN');
 
-        // The receipt view itself (SCR-PRINT): opened on its own it offers Cetak; a copy says SALINAN.
+        // The receipt view itself (SCR-PRINT): opened on its own it offers Cetak. The original was printed above,
+        // so the server renders every later receipt of the sale as SALINAN, with or without copy=1 (KASIR-DEF-003).
         const view = await page.context().newPage();
         await view.goto(`/sales/${number}/receipt`);
         await expect(view.getByRole('button', { name: 'Cetak', exact: true })).toBeVisible();
-        await expect(view.getByText('SALINAN')).toHaveCount(0);
+        await expect(view.getByText('SALINAN')).toBeVisible();
         await expect(view.getByText('Tgl')).toBeVisible();
         await expect(view.locator('body')).toContainText(/\d{2}-\d{2}-\d{4} \d{2}:\d{2} WIB/);
         await expectNoDeadControls(view);
@@ -254,8 +257,10 @@ test.describe('VS3 first sale', () => {
         await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toHaveCount(0);
         await expect(total(page)).toHaveText(rupiah(3_500));
 
-        // Second sale: search pick, non-cash (QRIS) and auto-print on this device.
-        await page.evaluate(() => localStorage.setItem('kasir.device.v1', JSON.stringify({ autoPrint: true })));
+        // Second sale: search pick, non-cash (QRIS) and auto-print on this device with 80 mm paper.
+        await page.evaluate(() =>
+            localStorage.setItem('kasir.device.v1', JSON.stringify({ autoPrint: true, paperWidth: 80 })),
+        );
         await page.reload();
         await expect(total(page)).toHaveText(rupiah(3_500));
         await scanField(page).click();
@@ -274,7 +279,9 @@ test.describe('VS3 first sale', () => {
         await expect(page.getByText('Struk dikirim ke printer.')).toBeVisible();
         await expect.poll(async () => (await printCalls(page)).length).toBe(1);
         const number2 = (await page.getByTestId('sale-number').textContent())!.trim();
-        expect((await printCalls(page))[0].url).toBe(`/sales/${number2}/receipt`);
+        expect((await printCalls(page))[0].url).toBe(`/sales/${number2}/receipt?width=80`);
+        expect((await printCalls(page))[0].html).toContain('size: 80mm auto');
+        expect((await printCalls(page))[0].html).not.toContain('SALINAN');
         expect((await printCalls(page))[0].html).toContain('QRIS');
         expect((await printCalls(page))[0].html).toContain('Ref QR-0001');
 
@@ -282,7 +289,7 @@ test.describe('VS3 first sale', () => {
         await page.getByRole('button', { name: 'Cetak ulang' }).click();
         await expect.poll(async () => (await printCalls(page)).length).toBe(2);
         const copy = (await printCalls(page))[1];
-        expect(copy.url).toBe(`/sales/${number2}/receipt?copy=1`);
+        expect(copy.url).toBe(`/sales/${number2}/receipt?copy=1&width=80`);
         expect(copy.html).toContain('SALINAN');
 
         await page.getByRole('button', { name: 'Transaksi baru' }).click();

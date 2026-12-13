@@ -211,6 +211,7 @@ sales
   voided_at timestamptz null · voided_by fk null · void_approved_by fk null · void_note text null
   void_reason text null ck in (salah_input, pelanggan_batal, pembayaran_gagal, lainnya)
   ck (status = 'VOIDED') = (voided_at is not null)
+  receipt_printed_at timestamptz null — set once by the selling cashier's first receipt of a COMPLETED sale (conditional update `where receipt_printed_at is null`); every later receipt is SALINAN (KASIR-DEF-003, BR-27)
   created_at (sale time), updated_at
   ix (outlet_id, business_date) · ix (shift_id) · ix (user_id, business_date)
 

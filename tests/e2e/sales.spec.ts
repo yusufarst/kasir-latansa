@@ -187,7 +187,7 @@ test.describe('E2E-SALES-01', () => {
         await page.getByRole('button', { name: 'Cetak ulang' }).click();
         await expect.poll(async () => (await printCalls(page)).length).toBe(1);
         const [printed] = await printCalls(page);
-        expect(printed.url).toBe(`/sales/${saleA}/receipt?copy=1`);
+        expect(printed.url).toBe(`/sales/${saleA}/receipt?copy=1&width=58`);
         expect(printed.html).toContain('SALINAN');
         expect(printed.html).toContain(saleA);
     });
@@ -253,7 +253,7 @@ test.describe('E2E-SALES-01', () => {
         await page.getByRole('button', { name: 'Cetak struk retur' }).click();
         await expect.poll(async () => (await printCalls(page)).length).toBe(1);
         const [printed] = await printCalls(page);
-        expect(printed.url).toBe(`/returns/${returnNo}/receipt`);
+        expect(printed.url).toBe(`/returns/${returnNo}/receipt?width=58`);
         expect(printed.html).toContain('RETUR');
         expect(printed.html).toContain(saleA);
 

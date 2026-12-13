@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDateTime, formatMoney, formatQty } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
+import { withPaperWidth } from '@/lib/device';
 import { printUrl } from '@/lib/print';
 import { returnReasonLabel, SALE_STATUS_LABEL, type SaleStatus, voidReasonLabel } from '@/lib/sales';
 import { cn } from '@/lib/utils';
@@ -103,7 +104,7 @@ function PrintButton({
     const run = async () => {
         if (working) return;
         setWorking(true);
-        setFailed((await printUrl(url)) === 'failed');
+        setFailed((await printUrl(withPaperWidth(url))) === 'failed');
         setWorking(false);
     };
 
@@ -117,7 +118,7 @@ function PrintButton({
                 <p role="alert" className="basis-full text-sm text-destructive">
                     Struk belum tercetak.{' '}
                     <a
-                        href={url}
+                        href={withPaperWidth(url)}
                         target="_blank"
                         rel="noreferrer"
                         data-action={action}

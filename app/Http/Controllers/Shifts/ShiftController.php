@@ -9,6 +9,7 @@ use App\Support\BusinessTime;
 use App\Support\Commit;
 use App\Support\CommitResult;
 use App\Support\OutletContext;
+use App\Support\PaperWidth;
 use App\Support\Permissions;
 use App\Support\Shifts\ShiftCash;
 use App\Support\Shifts\ShiftSummary;
@@ -123,7 +124,7 @@ class ShiftController
         $this->authorizeView($request, $shift, $context);
         abort_unless($shift->status === 'CLOSED', 404);
 
-        return response()->view('print.shift', ['s' => ShiftSummary::for($shift, $request->user()), 'outlet' => $shift->outlet, 'paperWidth' => 58])
+        return response()->view('print.shift', ['s' => ShiftSummary::for($shift, $request->user()), 'outlet' => $shift->outlet, 'paperWidth' => PaperWidth::of($request)])
             ->header('Cache-Control', 'private, no-store');
     }
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Sales;
 
 use App\Support\Approvals\Approvals;
 use App\Support\OutletContext;
+use App\Support\PaperWidth;
 use App\Support\Permissions;
 use App\Support\Sales\SaleReturn;
 use Illuminate\Http\JsonResponse;
@@ -94,7 +95,7 @@ class SaleReturnController
             'lines' => $lines,
             'outlet' => DB::table('outlets')->where('id', $return->outlet_id)->first(),
             'cashier' => DB::table('users')->where('id', $return->user_id)->value('name'),
-            'paperWidth' => 58,
+            'paperWidth' => PaperWidth::of($request),
         ])->header('Cache-Control', 'private, no-store');
     }
 }

@@ -61,6 +61,18 @@ function reportSale(User $user, array $lines, int $method, ?int $tendered = null
     ])->assertOk()->json('number');
 }
 
+/** `$n` stocked products (2 pcs worth 2.000 each; every product after the 700th is low: minimum 5 pcs). */
+function reportManyProducts(int $n): void
+{
+    $unit = Unit::query()->where('code', 'pcs')->value('id');
+    $rows = array_map(fn ($i) => ['code' => sprintf('M%05d', $i), 'name' => sprintf('Massal %05d', $i), 'unit_id' => $unit, 'price' => 1_000,
+        'min_stock_milli' => $i > 700 ? 5_000 : 0, 'created_by' => test()->owner->id, 'created_at' => now(), 'updated_at' => now()], range(1, $n));
+    foreach (array_chunk($rows, 500) as $chunk) {
+        DB::table('products')->insert($chunk);
+    }
+    DB::statement('INSERT INTO stock_balances (outlet_id, product_id, qty_milli, value) SELECT ?, id, 2000, 2000 FROM products WHERE code LIKE ?', [test()->outlet->id, 'M%']);
+}
+
 /** @return list<list<string>> the rows of a downloaded CSV, the BOM removed */
 function csvRowsOf(string $body): array
 {
@@ -136,10 +148,14 @@ describe('FT-RPT-01', function () {
         $this->actingAs($this->owner)->get('/reports?tab=profit')->assertInertia(fn (Assert $p) => $p
             ->where('report.costing', ['cost' => 10_000, 'profit' => 20_000, 'missingLines' => 0, 'missingProducts' => 0]));
         $this->actingAs($this->owner)->get('/reports?tab=returns')->assertInertia(fn (Assert $p) => $p
-            ->has('report.returns', 1)->where('report.returns.0.amount', 5_000)->has('report.voids', 1)->where('report.voids.0.total', 5_000));
+            ->has('report.returns', 1)->where('report.returns.0.amount', 5_000)->has('report.voids', 1)->where('report.voids.0.total', 5_000)
+            // KASIR-DEF-008: counts and totals come from the server, over every row.
+            ->where('report.returnCount', 1)->where('report.returnTotal', 5_000)->where('report.voidCount', 1)->where('report.voidTotal', 5_000));
         $this->actingAs($this->owner)->get('/reports?tab=shifts')->assertInertia(fn (Assert $p) => $p
             ->has('report.shifts', 2)->where('report.shifts.0.status', 'OPEN')->where('report.shifts.0.sales', 5)
-            ->where('report.shifts.1.status', 'CLOSED')->where('report.shifts.1.difference', -10_000));
+            ->where('report.shifts.1.status', 'CLOSED')->where('report.shifts.1.difference', -10_000)->where('report.count', 2));
+        $shifts = $this->actingAs($this->owner)->get('/reports?tab=shifts')->viewData('page')['props']['report'];
+        expect($shifts['sales'])->toBe(array_sum(array_column($shifts['shifts'], 'sales')))->and($shifts['total'])->toBe(array_sum(array_column($shifts['shifts'], 'total')));
         $this->actingAs($this->owner)->get('/reports?tab=stock')->assertInertia(fn (Assert $p) => $p
             ->where('report.low', 1)->where('report.items.0.name', 'Buku tulis')->where('report.items.0.qtyMilli', 2_000)->where('report.totalValue', 12_000 + 94_000));
     });
@@ -167,6 +183,34 @@ describe('FT-RPT-01', function () {
         $this->actingAs($this->kasir)->get('/reports')->assertForbidden();
         $this->actingAs($this->kasir)->get('/dashboard')->assertForbidden();
     });
+    it('counts every tracked product beyond the list limit and says the list is cut (KASIR-DEF-008)', function () {
+        reportManyProducts(1_100);
+        $this->actingAs($this->owner)->get('/reports?tab=stock')->assertOk()->assertInertia(fn (Assert $p) => $p
+            // 1.100 stocked products and Pulpen and Buku tulis without stock; 400 of them (and Buku tulis) are low.
+            ->where('report.tracked', 1_102)->where('report.low', 401)->has('report.items', 1_000)
+            ->where('report.more', ['items' => 1_102])
+            ->where('report.totalValue', 1_100 * 2_000));
+    });
+
+    it('exports every tracked product to CSV (KASIR-DEF-008)', function () {
+        reportManyProducts(1_100);
+        $csv = csvRowsOf($this->actingAs($this->owner)->get('/reports/export?tab=stock')->streamedContent());
+        $codes = collect($csv)->slice(5)->takeWhile(fn ($r) => $r[0] !== 'Produk terlacak')->pluck(0);
+        expect($codes)->toHaveCount(1_102)->and($codes->unique())->toHaveCount(1_102)
+            ->and($csv)->toContain(['Produk terlacak', '1102'])->toContain(['Stok menipis', '401'])->toContain(['Nilai stok (Rp)', '2200000']);
+    });
+
+    it('cuts every other list of the screen with its full count, and exports them whole (KASIR-DEF-008)', function () {
+        $shift = reportShift($this->kasir);
+        DB::table('cash_movements')->insert(array_map(fn ($i) => ['outlet_id' => $this->outlet->id, 'shift_id' => $shift->id, 'user_id' => $this->kasir->id, 'direction' => 'in',
+            'amount' => 1_000, 'reason' => 'tambah_modal', 'note' => "Catatan $i"], range(1, 520)));
+        $this->actingAs($this->owner)->get('/reports?tab=cash')->assertOk()->assertInertia(fn (Assert $p) => $p
+            ->has('report.movements', 500)->where('report.more', ['movements' => 520])->where('report.count', 520));
+        $this->actingAs($this->owner)->get('/reports?tab=returns')->assertOk()->assertInertia(fn (Assert $p) => $p->where('report.more', []));
+        $csv = csvRowsOf($this->actingAs($this->owner)->get('/reports/export?tab=cash')->streamedContent());
+        expect(collect($csv)->filter(fn ($r) => collect($r)->contains(fn ($c) => str_starts_with($c, 'Catatan ')))->count())->toBe(520);
+    });
+
     it('shows inactive products with a balance in the stock value (KASIR-GAP-014)', function () {
         reportDataset();
         // Balances left behind by earlier data: an inactive product and an untracked one still hold stock.
