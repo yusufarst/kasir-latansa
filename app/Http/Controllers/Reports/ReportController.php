@@ -207,6 +207,17 @@ class ReportController
             'low' => $rows->filter(fn ($r) => (int) $r->min_stock_milli > 0 && (int) $r->qty <= (int) $r->min_stock_milli)->count(),
             'totalValue' => $costing ? (int) DB::table('stock_balances as b')->join('products as p', 'p.id', '=', 'b.product_id')
                 ->where('b.outlet_id', $outletId)->where('p.track_stock', true)->where('p.is_active', true)->sum('b.value') : null,
+            // KASIR-GAP-014: a balance of an inactive or untracked product is listed apart, so the stock value and
+            // these values add up to every balance of the outlet.
+            'excluded' => DB::table('stock_balances as b')->join('products as p', 'p.id', '=', 'b.product_id')->join('units as u', 'u.id', '=', 'p.unit_id')
+                ->where('b.outlet_id', $outletId)->where(fn ($q) => $q->where('p.track_stock', false)->orWhere('p.is_active', false))
+                ->where(fn ($q) => $q->where('b.qty_milli', '!=', 0)->orWhere('b.value', '!=', 0))
+                ->orderByRaw('lower(p.name)')->limit(self::ROWS)
+                ->get(['p.id', 'p.code', 'p.name', 'u.code as unit', 'p.is_active', 'p.track_stock', 'b.qty_milli', 'b.value'])
+                ->map(fn ($r) => ['productId' => (int) $r->id, 'code' => $r->code, 'name' => $r->name, 'unit' => $r->unit, 'qtyMilli' => (int) $r->qty_milli,
+                    'reason' => $r->is_active ? 'untracked' : 'inactive', 'value' => $costing ? (int) $r->value : null])->all(),
+            'excludedValue' => $costing ? (int) DB::table('stock_balances as b')->join('products as p', 'p.id', '=', 'b.product_id')
+                ->where('b.outlet_id', $outletId)->where(fn ($q) => $q->where('p.track_stock', false)->orWhere('p.is_active', false))->sum('b.value') : null,
         ];
     }
 

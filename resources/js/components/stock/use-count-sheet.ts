@@ -23,7 +23,11 @@ export type ServerLine = SheetProduct & {
     version: number;
     countedAt: string;
     counter: string;
+    /** KASIR-DEF-006: another document counted the product after this line was saved; it must be counted again. */
+    recounted: boolean;
 };
+
+export const RECOUNTED = 'Sudah dihitung ulang di dokumen lain. Hitung lagi, lalu isi jumlahnya.';
 
 /**
  * `saved`: the server holds what is typed. `dirty`: typed, not sent yet. `saving`: a request is under way.
@@ -65,9 +69,10 @@ export function rowFromLine(l: ServerLine): SheetRow {
         lineId: l.id,
         version: l.version,
         value: qtyToInput(l.countedMilli),
-        savedMilli: l.countedMilli,
-        status: 'saved',
-        error: null,
+        // A recounted line saves again even with the same quantity: the server then takes a new snapshot.
+        savedMilli: l.recounted ? null : l.countedMilli,
+        status: l.recounted ? 'error' : 'saved',
+        error: l.recounted ? RECOUNTED : null,
         savedAt: l.countedAt,
         counter: l.counter,
         attempt: null,

@@ -66,10 +66,14 @@ final class StockCount
             if ($qty < 0 || $qty > self::MAX_QTY_MILLI || (! $product->allows_decimal && ! Qty::isWhole($qty))) {
                 throw ValidationException::withMessages(['counted_qty_milli' => 'Jumlah tidak valid.']);
             }
-            $system = (int) (DB::table('stock_balances')->where('outlet_id', $outlet->id)->where('product_id', $product->id)->value('qty_milli') ?? 0);
-            $values = ['counted_qty_milli' => $qty, 'system_qty_milli' => $system, 'counted_by' => $user->id, 'counted_at' => now(), 'updated_at' => now()];
+            // KASIR-DEF-006: FOR SHARE on the balance waits for a posting that holds it, so the system quantity and the
+            // basis (the latest movement it includes) are read together, after every movement that committed first.
+            $balance = DB::selectOne('SELECT qty_milli FROM stock_balances WHERE outlet_id = ? AND product_id = ? FOR SHARE', [$outlet->id, $product->id]);
+            $system = (int) ($balance->qty_milli ?? 0);
+            $basis = (int) (DB::table('stock_movements')->where('outlet_id', $outlet->id)->where('product_id', $product->id)->max('id') ?? 0);
+            $values = ['counted_qty_milli' => $qty, 'system_qty_milli' => $system, 'basis_movement_id' => $basis, 'counted_by' => $user->id, 'counted_at' => now(), 'updated_at' => now()];
 
-            $line = DB::selectOne('SELECT id, version, counted_by FROM stock_count_lines WHERE stock_document_id = ? AND product_id = ? FOR UPDATE', [$documentId, $product->id]);
+            $line = DB::selectOne('SELECT id, version, counted_by, counted_qty_milli, system_qty_milli, basis_movement_id, counted_at FROM stock_count_lines WHERE stock_document_id = ? AND product_id = ? FOR UPDATE', [$documentId, $product->id]);
             if ($line === null) {
                 // A concurrent first save of the same product waits on the unique index and then loses.
                 $id = DB::table('stock_count_lines')->insertOrIgnore(['stock_document_id' => $documentId, 'product_id' => $product->id, 'version' => 1, 'created_at' => now()] + $values) === 0
@@ -85,6 +89,12 @@ final class StockCount
                 }
                 $id = (int) $line->id;
                 $version = (int) $line->version + 1;
+                if ((int) $line->counted_qty_milli === $qty && ! self::recounted($outlet->id, $product->id, $line)) {
+                    // The same quantity saved again is the same physical count: its snapshot stays, so the sales and
+                    // receipts since then still apply on top of it when the count is posted.
+                    $values = ['updated_at' => now()];
+                    $system = (int) $line->system_qty_milli;
+                }
                 DB::table('stock_count_lines')->where('id', $id)->update($values + ['version' => $version]);
             }
 
@@ -113,7 +123,7 @@ final class StockCount
             $document = self::draft($outlet, $documentId, 'FOR UPDATE');
             $lines = DB::table('stock_count_lines as l')->join('products as p', 'p.id', '=', 'l.product_id')->join('units as u', 'u.id', '=', 'p.unit_id')
                 ->where('l.stock_document_id', $documentId)->orderBy('l.product_id')
-                ->get(['l.id', 'l.product_id', 'l.counted_qty_milli', 'l.system_qty_milli', 'p.name', 'p.track_stock', 'u.code as unit_code']);
+                ->get(['l.id', 'l.product_id', 'l.counted_qty_milli', 'l.system_qty_milli', 'l.basis_movement_id', 'l.counted_at', 'p.name', 'p.track_stock', 'u.code as unit_code']);
             if ($lines->isEmpty()) {
                 throw ValidationException::withMessages(['lines' => 'Belum ada barang yang dihitung.']);
             }
@@ -124,6 +134,12 @@ final class StockCount
 
             // (c) balances of the counted products, ascending
             $balances = StockLedger::lock($outlet->id, $lines->pluck('product_id')->map(fn ($id) => (int) $id)->all());
+            // KASIR-DEF-006: a product counted again by another document after this line was saved would get the
+            // same difference twice. The balances are locked, so every such count has committed by now.
+            $recounted = $lines->first(fn ($l) => self::recounted($outlet->id, (int) $l->product_id, $l));
+            if ($recounted !== null) {
+                throw ValidationException::withMessages(['lines' => "Stok {$recounted->name} sudah dihitung ulang oleh dokumen lain setelah baris ini disimpan. Simpan ulang jumlahnya, lalu posting lagi."]);
+            }
             $deltas = $lines->mapWithKeys(fn ($l) => [$l->id => (int) $l->counted_qty_milli - (int) $l->system_qty_milli]);
             if (! DB::table('outlets')->where('id', $outlet->id)->value('allow_negative_stock')) {
                 $short = $lines->filter(fn ($l) => $balances[(int) $l->product_id]->qty_milli + $deltas[$l->id] < 0)->values();
@@ -167,6 +183,25 @@ final class StockCount
             return new CommitResult(['document_id' => $documentId, 'number' => $document->number, 'status' => 'CANCELLED'], 'stock_document', $documentId);
         }, $outlet->id);
     }
+
+    /**
+     * Whether the product got a COUNT movement (another count, a one-line correction or an opening count) after the
+     * line's snapshot: after its basis movement, or for a line saved before the basis existed, after its counted_at.
+     */
+    private static function recounted(int $outletId, int $productId, object $line): bool
+    {
+        $q = DB::table('stock_movements')->where('outlet_id', $outletId)->where('product_id', $productId)->where('type', 'COUNT');
+
+        return ($line->basis_movement_id === null ? $q->where('created_at', '>', $line->counted_at) : $q->where('id', '>', (int) $line->basis_movement_id))->exists();
+    }
+
+    /**
+     * The same test as recounted() as an SQL expression over `stock_count_lines AS l`: the count sheet shows it
+     * so the counter knows which lines to count again.
+     */
+    public const RECOUNTED_SQL = "EXISTS (SELECT 1 FROM stock_movements m JOIN stock_documents d0 ON d0.id = l.stock_document_id
+        WHERE m.outlet_id = d0.outlet_id AND m.product_id = l.product_id AND m.type = 'COUNT'
+        AND (CASE WHEN l.basis_movement_id IS NULL THEN m.created_at > l.counted_at ELSE m.id > l.basis_movement_id END))";
 
     /** The count document of this outlet, locked in `$mode`, which must still be a DRAFT. */
     private static function draft(Outlet $outlet, int $documentId, string $mode): object

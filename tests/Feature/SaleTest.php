@@ -7,7 +7,9 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Stock\Receiving;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
 /*
@@ -276,5 +278,32 @@ describe('FT-SALE-02', function () {
             ->and($lines[1])->cost_amount->toBe(0)->cost_missing->toBeTrue();
         expect(balance($this->kertas))->qty_milli->toBe(-2000)->value->toBe(-6666);
         expectSalesInvariants();
+    });
+
+    it('sells after a cheaper receipt follows negative stock (KASIR-DEF-005)', function () {
+        DB::table('outlets')->update(['allow_negative_stock' => true]);
+        openShift($this->kasir);
+        // Kertas 3 pcs worth 9.999; selling 5 leaves -2 pcs worth -6.666 (last cost 3.333).
+        $this->postJson('/pos/checkout', cart([[$this->kertas, 5000]], [['payment_method_id' => $this->cash, 'tendered' => 300000]]))->assertOk();
+        // 3 pcs received at 1.000 make 1 pcs worth -3.666: a positive quantity with a negative value.
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->kertas->id, 'entered_qty_milli' => 3_000, 'unit_cost' => 1000]]));
+        expect(balance($this->kertas))->qty_milli->toBe(1000)->value->toBe(-3666);
+        expect(Artisan::call('kasir:integrity'))->toBe(1)->and(Artisan::output())->toContain('COST-01');
+
+        // The sale goes through at the last purchase cost, flagged; never a negative cost or a server error.
+        $this->actingAs($this->kasir)->postJson('/pos/checkout', cart([[$this->kertas, 1000]], [['payment_method_id' => $this->cash, 'tendered' => 52000]]))->assertOk();
+        $line = Sale::query()->latest('id')->first()->lines[0];
+        expect($line)->cost_amount->toBe(1000)->cost_missing->toBeTrue()
+            ->and(balance($this->kertas))->qty_milli->toBe(0)->value->toBe(-4666);
+        expectSalesInvariants();
+        expect(Artisan::call('kasir:integrity'))->toBe(0, Artisan::output());
+    });
+
+    it('answers a refused CHECK constraint with DATA_CHECK, not a server error (KASIR-DEF-005)', function () {
+        // A command's transaction that a CHECK constraint refuses (rolled back like every commit).
+        Route::middleware('web')->post('/__check-violation', fn () => DB::transaction(fn () => DB::statement("DO $$ BEGIN RAISE check_violation USING MESSAGE = 'cek'; END $$")));
+        $this->actingAs($this->kasir)->postJson('/__check-violation')->assertStatus(409)->assertJsonPath('error.code', 'DATA_CHECK')
+            ->assertJsonPath('error.message', 'Data ini tidak bisa disimpan karena melanggar aturan pencatatan. Tidak ada yang berubah. Laporkan ke Owner bila terulang.');
+        $this->actingAs($this->kasir)->from('/pos')->post('/__check-violation')->assertRedirect('/pos')->assertSessionHasErrors('form');
     });
 });

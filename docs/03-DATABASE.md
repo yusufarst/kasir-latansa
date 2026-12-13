@@ -149,7 +149,8 @@ products
   code                text 1–30, uq lower(code); 'P' + 6 digits from sequence product_code_seq when empty (BR-19)
   name                text 1–120, ix lower(name)
   category_id         fk, null
-  unit_id             fk; fixed after the first stock movement or sale line
+  unit_id             fk; fixed after the first stock movement, sale line, stock document line or count line
+                      (ProductWriter::unitLocked under FOR UPDATE, KASIR-GAP-003)
   price               bigint = 0, ck >= 0, ix (list sort); 0 = unpriced and not sellable (BR-20, R6)
   min_stock_milli     bigint = 0, ck >= 0
   track_stock         boolean = true
@@ -164,7 +165,8 @@ products
 
 product_packs
   id pk · product_id fk · name text 1–20 (e.g. Dus) · factor_milli bigint ck > 1000
-  whole base units when the unit has no decimals · is_active boolean = true
+  whole base units when the unit has no decimals · is_active boolean = true (a removed pack is deactivated,
+  never deleted; renaming an active pack to its name renames it to "#id")
   uq (product_id, lower(name)) · created_at, updated_at
 
 product_barcodes
@@ -263,7 +265,9 @@ stock_documents
   status text ck in (DRAFT, POSTED, CANCELLED): TB and BK are created POSTED, SO starts as DRAFT
   source text = 'manual', ck in (manual, import, correction, quick_register)
   supplier_name text null ≤ 80 · reference_no text null ≤ 40 (TB delivery note)
-  reason text null ck in (dipakai, rusak, kedaluwarsa, hilang, sampel, lainnya) (BK) · note text null ≤ 200
+  reason text null ck in (dipakai, rusak, kedaluwarsa, hilang, sampel, retur_pemasok, batal_penerimaan, lainnya) (BK) · note text null ≤ 200
+  source_document_id fk → stock_documents null: the TB a BK `retur_pemasok` or `batal_penerimaan` refers to; set exactly
+    for those two reasons (ck); uq (source_document_id) where reason = batal_penerimaan (a receipt is cancelled once)
   scope_category_id fk → categories null (SO)
   created_by fk · posted_by fk null · posted_at null · approved_by fk null · cancelled_by fk null · cancelled_at null
   created_at, updated_at
@@ -280,6 +284,7 @@ stock_count_lines                                          (SO)
   id pk · stock_document_id fk · product_id fk · uq (stock_document_id, product_id)
   counted_qty_milli bigint ck >= 0 · system_qty_milli bigint (balance at the latest upsert, BR-16)
   counted_by fk → users · counted_at timestamptz · version integer = 1
+  basis_movement_id bigint null (highest stock_movements.id of the product at the snapshot; KASIR-DEF-006)
   delta_qty_milli bigint null · value_delta bigint null (set when posted) · created_at, updated_at
 ```
 
@@ -323,6 +328,7 @@ The approval token is returned once by `approvals.store`. The PIN is hashed and 
 | INV-07 | A sale belongs to an OPEN shift of the same outlet and cashier when created | Checkout service under the shift lock | `kasir:integrity` |
 | INV-08 | At most one cash payment per sale | Partial unique index | FT-SALE-01 |
 | INV-09 | Document numbers are unique and never reused | Unique index; sequence in the same transaction | FT-SALE-02 |
+| COST-01 | No cost is negative; a positive balance whose value went negative (sold into negative stock, then received cheaper) is reported, and every removal from it takes the last purchase cost, flagged | `Valuation::removal`; `cost_amount` checks | `kasir:integrity`, UT-MONEY-01, FT-SALE-02 |
 | INV-10 | Ledger and audit rows never change | `forbid_change()` triggers | FT-AUDIT-01 |
 | INV-11 | Balances stay ≥ 0 while the outlet blocks negative stock | Ledger service check under the lock | FT-INV-01 |
 | INV-12 | Every commit applies at most once per `client_uuid` | `idempotency_keys` primary key | FT-SALE-02, FT-IDEM-01 |
@@ -366,6 +372,7 @@ Every commit runs one database transaction:
 | C-15 | Close (`shifts.close`) | shift update (COUNTED) | frozen totals, CLOSED, `closed_by`, note, audit | VALIDATION (note), DOCUMENT_STATE |
 | C-16 | Product save, quick registration, import | product no-key update when editing; catalog counter; sequence SO for a quick registration on the Kasir screen | product, packs, barcodes, balance rows, catalog version + 1, audit; on the Kasir screen also an SO document POSTED with one line (system 0, counted = *Jumlah di toko sekarang*), source `quick_register`, its COUNT movement and balance (BR-32) | BARCODE_TAKEN, VALIDATION |
 | C-17 | Grant approval (`approvals.store`) | approver user row update | `approvals` row, or failure counter and lock; audit | PIN_INVALID, PIN_LOCKED, FORBIDDEN |
+| C-18 | Cancel a receipt (`stock.documents.cancel`, KASIR-GAP-002) | the TB; its products share (ascending id); balances; Owner's token; sequence BK | BK POSTED with reason `batal_penerimaan` and `source_document_id`, lines copied from the TB, ISSUE movements (−qty, −value), TB CANCELLED with `cancelled_by`/`cancelled_at`, last cost from the latest costed line of a TB still POSTED, audit `stock.receipt_cancelled` | RECEIPT_USED (an outgoing movement of a product after the receipt, or a balance below what it received), DOCUMENT_STATE, APPROVAL_INVALID |
 
 Expected cash for C-13 and C-15 (BR-09): `opening_float` + Σ cash payments of COMPLETED sales of the shift − Σ `refund_amount` of cash returns in the shift + Σ cash in − Σ cash out. Voided sales are excluded, which is how their payments are reversed into the original shift (BR-10); no negative payment rows exist.
 
@@ -447,7 +454,7 @@ Definitions are BR-30; periods filter `business_date`; voided sales count only i
 - **Forward-only** in production; `down()` exists for local use only. Rollback = previous image plus a forward fix; restoring a backup is for data loss only ([07](07-DEPLOYMENT.md)).
 - **Expand, then contract:** old and new containers overlap during a rolling update, so a release may only add tables, nullable or defaulted columns and indexes; renames and removals ship one release after the code stops using them. Large indexes use `CREATE INDEX CONCURRENTLY` in a non-transactional migration.
 - **Production migrations run only through `php artisan kasir:migrate --expect=<hash>`** ([09 §5](09-DATA-PROTECTION.md#5-schema-changes)), as `kasir_migrator` acting as `kasir_owner`, after the owner authorizes them; plain `migrate` is refused on a production database. CI and the image smoke migrate disposable databases with `migrate --force --isolated`. `/up` answers 503 while migration files exist that the database lacks.
-- **`php artisan kasir:integrity`** runs read-only in one `REPEATABLE READ` snapshot and checks INV-01 to INV-04, INV-06, INV-07, sequence ≥ highest used number, that the outlet code matches all its document numbers, and that every `photo_sha256` has its three files on the volume. Output is a pass/fail line per check; exit code 1 on any failure; `--json` for machines; `--db-url=` checks another database and `--files=` another file folder (restore drills). It runs after every deployment (result in the deploy log) and before and after any data-changing migration or restore.
+- **`php artisan kasir:integrity`** runs read-only in one `REPEATABLE READ` snapshot and checks INV-01 to INV-04, INV-06, INV-07, COST-01, sequence ≥ highest used number, that the outlet code matches all its document numbers, and that every `photo_sha256` has its three files on the volume. Output is a pass/fail line per check; exit code 1 on any failure; `--json` for machines; `--db-url=` checks another database and `--files=` another file folder (restore drills). It runs after every deployment (result in the deploy log) and before and after any data-changing migration or restore.
 - **Reconciliation:** `kasir:integrity --snapshot` adds row counts and money and quantity totals per table; the release checklist compares the snapshots before and after a data-changing migration (they must match except for intended changes).
 
 ## 12. Limits
@@ -474,7 +481,7 @@ Computed totals stay far below the `bigint` range within these limits; intermedi
 | Catalog | `product.created`, `product.updated`, `product.price_changed` (old, new), `product.deactivated`, `product.activated`, `product.barcode_added`, `product.barcode_removed`, `product.pack_added`, `product.pack_updated`, `product.pack_removed` (name, factor, deactivated), `product.photo_set`, `product.photo_removed`, `product.quick_registered` (mode), `category.created`, `category.updated`, `category.deactivated`, `category.activated`, `import.completed` |
 | Selling | `sale.completed`, `sale.discounted` (approver), `sale.voided`, `sale.returned` |
 | Shift and cash | `shift.opened`, `shift.counted`, `shift.recounted`, `shift.resumed`, `shift.closed` (difference), `cash.moved` (direction, reason) |
-| Stock | `stock.received`, `stock.issued`, `stock_count.started`, `stock_count.posted`, `stock_count.cancelled` |
+| Stock | `stock.received`, `stock.issued`, `stock.receipt_cancelled`, `stock_count.started`, `stock_count.posted`, `stock_count.cancelled` |
 | Settings | `outlet.updated`, `payment_method.created`, `payment_method.updated`, `payment_method.toggled`, `unit.created`, `unit.updated`, `numbering.raised` (after a restore: outlet, type, date, old and new number), `schema.migrated` (`kasir:migrate`: migration names and their hash) |
 | Backup | `backup.key_set` (key id, previous key id; never the code), `backup.requested` (kind), `backup.downloaded` (package name), `backup.transfer` (stage, method, drive label) |
 | Recovery | `backup.uploaded` (name, size, key id), `recovery.requested` (mode, source, key id; never the code), `recovery.confirmed` (mode, key id, package origin and whether the Owner confirmed an unsigned origin), `recovery.cancelled`, `recovery.completed` (previous database and files folder, numbering result, backup key kept), `backup.key_kept` (the package's active key differed: the key active before the recovery stays active; both key ids), `recovery.drill_passed`, `recovery.failed` (reason), `numbering.unblocked` (`kasir:numbering-floor --unblock`: who ran it and the register state) |

@@ -22,10 +22,14 @@ class StockIssueController
     {
         abort_if($outlet->current() === null, 404);
         $first = $request->integer('product') ?: null;
+        // DOC-SUPPLIER-RETURN: a posted receipt of this outlet presets the reason and its number (KASIR-GAP-002).
+        $receipt = is_string($request->query('receipt')) ? DB::table('stock_documents')->where('outlet_id', $outlet->id())->where('type', 'TB')
+            ->where('status', 'POSTED')->where('number', $request->query('receipt'))->value('number') : null;
 
         return Inertia::render('stock/issue', [
             'outlet' => ['id' => $outlet->id(), 'name' => $outlet->current()->name, 'allowNegativeStock' => (bool) $outlet->current()->allow_negative_stock],
             'reasons' => Issue::REASONS,
+            'receipt' => $receipt,
             // ITEM-ISSUE: the stock card opens this page with its product as the first line.
             'product' => $first === null ? null : DB::table('products as p')->join('units as u', 'u.id', '=', 'p.unit_id')
                 ->leftJoin('stock_balances as b', fn ($j) => $j->on('b.product_id', '=', 'p.id')->where('b.outlet_id', $outlet->id()))
@@ -43,6 +47,7 @@ class StockIssueController
             'client_uuid' => ['required', 'uuid'],
             'reason' => ['required', Rule::in(Issue::REASONS)],
             'note' => ['nullable', 'string', 'max:200'],
+            'receipt_number' => ['nullable', 'string', 'max:40'],
             'lines' => ['required', 'array', 'min:1', 'max:200'],
             'lines.*.product_id' => ['required', 'integer', 'min:1'],
             'lines.*.pack_id' => ['nullable', 'integer', 'min:1'],

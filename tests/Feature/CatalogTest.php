@@ -9,13 +9,14 @@ use App\Support\Catalog\CatalogVersion;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Permissions;
 use App\Support\Stock\Receiving;
+use App\Support\Stock\StockCount;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /*
  * FT-PROD-01 (VS2 part, docs/06 §4): codes, barcodes (BR-19), deactivation (BR-21), categories, the
- * catalog version, price audit and R6. "Unit fixed after the first movement" joins with VS3, and the
- * label print view with VS12.
+ * catalog version, price audit and R6; the unit fixed after the first movement (KASIR-GAP-003). The
+ * label print view joins with VS12.
  */
 
 beforeEach(function () {
@@ -242,5 +243,91 @@ describe('FT-PROD-01', function () {
         Product::factory()->create(['name' => 'Kertas HVS A4']);
         $this->getJson('/search?q=hvs')->assertJsonPath('groups.0.key', 'products')->assertJsonPath('groups.0.total', 1);
         $this->actingAs(userWithRole('cashier', [$this->outlet]))->getJson('/search?q=hvs')->assertJsonPath('groups', []);
+    });
+});
+
+describe('FT-PROD-01 unit fixed after the first movement (KASIR-GAP-003)', function () {
+    function unitChange(Product $product, string $unit)
+    {
+        $product = $product->fresh();
+
+        return test()->from("/products/{$product->id}/edit")->put("/products/{$product->id}", productPayload([
+            'name' => $product->name, 'code' => $product->code, 'unit_id' => Unit::query()->where('code', $unit)->value('id'),
+            'track_stock' => $product->track_stock, 'version' => $product->fresh()->version, 'client_uuid' => null,
+        ]));
+    }
+
+    it('refuses a unit change once the product has history', function (Closure $history, array $tables) {
+        $product = Product::factory()->create(['name' => 'Kertas', 'unit_id' => $this->pcs, 'price' => 5_000])->fresh();
+        $history($product);
+        $product = $product->fresh();
+        foreach ($tables as $table) {
+            expect(DB::table($table)->where('product_id', $product->id)->exists())->toBeTrue($table);
+        }
+        $this->get("/products/{$product->id}/edit")->assertInertia(fn ($p) => $p->where('product.unitLocked', true));
+        $audits = DB::table('audit_logs')->count();
+        $version = $product->fresh()->version;
+
+        unitChange($product, 'rim')->assertSessionHasErrors(['unit_id' => 'Satuan tidak bisa diubah setelah ada transaksi.']);
+        expect($product->fresh()->only(['unit_id', 'version']))->toBe(['unit_id' => $this->pcs, 'version' => $version])
+            ->and(DB::table('audit_logs')->count())->toBe($audits);
+
+        // The rest of the form still saves with the same unit.
+        $this->put("/products/{$product->id}", productPayload(['name' => 'Kertas HVS', 'code' => $product->code, 'track_stock' => $product->track_stock, 'version' => $version, 'client_uuid' => null]))
+            ->assertSessionHasNoErrors();
+        expect($product->fresh()->name)->toBe('Kertas HVS');
+    })->with([
+        'a received quantity (movement and document line)' => [fn (Product $p) => DB::transaction(fn () => Receiving::post(test()->admin, test()->outlet, [['product_id' => $p->id, 'entered_qty_milli' => 2_000, 'unit_cost' => 1_000]])),
+            ['stock_movements', 'stock_document_lines']],
+        'a sale line' => [function (Product $p) {
+            $p->forceFill(['track_stock' => false])->save();
+            $kasir = userWithRole('cashier', [test()->outlet]);
+            test()->actingAs($kasir)->post('/shifts', ['opening_float' => 0, 'client_uuid' => (string) Str::uuid()]);
+            test()->actingAs($kasir)->postJson('/pos/checkout', ['client_uuid' => (string) Str::uuid(),
+                'lines' => [['product_id' => $p->id, 'qty_milli' => 1_000, 'expected_price' => 5_000]],
+                'payments' => [['payment_method_id' => DB::table('payment_methods')->where('kind', 'cash')->value('id'), 'tendered' => 5_000]]])->assertOk();
+            test()->actingAs(test()->admin);
+        }, ['sale_lines']],
+        'a line of a draft count' => [function (Product $p) {
+            $doc = StockCount::start(test()->admin, test()->outlet, (string) Str::uuid(), null)->response['document_id'];
+            StockCount::upsert(test()->admin, test()->outlet, $doc, ['client_uuid' => (string) Str::uuid(), 'product_id' => $p->id, 'counted_qty_milli' => 3_000]);
+        }, ['stock_count_lines']],
+    ]);
+
+    it('allows a unit change before any movement', function () {
+        $product = Product::factory()->create(['name' => 'Kertas', 'unit_id' => $this->pcs]);
+        $this->get("/products/{$product->id}/edit")->assertInertia(fn ($p) => $p->where('product.unitLocked', false));
+        unitChange($product, 'rim')->assertSessionHasNoErrors();
+        expect($product->fresh()->unit_id)->toBe(Unit::query()->where('code', 'rim')->value('id'))
+            ->and(auditEvents('product.updated')->last()->data)->toHaveKey('unit_id');
+    });
+});
+
+describe('FT-PROD-01 no balance leaves the ledger (KASIR-GAP-014)', function () {
+    it('refuses to stop tracking or deactivate a product with a balance, and allows both at 0', function () {
+        $product = Product::factory()->create(['name' => 'Map plastik', 'unit_id' => $this->pcs, 'price' => 3_000])->fresh();
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $product->id, 'entered_qty_milli' => 4_000, 'unit_cost' => 2_000]]));
+        $version = $product->fresh()->version;
+        $audits = DB::table('audit_logs')->count();
+
+        $this->from("/products/{$product->id}/edit")->put("/products/{$product->id}", productPayload(['name' => $product->name, 'code' => $product->code, 'track_stock' => false, 'version' => $version, 'client_uuid' => null]))
+            ->assertSessionHasErrors(['track_stock' => 'Produk ini masih punya stok. Koreksi stoknya ke 0 lewat Hitung stok dulu.']);
+        $this->from('/products')->post("/products/{$product->id}/toggle")
+            ->assertSessionHasErrors(['product' => 'Produk ini masih punya stok. Koreksi stoknya ke 0 lewat Hitung stok dulu.']);
+        expect($product->fresh()->only(['track_stock', 'is_active', 'version']))->toBe(['track_stock' => true, 'is_active' => true, 'version' => $version])
+            ->and(DB::table('audit_logs')->count())->toBe($audits);
+
+        // A count to 0 leaves a COUNT movement in the ledger; then both are allowed.
+        $doc = StockCount::start($this->admin, $this->outlet, (string) Str::uuid(), null)->response['document_id'];
+        StockCount::upsert($this->admin, $this->outlet, $doc, ['client_uuid' => (string) Str::uuid(), 'product_id' => $product->id, 'counted_qty_milli' => 0]);
+        StockCount::post($this->admin, $this->outlet, $doc, (string) Str::uuid());
+        expect(DB::table('stock_balances')->where('product_id', $product->id)->first())->qty_milli->toBe(0)->value->toBe(0);
+
+        $this->post("/products/{$product->id}/toggle")->assertSessionHasNoErrors();
+        expect($product->fresh()->is_active)->toBeFalse();
+        $this->post("/products/{$product->id}/toggle")->assertSessionHasNoErrors();
+        $this->put("/products/{$product->id}", productPayload(['name' => $product->name, 'code' => $product->code, 'track_stock' => false, 'version' => $product->fresh()->version, 'client_uuid' => null]))
+            ->assertSessionHasNoErrors();
+        expect($product->fresh()->only(['track_stock', 'is_active']))->toBe(['track_stock' => false, 'is_active' => true]);
     });
 });

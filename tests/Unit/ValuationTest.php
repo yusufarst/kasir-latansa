@@ -62,4 +62,19 @@ describe('UT-MONEY-01 (BR-15 moving average)', function () {
             // Received free of charge is a known cost of Rp0, not a missing one.
             ->and(Valuation::removal(5_000, 0, 0, 5_000, 1_000))->toBe([0, false]);
     });
+
+    it('never returns a negative cost when a positive balance carries a negative value', function () {
+        // KASIR-DEF-005: sold 2 into negative stock at a last cost of 3.333, then 3 received at 1.000:
+        // 1 pcs worth -3.666. Any removal takes the last cost (or 0) and is flagged.
+        expect(Valuation::removal(1_000, -3_666, 3_000, 3_000, 1_000))->toBe([1_000, true])
+            ->and(Valuation::removal(4_000, -3_666, 3_000, 3_000, 1_000))->toBe([1_000, true])
+            ->and(Valuation::removal(1_000, -3_666, 3_000, 3_000, 2_000))->toBe([2_000, true])
+            ->and(Valuation::removal(1_000, -3_666, null, null, 1_000))->toBe([0, true]);
+        foreach ([[1, -1], [7_000, -50_000], [1_000, -1]] as [$qty, $value]) {
+            foreach ([1, 500, 1_000, $qty, $qty + 1_000] as $remove) {
+                expect(Valuation::removal($qty, $value, 13_000, 5_000, $remove)[0])->toBeGreaterThanOrEqual(0)
+                    ->and(Valuation::removal($qty, $value, null, null, $remove)[0])->toBeGreaterThanOrEqual(0);
+            }
+        }
+    });
 });

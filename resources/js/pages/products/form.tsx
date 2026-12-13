@@ -35,6 +35,7 @@ type EditableProduct = {
     name: string;
     categoryId: number | null;
     unitId: number;
+    unitLocked: boolean;
     price: number;
     minStockMilli: number;
     trackStock: boolean;
@@ -703,12 +704,21 @@ function ProductFormBody({ product, defaults, units, categories }: Props) {
                             ))}
                         </select>
                     </Field>
-                    <Field label="Satuan" error={form.errors.unit_id}>
+                    <Field
+                        label="Satuan"
+                        error={form.errors.unit_id}
+                        helper={
+                            product?.unitLocked
+                                ? 'Satuan tidak bisa diubah karena produk ini sudah punya transaksi.'
+                                : undefined
+                        }
+                    >
                         <select
                             name="unit_id"
                             data-action="PF-SAVE"
                             className={selectClass}
                             value={form.data.unit_id}
+                            disabled={product?.unitLocked}
                             onChange={(e) => form.setData('unit_id', e.target.value)}
                         >
                             {units.map((u) => (

@@ -61,6 +61,20 @@ function reportSale(User $user, array $lines, int $method, ?int $tendered = null
     ])->assertOk()->json('number');
 }
 
+/** @return list<list<string>> the rows of a downloaded CSV, the BOM removed */
+function csvRowsOf(string $body): array
+{
+    $handle = fopen('php://memory', 'r+');
+    fwrite($handle, substr($body, 3));
+    rewind($handle);
+    $rows = [];
+    while (($row = fgetcsv($handle, null, ';', '"', '')) !== false) {
+        $rows[] = $row;
+    }
+
+    return $rows;
+}
+
 function reportShift(User $user, int $float = 100_000): Shift
 {
     test()->actingAs($user)->post('/shifts', ['opening_float' => $float, 'client_uuid' => (string) Str::uuid()]);
@@ -153,6 +167,34 @@ describe('FT-RPT-01', function () {
         $this->actingAs($this->kasir)->get('/reports')->assertForbidden();
         $this->actingAs($this->kasir)->get('/dashboard')->assertForbidden();
     });
+    it('shows inactive products with a balance in the stock value (KASIR-GAP-014)', function () {
+        reportDataset();
+        // Balances left behind by earlier data: an inactive product and an untracked one still hold stock.
+        DB::table('products')->where('id', $this->buku->id)->update(['is_active' => false]);
+        $kotak = Product::factory()->create(['name' => 'Kotak pensil', 'price' => 9_000, 'unit_id' => $this->pulpen->unit_id]);
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $kotak->id, 'entered_qty_milli' => 3_000, 'unit_cost' => 4_000]]));
+        DB::table('products')->where('id', $kotak->id)->update(['track_stock' => false]);
+
+        $report = $this->actingAs($this->owner)->get('/reports?tab=stock')->viewData('page')['props']['report'];
+        $all = (int) DB::table('stock_balances')->where('outlet_id', $this->outlet->id)->sum('value');
+        expect($report['totalValue'] + $report['excludedValue'])->toBe($all)
+            ->and($report['excludedValue'])->toBe(12_000 + 12_000) // Buku tulis 2 × 6.000, Kotak pensil 3 × 4.000
+            ->and(collect($report['items'])->pluck('name')->all())->toBe(['Pulpen'])
+            ->and($report['excluded'])->toBe([
+                ['productId' => $this->buku->id, 'code' => $this->buku->code, 'name' => 'Buku tulis', 'unit' => 'pcs', 'qtyMilli' => 2_000, 'reason' => 'inactive', 'value' => 12_000],
+                ['productId' => $kotak->id, 'code' => $kotak->code, 'name' => 'Kotak pensil', 'unit' => 'pcs', 'qtyMilli' => 3_000, 'reason' => 'untracked', 'value' => 12_000],
+            ]);
+
+        $csv = csvRowsOf($this->actingAs($this->owner)->get('/reports/export?tab=stock')->streamedContent());
+        expect($csv)->toContain(['Kode', 'Produk nonaktif atau tidak dilacak', 'Satuan', 'Stok', 'Keterangan', 'Nilai (Rp)'])
+            ->toContain([$this->buku->code, 'Buku tulis', 'pcs', '2', 'Nonaktif', '12000'])
+            ->toContain(['Nilai di luar nilai stok (Rp)', '24000']);
+
+        // Without costing the list stays, with no values.
+        $admin = $this->actingAs($this->admin)->get('/reports?tab=stock')->viewData('page')['props']['report'];
+        expect($admin['excludedValue'])->toBeNull()->and(array_column($admin['excluded'], 'value'))->toBe([null, null]);
+    });
+
     it('keeps the expected cash of the viewer\'s own open shift blind (BR-09)', function () {
         reportDataset();
         $expected = 18_000 + 5_000 + 10_000 + 7_000 - 5_000;

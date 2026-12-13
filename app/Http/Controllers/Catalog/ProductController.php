@@ -149,6 +149,8 @@ class ProductController
                 'name' => $product->name,
                 'categoryId' => $product->category_id,
                 'unitId' => $product->unit_id,
+                // KASIR-GAP-003: the unit is fixed once the product has history.
+                'unitLocked' => ProductWriter::unitLocked($product->id),
                 'price' => $product->price,
                 'minStockMilli' => $product->min_stock_milli,
                 'trackStock' => $product->track_stock,

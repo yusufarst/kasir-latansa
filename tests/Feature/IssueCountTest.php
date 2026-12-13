@@ -122,7 +122,7 @@ describe('FT-INV-01 (issue)', function () {
     it('renders the issue page with the reasons and the stock card product first', function () {
         receive($this->pulpen, 5, 2_000);
         $this->actingAs($this->admin)->get("/stock/issue?product={$this->pulpen->id}")->assertOk()->assertInertia(fn (Assert $p) => $p
-            ->component('stock/issue')->where('reasons', ['dipakai', 'rusak', 'kedaluwarsa', 'hilang', 'sampel', 'lainnya'])
+            ->component('stock/issue')->where('reasons', ['dipakai', 'rusak', 'kedaluwarsa', 'hilang', 'sampel', 'retur_pemasok', 'lainnya'])
             ->where('product.name', 'Pulpen gel')->where('product.stockMilli', 5000)->where('outlet.allowNegativeStock', false));
     });
 });
@@ -201,6 +201,59 @@ describe('FT-INV-02 (counts)', function () {
         issue($this->admin, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 5000]])->assertOk(); // balance 5
         countCall($this->admin, 'POST', "/stock/counts/$count/post")->assertStatus(409)->assertJsonPath('error.code', 'INSUFFICIENT_STOCK');
         expect(countedStock($this->pulpen)->qty_milli)->toBe(5_000);
+    });
+
+    it('refuses to post a line whose product was counted by another document after it (KASIR-DEF-006)', function () {
+        receive($this->pulpen, 10, 2_000);
+        // Two counts find the same 2 missing pcs: the first posted wins, the second would take them off again.
+        $a = startCount($this->admin);
+        countLine($this->admin, $a, $this->pulpen, 8)->assertOk()->assertJson(['system_qty_milli' => 10_000]);
+        countLine($this->admin, $a, $this->spidol, 0)->assertOk();
+        $b = startCount($this->admin2);
+        countLine($this->admin2, $b, $this->pulpen, 8)->assertOk();
+        countCall($this->admin2, 'POST', "/stock/counts/$b/post")->assertOk()->assertJson(['adjusted' => 1]);
+        expect(countedStock($this->pulpen)->qty_milli)->toBe(8_000);
+
+        $movements = DB::table('stock_movements')->count();
+        countCall($this->admin, 'POST', "/stock/counts/$a/post")->assertStatus(422)
+            ->assertJsonPath('error.fields.lines', ['Stok Pulpen gel sudah dihitung ulang oleh dokumen lain setelah baris ini disimpan. Simpan ulang jumlahnya, lalu posting lagi.']);
+        expect(countedStock($this->pulpen)->qty_milli)->toBe(8_000)->and(DB::table('stock_movements')->count())->toBe($movements)
+            ->and(DB::table('stock_documents')->where('id', $a)->value('status'))->toBe('DRAFT');
+        // The sheet marks the line so it is counted again; the other line is not marked.
+        $flags = fn () => collect($this->actingAs($this->admin)->get("/stock/counts/$a")->assertOk()->viewData('page')['props']['lines'])
+            ->mapWithKeys(fn ($l) => [$l['productId'] => $l['recounted']])->all();
+        expect($flags())->toBe([$this->spidol->id => false, $this->pulpen->id => true]);
+
+        // Saving the line again, even with the same quantity, takes a new snapshot; the post then adjusts nothing twice.
+        countLine($this->admin, $a, $this->pulpen, 8, 1)->assertOk()->assertJson(['system_qty_milli' => 8_000, 'version' => 2]);
+        expect($flags()[$this->pulpen->id])->toBeFalse();
+        countCall($this->admin, 'POST', "/stock/counts/$a/post")->assertOk()->assertJson(['adjusted' => 0]);
+        expect(countedStock($this->pulpen)->qty_milli)->toBe(8_000);
+
+        // A one-line correction counts as another document too.
+        $c = startCount($this->admin);
+        countLine($this->admin, $c, $this->pulpen, 6)->assertOk();
+        $this->actingAs($this->admin)->postJson('/stock/corrections', ['client_uuid' => (string) Str::uuid(), 'product_id' => $this->pulpen->id, 'counted_qty_milli' => 6_000])->assertOk();
+        countCall($this->admin, 'POST', "/stock/counts/$c/post")->assertStatus(422);
+        expect(countedStock($this->pulpen)->qty_milli)->toBe(6_000);
+        expect(Artisan::call('kasir:integrity'))->toBe(0, Artisan::output());
+    });
+
+    it('keeps the snapshot when a line is saved again with the same quantity (KASIR-DEF-006)', function () {
+        receive($this->pulpen, 10, 2_000);
+        $count = startCount($this->admin);
+        countLine($this->admin, $count, $this->pulpen, 8)->assertOk(); // 8 on the shelf while the system says 10
+        issue($this->admin, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 1000]])->assertOk(); // 1 more leaves: 9 in the system, 7 on the shelf
+
+        countLine($this->admin, $count, $this->pulpen, 8, 1)->assertOk()->assertJson(['system_qty_milli' => 10_000, 'version' => 2]);
+        countCall($this->admin, 'POST', "/stock/counts/$count/post")->assertOk();
+        expect(countedStock($this->pulpen)->qty_milli)->toBe(7_000);
+
+        // A new quantity is a new physical count with a new snapshot.
+        $next = startCount($this->admin);
+        countLine($this->admin, $next, $this->pulpen, 5)->assertOk();
+        issue($this->admin, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 1000]])->assertOk(); // system 6
+        countLine($this->admin, $next, $this->pulpen, 4, 1)->assertOk()->assertJson(['system_qty_milli' => 6_000]);
     });
 
     it('lists counts with drafts first and scopes them to the outlet and the permission', function () {

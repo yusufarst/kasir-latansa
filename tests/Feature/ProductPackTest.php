@@ -101,8 +101,23 @@ describe('FT-PROD-02 packs', function () {
         savePack([['id' => $pack->id, 'name' => 'Karton', 'factor' => 24, 'barcode' => null]], $product)->assertSessionHasNoErrors();
         expect(ProductBarcode::query()->where('pack_id', $pack->id)->count())->toBe(0);
 
+        // KASIR-DEF-007: an unused pack is deactivated too, never deleted (docs/09 §2.1).
         savePack([], $product)->assertSessionHasNoErrors();
-        expect(ProductPack::query()->count())->toBe(0)->and(auditEvents('product.pack_removed')->first()->data['deactivated'])->toBeFalse();
+        expect(ProductPack::query()->count())->toBe(1)->and($pack->fresh()->is_active)->toBeFalse()
+            ->and(auditEvents('product.pack_removed')->first()->data)->toMatchArray(['deactivated' => true, 'used' => false])
+            ->and($this->getJson('/catalog')->json('products.0.packs'))->toBe([]);
+
+        // Adding its name again brings it back, with any factor since no document used it.
+        savePack([['id' => null, 'name' => 'karton', 'factor' => 6, 'barcode' => null]], $product)->assertSessionHasNoErrors();
+        expect($pack->fresh()->only(['is_active', 'factor_milli']))->toBe(['is_active' => true, 'factor_milli' => 6_000])->and(ProductPack::query()->count())->toBe(1);
+
+        // An active pack may take the name of a removed one: the removed row stays and gives the name up.
+        savePack([['id' => null, 'name' => 'Dus', 'factor' => 12, 'barcode' => null]], $product)->assertSessionHasNoErrors();
+        $dus = ProductPack::query()->where('name', 'Dus')->sole();
+        savePack([['id' => $dus->id, 'name' => 'Karton', 'factor' => 12, 'barcode' => null]], $product)->assertSessionHasNoErrors();
+        expect($dus->fresh()->only(['name', 'is_active']))->toBe(['name' => 'Karton', 'is_active' => true])
+            ->and($pack->fresh()->only(['name', 'is_active']))->toBe(['name' => '#'.$pack->id, 'is_active' => false])
+            ->and(ProductPack::query()->count())->toBe(2);
     });
 
     it('leaves packs and pack barcodes alone when the form does not send the section', function () {

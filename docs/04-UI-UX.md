@@ -255,11 +255,11 @@ Route names are the contract keys in [actions.json](../contracts/actions.json); 
 | SCR-STOCK | Stok | `stock.index` → /stock | stock.view | Action hub, numbered balances with thumbnails, filters | P1 |
 | SCR-STOCK-ITEM | Kartu stok | `stock.items.show` → /stock/items/{product} | stock.view | Balance and ledger | P1 |
 | SCR-RECEIVE | Terima barang | `stock.receive.create` → /stock/receive | stock.receive | Scan lines → **Simpan penerimaan** (packs P2) | P1 |
-| SCR-ISSUE | Keluarkan barang | `stock.issue.create` → /stock/issue | stock.issue | Reason, lines → **Simpan pengeluaran** | P1 |
+| SCR-ISSUE | Keluarkan barang | `stock.issue.create` → /stock/issue | stock.issue | Reason (with *Retur ke pemasok*: **No. penerimaan**, preset by DOC-SUPPLIER-RETURN), lines → **Simpan pengeluaran** | P1 |
 | SCR-COUNTS | Hitung stok | `stock.counts.index` → /stock/counts | stock.count | Drafts and history → **Mulai hitung** | P1 |
 | SCR-COUNT | Lembar hitung | `stock.counts.show` → /stock/counts/{count} | stock.count | Count → **Tinjau selisih** → **Posting penyesuaian** | P1 |
 | SCR-DOCS | Riwayat dokumen stok | `stock.documents.index` → /stock/documents | stock.view | TB/BK/SO list | P1 |
-| SCR-DOC | Detail dokumen | `stock.documents.show` → /stock/documents/{number} | stock.view | Lines and effects | P1 |
+| SCR-DOC | Detail dokumen | `stock.documents.show` → /stock/documents/{number} | stock.view | Lines and effects; a posted receipt offers **Retur ke pemasok** and **Batal penerimaan** (Owner, or Owner PIN); links between a receipt and the BKs that cancel it or return its goods (KASIR-GAP-002) | P1 |
 | SCR-PRODUCTS | Produk | `products.index` → /products | products.view | Search/scan, filters (category, status, without price, without photo), sort, numbered rows with thumbnails → **Tambah produk** | P1 |
 | SCR-PRODUCT-FORM | Tambah/Ubah produk | `products.create`, `products.edit` | products.manage | Photo, fields, barcodes, packs (P2), **Cetak label** (P2) → **Simpan** | P1 |
 | SCR-CATEGORIES | Kategori | `categories.index` → /categories | categories.manage | Add, rename, deactivate | P1 |

@@ -84,6 +84,11 @@ class KasirIntegrity extends Command
                 SELECT DISTINCT m.outlet_id, m.product_id, NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint FROM stock_movements m
                 WHERE NOT EXISTS (SELECT 1 FROM stock_balances b WHERE b.outlet_id = m.outlet_id AND b.product_id = m.product_id)
                 SQL],
+            ['COST-01', 'No positive balance carries a negative value, no cost is negative (KASIR-DEF-005)', <<<'SQL'
+                SELECT 'balance' AS kind, b.outlet_id, b.product_id FROM stock_balances b WHERE b.qty_milli > 0 AND b.value < 0
+                UNION ALL
+                SELECT 'sale_line', NULL, l.product_id FROM sale_lines l WHERE l.cost_amount < 0
+                SQL],
             ['INV-02', 'Sale totals equal their lines and payments, change equals tendered minus cash', <<<'SQL'
                 SELECT s.number FROM sales s
                 LEFT JOIN (SELECT sale_id, sum(line_amount) AS a, sum(discount_amount) AS d, sum(net_amount) AS n FROM sale_lines GROUP BY sale_id) l ON l.sale_id = s.id
