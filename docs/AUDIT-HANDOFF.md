@@ -7,8 +7,8 @@ Prepared for the independent re-verification of the phase-2 audit (read-only) af
 | Item | Value |
 |---|---|
 | Audit baseline | `6296c50` |
-| Re-verification baseline | `main` at `BASELINE_SHA` (after #44, remediation batch 8) |
-| Remediation pull requests | #37 (batch 1), #38–#43 (batches 2–7), #44 (batch 8, owner decisions 2026-12-13), each squash-merged with the required `gate` green on its exact head; a checkpoint comment on each PR records the merge SHA, CI and the audit IDs it closed |
+| Re-verification baseline | `main` once #45 (remediation batch 8) is merged; its squash SHA is in the checkpoint comment on #45 |
+| Remediation pull requests | #37 (batch 1), #38–#43 (batches 2–7), #44 (release image build fix after #43), #45 (batch 8, owner decisions 2026-12-13), each squash-merged with the required `gate` green on its exact head; a checkpoint comment on each PR records the merge SHA, CI and the audit IDs it closed |
 | Production | Not deployed. No production database, migration or deployment was touched. Release PR #16 stays unmerged |
 
 ## 2. Where to look
