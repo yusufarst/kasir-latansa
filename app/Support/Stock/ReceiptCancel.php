@@ -106,8 +106,9 @@ final class ReceiptCancel
      */
     private static function perProduct(Collection $lines): array
     {
-        $movements = DB::table('stock_movements')->where('source_type', 'stock_document_line')->whereIn('source_id', $lines->pluck('id'))
-            ->pluck('id', 'source_id');
+        // The RECEIVE row of each line; a REVALUE row with the same source (KASIR-DEF-005 option A) is not stock that came in.
+        $movements = DB::table('stock_movements')->where('source_type', 'stock_document_line')->where('type', 'RECEIVE')
+            ->whereIn('source_id', $lines->pluck('id'))->pluck('id', 'source_id');
         $out = [];
         foreach ($lines as $line) {
             $id = (int) $line->product_id;

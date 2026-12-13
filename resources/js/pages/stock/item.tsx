@@ -61,12 +61,18 @@ const TYPE_LABEL: Record<string, string> = {
     RECEIVE: 'Penerimaan',
     ISSUE: 'Pengeluaran',
     COUNT: 'Hitung stok',
+    // KASIR-DEF-005 option A: a value-only correction after stock sold below zero was received or counted again.
+    REVALUE: 'Koreksi nilai stok',
 };
 
 const STATE_WORD: Record<State, string | null> = { ok: null, low: 'Menipis', negative: 'Minus', empty: 'Habis' };
 
 /** "+24 pcs" / "-3 pcs": the sign is always shown for a movement. */
 function signed(milli: number, unit: string): string {
+    if (milli === 0) {
+        return '—';
+    }
+
     return `${milli > 0 ? '+' : ''}${formatQtyUnit(milli, unit)}`;
 }
 

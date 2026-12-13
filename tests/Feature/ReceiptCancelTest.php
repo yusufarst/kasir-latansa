@@ -136,6 +136,26 @@ describe('FT-INV-01 receipt cancellation (KASIR-GAP-002)', function () {
         rcIntegrity();
     })->with(['issue', 'count', 'supplier return']);
 
+    it('cancels a receipt that lifted negative stock and was revalued, from its RECEIVE row (KASIR-DEF-005 option A)', function () {
+        DB::table('outlets')->where('id', $this->outlet->id)->update(['allow_negative_stock' => true]);
+        rcReceive([[$this->pulpen, 1, 3000]]);
+        // Issued 3 of 1: -2 pcs worth -6.000 at the last cost.
+        $this->actingAs($this->admin)->postJson('/stock/issue', ['client_uuid' => (string) Str::uuid(), 'reason' => 'rusak',
+            'lines' => [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 3_000]]])->assertOk();
+        expect(rcBalance($this->pulpen))->toBe([-2000, -6000, 3000, 1000]);
+        // A lifts it to 1 pcs: valued at A's cost (1 × 1.000): -3.000 becomes 1.000, a REVALUE of +4.000; B follows.
+        $a = rcReceive([[$this->pulpen, 3, 1000]]);
+        expect(rcBalance($this->pulpen))->toBe([1000, 1000, 3000, 3000]);
+        rcReceive([[$this->pulpen, 10, 1000]]);
+        expect(rcBalance($this->pulpen))->toBe([11000, 11000, 10000, 10000]);
+
+        // Nothing left since A: cancelling it removes A's own quantity and value; the REVALUE row stays in the ledger.
+        rcCancel($this->owner, $a)->assertOk();
+        expect(rcBalance($this->pulpen))->toBe([8000, 8000, 10000, 10000])
+            ->and(DB::table('stock_movements')->where('product_id', $this->pulpen->id)->where('type', 'REVALUE')->pluck('value')->all())->toBe([4000]);
+        expect(Artisan::call('kasir:integrity'))->toBe(0, Artisan::output());
+    });
+
     it('needs the Owner: an Admin Operasional cancels with the Owner\'s PIN only, a Kasir not at all', function () {
         $tb = rcReceive([[$this->pulpen, 5, 3_000]]);
         $id = (int) DB::table('stock_documents')->where('number', $tb)->value('id');
