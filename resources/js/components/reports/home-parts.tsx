@@ -43,6 +43,11 @@ export function QueueRow({ queue, tile = false }: { queue: Queue; tile?: boolean
                         Total {differenceWord(queue.total).toLowerCase()} {formatMoney(Math.abs(queue.total))}
                     </span>
                 )}
+                {queue.id === 'HOME-ATTN-CASH' && queue.recounted !== undefined && queue.recounted > 0 && (
+                    <span className="tabular block text-sm text-muted-foreground">
+                        {queue.recounted} dihitung ulang setelah hitungan pertama tidak cocok
+                    </span>
+                )}
                 {queue.id === 'HOME-ATTN-BACKUP' && queue.warnings && queue.warnings.length > 0 && (
                     <span className="block text-sm text-muted-foreground" data-testid="backup-warnings">
                         {queue.warnings.map(backupWarningText).join(' · ')}

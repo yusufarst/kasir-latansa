@@ -47,6 +47,7 @@ export type ReportData = {
             expectedCash: number | null;
             countedCash: number | null;
             difference: number | null;
+            firstDifference: number | null;
         }[];
         count: number;
         sales: number;
@@ -377,7 +378,7 @@ export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: 
                         key: 'difference',
                         label: 'Selisih',
                         align: 'right',
-                        cell: (s) => <Difference value={s.difference} />,
+                        cell: (s) => <Difference value={s.difference} first={s.firstDifference} />,
                     },
                 ]}
                 phoneRow={(s) => ({
@@ -389,7 +390,7 @@ export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: 
                             {s.difference !== null && (
                                 <>
                                     {' · '}
-                                    <Difference value={s.difference} />
+                                    <Difference value={s.difference} first={s.firstDifference} />
                                 </>
                             )}
                         </>

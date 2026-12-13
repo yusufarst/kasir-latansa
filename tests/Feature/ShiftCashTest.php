@@ -108,6 +108,46 @@ describe('FT-SHIFT-01 (cash movements)', function () {
 });
 
 describe('FT-SHIFT-02', function () {
+    it('keeps a first count that did not match in front of the Owner after a recount that did (KASIR-GAP-009)', function () {
+        $owner = userWithRole('owner', [], ['name' => 'Bu Owner']);
+        sell($this->kasir, 2, [['payment_method_id' => $this->cash, 'tendered' => 230_000]]);
+        // Expected 200.000 + 230.000 = 430.000. The first count is 400.000 short; the recount matches.
+        shiftCall($this->kasir, $this->shift, 'count', ['counted_cash' => 400_000])->assertOk()->assertJson(['seq' => 1, 'difference' => -30_000]);
+        shiftCall($this->kasir, $this->shift, 'count', ['counted_cash' => 430_000])->assertOk()->assertJson(['seq' => 2, 'difference' => 0]);
+        shiftCall($this->kasir, $this->shift, 'close')->assertOk()->assertJson(['difference' => 0]);
+
+        // Nothing is overwritten: both counts stay in the append-only history, each audited.
+        expect(DB::table('shift_counts')->orderBy('seq')->get(['counted_cash', 'expected_cash'])->map(fn ($c) => [(int) $c->counted_cash, (int) $c->expected_cash])->all())
+            ->toBe([[400_000, 430_000], [430_000, 430_000]])
+            ->and($this->shift->fresh())->first_counted_cash->toBe(400_000)->difference->toBe(0);
+        expect(auditEvents('shift.counted'))->toHaveCount(1)->and(auditEvents('shift.recounted'))->toHaveCount(1);
+
+        // Beranda: the final difference is 0, and the recount and its first difference are shown and queued.
+        $page = $this->actingAs($owner)->get('/dashboard')->assertOk()->viewData('page')['props'];
+        expect($page['kpis']['cash'])->toMatchArray(['value' => 0, 'closed' => 1, 'first' => -30_000, 'recounted' => 1]);
+        $cash = collect($page['attention'])->firstWhere('id', 'HOME-ATTN-CASH');
+        expect($cash)->not->toBeNull()->and($cash)->toMatchArray(['count' => 1, 'total' => 0, 'recounted' => 1, 'route' => 'shifts.show']);
+
+        // The shift list and the Kasir & shift report keep the first difference; so does the CSV.
+        $row = $this->actingAs($owner)->getJson('/shifts?status=CLOSED')->json('data.0');
+        expect($row)->toMatchArray(['difference' => 0, 'firstDifference' => -30_000]);
+        $report = $this->actingAs($owner)->get('/reports?tab=shifts')->viewData('page')['props']['report']['shifts'][0];
+        expect($report)->toMatchArray(['difference' => 0, 'firstDifference' => -30_000]);
+        $csv = $this->actingAs($owner)->get('/reports/export?tab=shifts')->streamedContent();
+        expect($csv)->toContain('Selisih hitungan pertama (Rp)')->and($csv)->toContain('-30000');
+    });
+
+    it('does not flag a recount when the first count already matched (KASIR-GAP-009)', function () {
+        $owner = userWithRole('owner', [], ['name' => 'Bu Owner']);
+        shiftCall($this->kasir, $this->shift, 'count', ['counted_cash' => 200_000])->assertOk()->assertJson(['difference' => 0]);
+        shiftCall($this->kasir, $this->shift, 'count', ['counted_cash' => 200_000])->assertOk()->assertJson(['seq' => 2]);
+        shiftCall($this->kasir, $this->shift, 'close')->assertOk();
+        $page = $this->actingAs($owner)->get('/dashboard')->assertOk()->viewData('page')['props'];
+        expect($page['kpis']['cash'])->toMatchArray(['value' => 0, 'first' => 0, 'recounted' => 0])
+            ->and(collect($page['attention'])->firstWhere('id', 'HOME-ATTN-CASH'))->toBeNull()
+            ->and($this->actingAs($owner)->getJson('/shifts?status=CLOSED')->json('data.0.firstDifference'))->toBeNull();
+    });
+
     it('closes blind with the BR-09 example, keeps the first count and freezes the totals', function () {
         // Float 200.000 + cash sales 1.150.000 (10 x 115.000) − cash out 80.000 = expected 1.270.000; QRIS stays out of the drawer.
         sell($this->kasir, 10, [['payment_method_id' => $this->cash, 'tendered' => 1_150_000]]);

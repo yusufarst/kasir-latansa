@@ -15,6 +15,7 @@
                 "tab?": "string",
                 "to?": "string"
             },
+            "recounted?": "int",
             "route": "string",
             "total?": "int",
             "warnings?": [
@@ -67,6 +68,8 @@
         "cash": {
             "baseline": "null",
             "closed": "int",
+            "first": "int",
+            "recounted": "int",
             "value": "int"
         },
         "discount": {

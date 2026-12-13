@@ -79,6 +79,7 @@
                 "countedCash": "int|null",
                 "difference": "null",
                 "expectedCash": "int",
+                "firstDifference": "null",
                 "id": "int",
                 "openedAt": "string",
                 "sales": "int",

@@ -23,7 +23,7 @@
             "net": { "value": 18425000, "baseline": 16980500 },
             "transactions": { "value": 412, "baseline": 398 },
             "average": { "value": 45303, "baseline": 43065 },
-            "cash": { "value": -15000, "baseline": 0, "closed": 2 },
+            "cash": { "value": -15000, "baseline": 0, "closed": 2, "first": -40000, "recounted": 1 },
             "gross": { "value": 19120000, "baseline": 17450000 },
             "discount": { "value": 455000, "baseline": 310000 },
             "returns": { "value": 240000, "baseline": 159500 }
@@ -54,7 +54,7 @@
         ],
         "attention": [
             { "id": "HOME-ATTN-BACKUP", "count": 2, "warnings": ["BACKUP_FAILED", "EXTERNAL_OVERDUE"], "route": "admin.backup.index", "params": {} },
-            { "id": "HOME-ATTN-CASH", "count": 2, "total": -15000, "route": "shifts.index", "params": { "status": "CLOSED", "from": "2026-12-01", "to": "2026-12-11" } },
+            { "id": "HOME-ATTN-CASH", "count": 2, "total": -15000, "recounted": 1, "route": "shifts.index", "params": { "status": "CLOSED", "from": "2026-12-01", "to": "2026-12-11" } },
             { "id": "HOME-ATTN-LOW", "count": 6, "outlet": null, "route": "stock.index", "params": { "filter": "low" } },
             { "id": "HOME-ATTN-NOPIN", "count": 1, "route": "admin.users.index", "params": { "nopin": 1 } }
         ],
@@ -92,7 +92,7 @@
         "queues": [
             { "id": "HOME-ATTN-LOW", "count": 6, "outlet": null, "route": "stock.index", "params": { "filter": "low" } },
             { "id": "HOME-OPS-NOPHOTO", "count": 18, "route": "products.index", "params": { "status": "active", "sellable": 1, "nophoto": 1 } },
-            { "id": "HOME-ATTN-CASH", "count": 1, "total": -5000, "route": "shifts.show", "params": { "shift": 412 } }
+            { "id": "HOME-ATTN-CASH", "count": 1, "total": -5000, "recounted": 0, "route": "shifts.show", "params": { "shift": 412 } }
         ],
         "openShifts": [
             { "id": 431, "status": "OPEN", "openedAt": "2026-12-11 00:58:12+00", "cashier": "Sari Kasir", "outlet": null, "expectedCash": 1285000 }
