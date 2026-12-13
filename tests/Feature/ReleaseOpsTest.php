@@ -152,3 +152,27 @@ describe('app:backup-files', function () {
             ->and($events['app:prune']->expression)->toBe('0 4 * * *');
     });
 });
+
+/*
+ * The release image build (Dockerfile, build stage) runs `npm run build`, whose Wayfinder step boots Artisan with no
+ * .env and no APP_KEY. That boot must keep working, or release.yml fails on main after every check of the pull request
+ * was green (CI always has a key). The first run proves this test really boots without a key.
+ */
+describe('release image asset build', function () {
+    it('generates the Wayfinder files without an APP_KEY, as the Dockerfile build stage runs it', function () {
+        $dir = sys_get_temp_dir().'/wayfinder-'.Str::random(8);
+        $run = fn (array $env) => Process::path(base_path())->env(['APP_KEY' => '', 'APP_ENV' => 'production'] + $env)
+            ->timeout(120)->run([PHP_BINARY, 'artisan', 'wayfinder:generate', '--with-form', '--path='.$dir]);
+
+        $keyless = $run([]);
+        expect($keyless->failed())->toBeTrue()
+            ->and($keyless->output().$keyless->errorOutput())->toContain('No application encryption key');
+
+        $build = $run(['SESSION_ENCRYPT' => 'false']);
+        expect($build->successful())->toBeTrue($build->output().$build->errorOutput())
+            ->and(is_dir($dir.'/routes'))->toBeTrue();
+
+        Process::run(['rm', '-rf', $dir]);
+        expect(file_get_contents(base_path('Dockerfile')))->toContain('&& SESSION_ENCRYPT=false npm run build');
+    });
+});
