@@ -41,3 +41,10 @@ Prepared for the independent re-verification of the phase-2 audit (read-only) af
 | KSR-15 | SOLVED (#47) | Not an audit ID: a concurrency defect in saving the backup key, present since VS12, found when FT-BACKUP-01 (concurrency) failed once in CI. Fixed with a deterministic regression test that fails on the previous logic; worth including in the re-verification of the backup area |
 
 Every other Kasir and shared audit item in the matrix is DONE with a regression test that fails on the code before its fix.
+
+## 5. Regression evidence on the baseline
+
+| Run | Commit | Result |
+|---|---|---|
+| `ci` [49114805888](https://github.com/yusufarst/kasir-latansa/actions/runs/49114805888) | `fc45596` | `secrets`, `checks`, `e2e`, `gate` success: Pest 845 passed (full suite on PostgreSQL 18 with the client tools, the concurrency harness included), Vitest 374 passed, Playwright 180 passed on phone and desktop (28 conditional skips) |
+| `release` [49114805908](https://github.com/yusufarst/kasir-latansa/actions/runs/49114805908) | `fc45596` | `build` (image, PostgreSQL 18 smoke, E2E-POS-01 on the image) and `release` (push by digest) success; release PR #16 regenerated as "Release fc455965e065" and not merged |
