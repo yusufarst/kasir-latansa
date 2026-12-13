@@ -1,5 +1,9 @@
 <?php
 
+use App\Http\Middleware\EnsureActiveUser;
+use App\Http\Middleware\EnsurePasswordChanged;
+use App\Http\Middleware\RequirePermission;
+use App\Http\Middleware\ResolveOutlet;
 use App\Models\Category;
 use App\Models\Outlet;
 use App\Models\PaymentMethod;
@@ -8,6 +12,12 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Permissions;
+use Illuminate\Auth\Middleware\Authorize;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Router;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 
@@ -103,6 +113,50 @@ describe('FT-ACL-01', function () {
                 }
             }
         }
+    });
+
+    it('checks sign-in and permission before it looks a record up: a missing id answers like an existing one (KASIR-DEF-011)', function () {
+        $bound = 0;
+        foreach (builtPermissionRoutes() as $route) {
+            $definition = Route::getRoutes()->getByName($route['name']);
+            $models = array_map(fn ($p) => $p->getName(), $definition->signatureParameters(['subClass' => Model::class]));
+            $models = array_values(array_intersect($models, $definition->parameterNames()));
+            if ($models === [] || in_array('signed:relative', $definition->gatherMiddleware(), true)) {
+                continue;
+            }
+            $bound++;
+            $params = array_intersect_key(aclParams($this), array_flip($definition->parameterNames()));
+            $absent = array_replace($params, array_fill_keys($models, 999999999));
+
+            // A guest is sent to sign in, whether the record exists or not.
+            foreach ([$params, $absent] as $values) {
+                $this->flushSession();
+                auth()->forgetGuards();
+                $response = $this->call($route['method'], route($route['name'], $values));
+                expect([$response->getStatusCode(), $response->headers->get('Location')])->toBe([302, route('login')], "guest on {$route['name']}");
+            }
+            foreach ($this->users as $role => $user) {
+                if (Permissions::allows($user, $route['perm'])) {
+                    continue;
+                }
+                $this->flushSession();
+                $answers = array_map(fn ($values) => $this->actingAs($user)->json($route['method'], route($route['name'], $values), [])->getStatusCode(), [$params, $absent]);
+                expect($answers)->toBe([403, 403], "{$role} on {$route['name']}: existing and missing records must both be 403");
+            }
+        }
+        expect($bound)->toBeGreaterThan(5);
+
+        // The priority list keeps Laravel's own order and puts ours between authentication and the throttle, so before binding.
+        $priority = app(Router::class)->middlewarePriority;
+        $at = fn (string $class) => array_search($class, $priority, true);
+        $order = [StartSession::class, AuthenticatesRequests::class,
+            EnsureActiveUser::class, EnsurePasswordChanged::class, ResolveOutlet::class,
+            RequirePermission::class, SubstituteBindings::class, Authorize::class];
+        $positions = array_map($at, $order);
+        expect($positions)->not->toContain(false);
+        $sorted = $positions;
+        sort($sorted);
+        expect($positions)->toBe($sorted);
     });
 
     it('opens each role start page after sign-in, or Akun saya until that page is built', function () {

@@ -4,6 +4,11 @@
 # update the single release pull request that pins deploy/Dockerfile to that digest. Merging that pull
 # request deploys production and happens only on the owner's authorization (D-08). No third-party
 # actions beyond the SHA-pinned ones of ci.yml; Docker and gh are the runner's own.
+#
+# Two jobs (KASIR-NEW-06): `build` holds a read-only token and runs everything that executes third-party code
+# (the Docker build, npm install scripts, Playwright); `publish` holds the write token and runs only the runner's
+# own Docker and gh on the saved image. The image ID is recorded right after the build and checked again before the
+# image is saved and after it is loaded, so the image pushed is the one built and smoked.
 name: release
 
 on:
@@ -25,16 +30,14 @@ env:
   NODE_VERSION: '24'
 
 jobs:
-  release:
-    name: release
+  build:
+    name: build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
-      contents: write
-      packages: write
-      pull-requests: write
-      statuses: write
-      checks: read
+      contents: read
+    outputs:
+      image_id: ${{ steps.build.outputs.image_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,10 +45,13 @@ jobs:
           persist-credentials: false
 
       - name: Build the release image
+        id: build
         run: |
           docker build --pull --build-arg APP_VERSION="$GITHUB_SHA" \
             --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             -t "$IMAGE:sha-$GITHUB_SHA" .
+          # Recorded before any npm or Playwright code runs on this runner: the image that leaves this job is this one.
+          echo "image_id=$(docker image inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
 
       - name: Image smoke (PostgreSQL 18 through Docker Compose)
         env:
@@ -70,6 +76,51 @@ jobs:
       - name: Stop the smoke stack
         if: always()
         run: docker compose -f .github/release/compose.smoke.yaml down -v || true
+
+      - name: Save the smoked image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.image_id }}
+        run: |
+          current=$(docker image inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{.Id}}')
+          [ -n "$IMAGE_ID" ] && [ "$current" = "$IMAGE_ID" ] || { echo "::error::the image changed after the build ($current, built $IMAGE_ID)"; exit 1; }
+          docker save "$IMAGE:sha-$GITHUB_SHA" | gzip -1 > image.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-image
+          path: image.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+      statuses: write
+      checks: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load the smoked image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_ID: ${{ needs.build.outputs.image_id }}
+        run: |
+          # The exact image the build job smoked: same image ID, or nothing is pushed.
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-image --dir "$RUNNER_TEMP/image"
+          gunzip -c "$RUNNER_TEMP/image/image.tar.gz" | docker load
+          loaded=$(docker image inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{.Id}}')
+          [ -n "$IMAGE_ID" ] && [ "$loaded" = "$IMAGE_ID" ] || { echo "::error::loaded image $loaded is not the smoked image $IMAGE_ID"; exit 1; }
+          rm -rf "$RUNNER_TEMP/image"
 
       - name: Wait for the ci gate on this commit
         env:

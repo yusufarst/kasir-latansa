@@ -19,7 +19,7 @@ use InvalidArgumentException;
  */
 final class ImportValidator
 {
-    private const MAX_MONEY = 999_999_999;
+    private const MAX_MONEY = Money::MAX;
 
     private const MAX_MIN_STOCK_MILLI = 999_999_999_999;
 

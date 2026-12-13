@@ -2958,6 +2958,7 @@
                     "id": "FT-ACL-02",
                     "files": [
                         "tests/Feature/AclTest.php",
+                        "tests/Feature/OutletScopeTest.php",
                         "tests/Feature/SaleAfterTest.php"
                     ]
                 }
@@ -6502,6 +6503,7 @@
                     "id": "FT-ACL-02",
                     "files": [
                         "tests/Feature/AclTest.php",
+                        "tests/Feature/OutletScopeTest.php",
                         "tests/Feature/SaleAfterTest.php"
                     ]
                 }
@@ -6659,6 +6661,7 @@
                     "id": "FT-ACL-02",
                     "files": [
                         "tests/Feature/AclTest.php",
+                        "tests/Feature/OutletScopeTest.php",
                         "tests/Feature/SaleAfterTest.php"
                     ]
                 }
@@ -9892,6 +9895,7 @@
                     "id": "FT-ACL-02",
                     "files": [
                         "tests/Feature/AclTest.php",
+                        "tests/Feature/OutletScopeTest.php",
                         "tests/Feature/SaleAfterTest.php"
                     ]
                 }
@@ -10512,6 +10516,7 @@
                     "id": "FT-ACL-02",
                     "files": [
                         "tests/Feature/AclTest.php",
+                        "tests/Feature/OutletScopeTest.php",
                         "tests/Feature/SaleAfterTest.php"
                     ]
                 }
@@ -10552,6 +10557,7 @@
                     "id": "FT-ACL-02",
                     "files": [
                         "tests/Feature/AclTest.php",
+                        "tests/Feature/OutletScopeTest.php",
                         "tests/Feature/SaleAfterTest.php"
                     ]
                 },

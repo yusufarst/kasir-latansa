@@ -257,10 +257,26 @@ describe('a full run', function () {
             ->and($list->getOutput())->toContain('TABLE DATA public system_identity')
             ->and($list->getOutput())->not->toContain('TABLE DATA public sessions');
 
-        // Nothing readable: not a product name, not a ledger line, not the photo, not a table name.
+        // Nothing readable in the encrypted body: not a product name, not a ledger line, not the photo, not a
+        // table name. The plain header (docs/09 §6.1) is skipped: it names the last migration, which may
+        // contain a table name. It must hold no business data either.
         $bytes = (string) file_get_contents($path);
+        $headerLength = unpack('N', substr($bytes, 4, 4))[1];
+        $plainHeader = substr($bytes, 8, $headerLength);
+        $body = substr($bytes, 8 + $headerLength);
+        expect(json_decode($plainHeader, true))->toBe($header)
+            ->and(strlen($body))->toBeGreaterThan(0);
+        // The header holds only the documented fields, so no business data can be added to it unnoticed.
+        $headerKeys = array_keys($header);
+        sort($headerKeys);
+        $allowed = [...Package::HEADER_FIELDS, 'format', 'app', 'sealed_key', 'stream_header'];
+        sort($allowed);
+        expect($headerKeys)->toBe($allowed);
         foreach ([$this->secretName, 'issuance', 'RIFF-synthetic', 'products', 'PGDMP'] as $plain) {
-            expect(str_contains($bytes, $plain))->toBeFalse("plaintext '{$plain}' found in the package");
+            expect(str_contains($body, $plain))->toBeFalse("plaintext '{$plain}' found in the package body");
+        }
+        foreach ([$this->secretName, 'RIFF-synthetic', 'PGDMP'] as $plain) {
+            expect(str_contains($plainHeader, $plain))->toBeFalse("plaintext '{$plain}' found in the package header");
         }
         expect(OpsEvent::query()->where('backup_run_id', $run->id)->pluck('kind')->all())->toBe(['backup.started', 'backup.verified']);
     });

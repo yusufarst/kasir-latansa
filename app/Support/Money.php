@@ -14,6 +14,12 @@ use InvalidArgumentException;
  */
 final class Money
 {
+    /**
+     * The largest amount any money input takes (docs/03 §12, KASIR-DEF-009): a price, a cost, a payment, a
+     * discount, the opening float and cash in or out. One limit, so whatever one screen saves, every other accepts.
+     */
+    public const MAX = 999_999_999;
+
     /** round(a × b ÷ c) with exact integers. */
     public static function mulDiv(int $a, int $b, int $c): int
     {

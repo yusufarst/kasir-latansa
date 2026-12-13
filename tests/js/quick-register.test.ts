@@ -159,7 +159,9 @@ describe('QREG-NEW checks', () => {
     });
 
     it('rejects a price above the limit on every screen', () => {
-        expect(validateNew(form({ price: 1_000_000_000_000 }), 'receive', pcs).price).toBe('Harga jual tidak valid.');
+        // The money limit every screen shares (KASIR-DEF-009): what is saved here can be sold at the cashier.
+        expect(validateNew(form({ price: 1_000_000_000 }), 'receive', pcs).price).toBe('Harga jual tidak valid.');
+        expect(validateNew(form({ price: 999_999_999 }), 'receive', pcs).price).toBeUndefined();
     });
 });
 

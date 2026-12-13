@@ -6,10 +6,13 @@ use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Models\Unit;
 use App\Support\Catalog\CatalogVersion;
+use App\Support\Catalog\QuickRegistration;
 use App\Support\Catalog\ReferenceData;
+use App\Support\Money;
 use App\Support\Permissions;
 use App\Support\Stock\Receiving;
 use App\Support\Stock\StockCount;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -342,5 +345,38 @@ describe('FT-PROD-01 no balance leaves the ledger (KASIR-GAP-014)', function () 
         $this->put("/products/{$product->id}", productPayload(['name' => $product->name, 'code' => $product->code, 'track_stock' => false, 'version' => $product->fresh()->version, 'client_uuid' => null]))
             ->assertSessionHasNoErrors();
         expect($product->fresh()->only(['track_stock', 'is_active']))->toBe(['track_stock' => false, 'is_active' => true]);
+    });
+});
+
+describe('FT-PROD-01 money limit (KASIR-DEF-009)', function () {
+    it('keeps a product price within the money limit every screen accepts: Rp 999.999.999', function () {
+        $this->from('/products/create')->post('/products', productPayload(['price' => 1_000_000_000]))->assertSessionHasErrors('price');
+        $this->post('/products', productPayload(['name' => 'Termahal', 'price' => 999_999_999]))->assertSessionHasNoErrors();
+        $product = Product::query()->where('name', 'Termahal')->firstOrFail();
+        $this->from("/products/{$product->id}/edit")->put("/products/{$product->id}", productPayload([
+            'name' => 'Termahal', 'code' => $product->code, 'price' => 1_000_000_000, 'version' => $product->version,
+        ]))->assertSessionHasErrors('price');
+
+        // Quick registration (BR-32) takes the same limit.
+        $owner = userWithRole('owner');
+        $this->actingAs($owner)->postJson('/products/quick', [
+            'client_uuid' => (string) Str::uuid(), 'context' => 'catalog', 'name' => 'Cepat', 'barcode' => '8990000000013',
+            'unit_id' => $this->pcs, 'price' => 1_000_000_000, 'track_stock' => false,
+        ])->assertStatus(422)->assertJsonPath('error.code', 'VALIDATION')->assertJsonStructure(['error' => ['fields' => ['price']]]);
+
+        // The database refuses a price above the limit whatever writes it.
+        expect(fn () => DB::table('products')->where('id', $product->id)->update(['price' => 1_000_000_000]))
+            ->toThrow(QueryException::class);
+    });
+
+    it('uses one money limit for prices, costs, payments, the opening float and cash in and out', function () {
+        expect(Money::MAX)->toBe(999_999_999)
+            ->and(QuickRegistration::MAX_PRICE)->toBe(Money::MAX);
+        $forms = json_decode((string) file_get_contents(base_path('contracts/forms.json')), true)['routes'];
+        foreach ([['products.store', 'price'], ['products.update', 'price'], ['products.quick-store', 'price'], ['pos.checkout', 'lines.*.expected_price'],
+            ['pos.checkout', 'payments.*.amount'], ['pos.checkout', 'payments.*.tendered'], ['pos.checkout', 'discount.value'],
+            ['stock.receive.store', 'lines.*.unit_cost'], ['shifts.store', 'opening_float'], ['shifts.cash-movements.store', 'amount']] as [$route, $field]) {
+            expect($forms[$route]['fields'][$field]['max'] ?? null)->toBe(999_999_999, "{$route} {$field}");
+        }
     });
 });

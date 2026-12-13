@@ -1463,12 +1463,12 @@
                     "nullable": true,
                     "type": "integer",
                     "min": 0,
-                    "max": 999999999999,
+                    "max": 999999999,
                     "rules": [
                         "nullable",
                         "integer",
                         "min:0",
-                        "max:999999999999"
+                        "max:999999999"
                     ]
                 },
                 "opening_qty_milli": {
@@ -1565,12 +1565,12 @@
                     "nullable": true,
                     "type": "integer",
                     "min": 0,
-                    "max": 999999999999,
+                    "max": 999999999,
                     "rules": [
                         "nullable",
                         "integer",
                         "min:0",
-                        "max:999999999999"
+                        "max:999999999"
                     ]
                 },
                 "min_stock_milli": {
@@ -1793,12 +1793,12 @@
                     "nullable": true,
                     "type": "integer",
                     "min": 0,
-                    "max": 999999999999,
+                    "max": 999999999,
                     "rules": [
                         "nullable",
                         "integer",
                         "min:0",
-                        "max:999999999999"
+                        "max:999999999"
                     ]
                 },
                 "min_stock_milli": {

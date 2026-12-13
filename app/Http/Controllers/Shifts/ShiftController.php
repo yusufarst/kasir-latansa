@@ -8,6 +8,7 @@ use App\Support\Audit;
 use App\Support\BusinessTime;
 use App\Support\Commit;
 use App\Support\CommitResult;
+use App\Support\Money;
 use App\Support\OutletContext;
 use App\Support\PaperWidth;
 use App\Support\Permissions;
@@ -142,7 +143,7 @@ class ShiftController
         $user = $request->user();
 
         $data = $request->validate([
-            'opening_float' => ['required', 'integer', 'min:0', 'max:999999999'],
+            'opening_float' => ['required', 'integer', 'min:0', 'max:'.Money::MAX],
             'client_uuid' => ['required', 'uuid'],
         ], ['opening_float.*' => 'Isi modal awal dengan angka Rp0 atau lebih.']);
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Shifts;
 
 use App\Models\Shift;
 use App\Support\ApiError;
+use App\Support\Money;
 use App\Support\OutletContext;
 use App\Support\Shifts\ShiftCash;
 use Illuminate\Http\JsonResponse;
@@ -22,7 +23,7 @@ class CashMovementController
         $input = $request->validate([
             'client_uuid' => ['required', 'uuid'],
             'direction' => ['required', Rule::in(['in', 'out'])],
-            'amount' => ['required', 'integer', 'min:1', 'max:999999999'],
+            'amount' => ['required', 'integer', 'min:1', 'max:'.Money::MAX],
             'reason' => ['required', Rule::in(ShiftCash::REASONS)],
             'note' => ['nullable', 'string', 'max:200'],
         ], [
