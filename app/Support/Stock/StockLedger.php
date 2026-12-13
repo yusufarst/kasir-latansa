@@ -2,6 +2,7 @@
 
 namespace App\Support\Stock;
 
+use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -55,18 +56,54 @@ final class StockLedger
     /**
      * Applies a locked movement: writes the ledger row and the new balance.
      *
+     * KASIR-DEF-005 option A (BR-15): an increase that lifts a balance from zero or below to zero or above leaves it
+     * valued at the cost of what came in, `mulDiv(value in, qty after, qty in)`. Stock sold below zero was costed at
+     * the last purchase cost; whatever that left on the balance is cleared by a second row, REVALUE (quantity 0),
+     * with the same source, so the correction is explicit, traceable and never negative stock value.
+     *
      * @param  object{qty_milli: int, value: int}  $balance  the locked balance, updated in place
      * @param  array{type: string, source_type: string, source_id: int, document_number: string, user_id: int, business_date: string}  $source
      */
     public static function move(int $outletId, int $productId, object $balance, int $qtyDelta, int $valueDelta, array $source): void
     {
+        $qtyBefore = $balance->qty_milli;
         $balance->qty_milli += $qtyDelta;
         $balance->value += $valueDelta;
+        self::insert($outletId, $productId, $balance, $source['type'], $qtyDelta, $valueDelta, $source);
 
+        $adjustment = self::revaluation($qtyBefore, $balance->qty_milli, $balance->value, $qtyDelta, $valueDelta);
+        if ($adjustment !== 0) {
+            $balance->value += $adjustment;
+            self::insert($outletId, $productId, $balance, 'REVALUE', 0, $adjustment, $source);
+        }
+
+        DB::update(
+            'UPDATE stock_balances SET qty_milli = ?, value = ?, updated_at = now() WHERE outlet_id = ? AND product_id = ?',
+            [$balance->qty_milli, $balance->value, $outletId, $productId],
+        );
+    }
+
+    /**
+     * The value correction an increase needs (KASIR-DEF-005 option A): none unless it crosses from ≤ 0 to ≥ 0;
+     * then the difference between the value the balance holds and the cost of what came in for the quantity left.
+     */
+    public static function revaluation(int $qtyBefore, int $qtyAfter, int $valueAfter, int $qtyDelta, int $valueDelta): int
+    {
+        if ($qtyDelta <= 0 || $qtyBefore > 0 || $qtyAfter < 0 || $valueDelta < 0) {
+            return 0;
+        }
+        $target = $qtyAfter === 0 ? 0 : Money::mulDiv($valueDelta, $qtyAfter, $qtyDelta);
+
+        return $target - $valueAfter;
+    }
+
+    /** @param  array{source_type: string, source_id: int, document_number: string, user_id: int, business_date: string}  $source */
+    private static function insert(int $outletId, int $productId, object $balance, string $type, int $qtyDelta, int $valueDelta, array $source): void
+    {
         DB::table('stock_movements')->insert([
             'outlet_id' => $outletId,
             'product_id' => $productId,
-            'type' => $source['type'],
+            'type' => $type,
             'qty_milli' => $qtyDelta,
             'value' => $valueDelta,
             'qty_after_milli' => $balance->qty_milli,
@@ -78,9 +115,5 @@ final class StockLedger
             'business_date' => $source['business_date'],
             'created_at' => now(),
         ]);
-        DB::update(
-            'UPDATE stock_balances SET qty_milli = ?, value = ?, updated_at = now() WHERE outlet_id = ? AND product_id = ?',
-            [$balance->qty_milli, $balance->value, $outletId, $productId],
-        );
     }
 }

@@ -12,6 +12,7 @@ use App\Support\Money;
 use App\Support\OutletContext;
 use App\Support\PaperWidth;
 use App\Support\Permissions;
+use App\Support\Reports\Metrics;
 use App\Support\Shifts\ShiftCash;
 use App\Support\Shifts\ShiftSummary;
 use Carbon\CarbonImmutable;
@@ -53,6 +54,7 @@ class ShiftController
         $userFilter = $manage && ! empty($data['user']) ? (int) $data['user'] : null;
 
         $query = DB::table('shifts as h')->join('users as u', 'u.id', '=', 'h.user_id')
+            ->leftJoin('shift_counts as c1', fn ($j) => $j->on('c1.shift_id', '=', 'h.id')->where('c1.seq', '=', 1))
             ->where('h.outlet_id', $outlet->id())
             ->when(! $manage, fn ($q) => $q->where('h.user_id', $user->id))
             ->when($userFilter, fn ($q, $id) => $q->where('h.user_id', $id))
@@ -61,7 +63,8 @@ class ShiftController
             ->when($data['to'] ?? null, fn ($q, $d) => $q->where('h.business_date', '<=', $d));
         $total = (clone $query)->count();
         $rows = $query->orderByDesc('h.opened_at')->orderByDesc('h.id')->forPage($page, self::PER_PAGE)
-            ->get(['h.id', 'h.status', 'h.business_date', 'h.opened_at', 'h.closed_at', 'h.difference', 'u.name as cashier']);
+            ->get(['h.id', 'h.status', 'h.business_date', 'h.opened_at', 'h.closed_at', 'h.difference', 'u.name as cashier',
+                DB::raw('c1.counted_cash - c1.expected_cash AS first_difference'), DB::raw(Metrics::RECOUNTED_SQL.' AS recounted')]);
 
         $from = ($page - 1) * self::PER_PAGE + 1;
         $list = [
@@ -76,6 +79,8 @@ class ShiftController
                 'closedAt' => $r->closed_at,
                 // A difference is shown once the shift is closed (BR-09, blind count).
                 'difference' => $r->status === 'CLOSED' ? (int) $r->difference : null,
+                // KASIR-GAP-009: a recount never hides a first count that did not match.
+                'firstDifference' => $r->status === 'CLOSED' && $r->recounted ? (int) $r->first_difference : null,
             ])->all(),
             'nextPage' => $from + $rows->count() - 1 < $total ? $page + 1 : null,
         ];

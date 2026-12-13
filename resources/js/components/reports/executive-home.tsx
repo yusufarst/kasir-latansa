@@ -252,6 +252,17 @@ export function ExecutiveHome({ data }: { data: ExecutiveProps }) {
                                     ? 'Belum ada shift ditutup'
                                     : `${kpis.cash.value === 0 ? 'Cocok' : differenceWord(kpis.cash.value)} · ${cashClosed} shift ditutup`}
                             </span>
+                            {kpis.cash.recounted > 0 && (
+                                <span
+                                    className="tabular block text-sm text-muted-foreground"
+                                    data-testid="kpi-cash-first"
+                                >
+                                    {kpis.cash.recounted} shift dihitung ulang · hitungan pertama{' '}
+                                    {kpis.cash.first === 0
+                                        ? 'cocok'
+                                        : `${differenceWord(kpis.cash.first).toLowerCase()} ${formatMoney(Math.abs(kpis.cash.first))}`}
+                                </span>
+                            )}
                             <Delta
                                 value={kpis.cash.value}
                                 baseline={kpis.cash.baseline}

@@ -514,8 +514,8 @@ No actions.
 | `ACC-PIN` | Simpan PIN | form | `approvals.give` | `owner`, `admin` | `pin.update` | PIN hash; failure counter and lock reset; audit pin.changed | `FT-APPR-01` | yes |
 | `ACC-NAV-2FA` | Keamanan | nav | `auth` | `owner`, `admin`, `cashier` | `two-factor.show` | GET | `FT-AUTH-03` | yes |
 | `ACC-CONFIRM-PASSWORD` | Konfirmasi kata sandi | form | `auth` | `owner`, `admin`, `cashier` | `password.confirm.store` | password confirmed for 3 hours | `FT-AUTH-03` | yes |
-| `ACC-2FA-ENABLE` | Aktifkan verifikasi dua langkah | form | `auth` | `owner`, `admin`, `cashier` | `two-factor.confirm`, `two-factor.enable` | 2FA secret stored and confirmed; recovery codes shown; audit | `FT-AUTH-03` | yes |
-| `ACC-2FA-DISABLE` | Nonaktifkan | dialog | `auth` | `owner`, `admin`, `cashier` | `two-factor.disable` | 2FA removed; audit | `FT-AUTH-03` | yes |
+| `ACC-2FA-ENABLE` | Aktifkan verifikasi dua langkah | form | `auth` | `owner`, `admin`, `cashier` | `two-factor.confirm`, `two-factor.enable` | 2FA secret stored and confirmed; recovery codes shown; audit | `FT-AUTH-03`, `FT-AUTH-04` | yes |
+| `ACC-2FA-DISABLE` | Nonaktifkan | dialog | `auth` | `owner`, `admin`, `cashier` | `two-factor.disable` | 2FA removed; audit | `FT-AUTH-03`, `FT-AUTH-04` | yes |
 | `ACC-2FA-CODES` | Lihat kode pemulihan / Buat ulang | button | `auth` | `owner`, `admin`, `cashier` | `two-factor.recovery-codes`, `two-factor.regenerate-recovery-codes` | read or replace recovery codes; audit on regenerate | `FT-AUTH-03` | yes |
 
 ## SCR-DEVICE

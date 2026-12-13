@@ -238,3 +238,63 @@ describe('FT-AUTH-03', function () {
             ->toContain('enabled', 'confirmed', 'disabled');
     });
 });
+
+describe('FT-AUTH-04 Owner two-step verification (D-10, KASIR_OWNER_2FA)', function () {
+    beforeEach(fn () => config(['kasir.flags.KASIR_OWNER_2FA' => 'on']));
+
+    it('keeps an Owner without 2FA on Keamanan until it is turned on, and lets them sign out', function () {
+        $owner = userWithRole('owner', [], ['username' => 'owner1']);
+        $google = app(Google2FA::class);
+
+        $this->actingAs($owner);
+        foreach (['/dashboard', '/products', '/settings/profile', '/admin/users'] as $page) {
+            $this->get($page)->assertRedirect('/settings/two-factor');
+        }
+        $this->getJson('/products')->assertForbidden()->assertJsonPath('error.code', 'FORBIDDEN')
+            ->assertJsonPath('error.message', 'Owner wajib memakai verifikasi dua langkah. Aktifkan di halaman Keamanan.');
+        $this->post('/products/quick', [])->assertRedirect()->assertSessionHasErrors('form');
+        // Keamanan still asks for the password first, then shows that 2FA is required.
+        $this->get('/settings/two-factor')->assertRedirect('/user/confirm-password');
+        $this->post('/user/confirm-password', ['password' => 'password'])->assertRedirect();
+        $this->get('/settings/two-factor')->assertOk()
+            ->assertInertia(fn ($p) => $p->component('settings/two-factor')->where('enabled', false)->where('required', true));
+
+        // Turning it on is allowed all the way; then every page opens.
+        $this->post('/user/two-factor-authentication')->assertRedirect();
+        $this->getJson('/user/two-factor-qr-code')->assertOk();
+        $secret = decrypt($owner->fresh()->two_factor_secret);
+        $this->get('/dashboard')->assertRedirect('/settings/two-factor');
+        $this->post('/user/confirmed-two-factor-authentication', ['code' => $google->getCurrentOtp($secret)])->assertRedirect();
+        $this->getJson('/user/two-factor-recovery-codes')->assertOk();
+        $this->get('/dashboard')->assertOk();
+
+        $this->post('/logout')->assertRedirect();
+        $this->assertGuest();
+    });
+
+    it('refuses to turn an Owner\'s 2FA off', function () {
+        $owner = userWithRole('owner', [], ['username' => 'owner1']);
+        $owner->forceFill(['two_factor_secret' => encrypt('JBSWY3DPEHPK3PXP'), 'two_factor_recovery_codes' => encrypt(json_encode(['a'])), 'two_factor_confirmed_at' => now()])->save();
+
+        $this->actingAs($owner)->withSession(['auth.password_confirmed_at' => time()]);
+        $this->deleteJson('/user/two-factor-authentication')->assertForbidden()->assertJsonPath('error.code', 'FORBIDDEN');
+        $this->from('/settings/two-factor')->delete('/user/two-factor-authentication')->assertRedirect('/settings/two-factor')->assertSessionHasErrors('form');
+        expect($owner->fresh()->two_factor_confirmed_at)->not->toBeNull()
+            ->and(auditEvents('auth.two_factor_changed'))->toHaveCount(0);
+        $this->get('/settings/two-factor')->assertInertia(fn ($p) => $p->where('enabled', true)->where('required', true));
+        $this->get('/dashboard')->assertOk();
+    });
+
+    it('leaves 2FA optional for other roles and for the Owner when the flag is off', function () {
+        $admin = userWithRole('admin', [$this->outlet]);
+        $this->actingAs($admin)->get('/dashboard')->assertOk();
+        $this->withSession(['auth.password_confirmed_at' => time()])->get('/settings/two-factor')
+            ->assertInertia(fn ($p) => $p->where('required', false));
+
+        config(['kasir.flags.KASIR_OWNER_2FA' => 'off']);
+        $owner = userWithRole('owner');
+        $this->actingAs($owner)->get('/dashboard')->assertOk();
+        $this->withSession(['auth.password_confirmed_at' => time()])->get('/settings/two-factor')
+            ->assertInertia(fn ($p) => $p->where('required', false));
+    });
+});

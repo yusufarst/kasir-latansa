@@ -159,15 +159,35 @@ final class Metrics
         return $out;
     }
 
-    /** Selisih kas: Σ differences of shifts closed in the period (BR-09), and how many were not zero. */
+    /**
+     * Selisih kas: Σ differences of shifts closed in the period (BR-09), and how many need a look. A recount never
+     * hides the first count (KASIR-GAP-009, owner decision 2026-12-13): `first` is Σ of the first counts'
+     * differences, `recounted` the shifts recounted after a first count that did not match, and `shifts` counts
+     * a shift whose final or first count did not match.
+     *
+     * @return array{total: int, first: int, shifts: int, recounted: int, closed: int}
+     */
     public function cashDifference(): array
     {
-        $row = DB::table('shifts')->whereIn('outlet_id', $this->outlets)->where('status', 'CLOSED')
-            ->whereRaw("(closed_at AT TIME ZONE 'Asia/Jakarta')::date BETWEEN ?::date AND ?::date", [$this->from, $this->to])
-            ->when($this->until, fn ($b, $u) => $b->where('closed_at', '<=', $u))
-            ->selectRaw('coalesce(sum(difference), 0) AS total, count(*) FILTER (WHERE difference <> 0) AS shifts, count(*) AS closed')->first();
+        $row = $this->closedShifts()
+            ->selectRaw('coalesce(sum(h.difference), 0) AS total, coalesce(sum(c1.counted_cash - c1.expected_cash), 0) AS first, count(*) AS closed')
+            ->selectRaw('count(*) FILTER (WHERE h.difference <> 0 OR '.self::RECOUNTED_SQL.') AS shifts')
+            ->selectRaw('count(*) FILTER (WHERE '.self::RECOUNTED_SQL.') AS recounted')
+            ->first();
 
-        return ['total' => (int) $row->total, 'shifts' => (int) $row->shifts, 'closed' => (int) $row->closed];
+        return ['total' => (int) $row->total, 'first' => (int) $row->first, 'shifts' => (int) $row->shifts, 'recounted' => (int) $row->recounted, 'closed' => (int) $row->closed];
+    }
+
+    /** A shift recounted after a first count that did not match its expected cash (KASIR-GAP-009); needs `c1`. */
+    public const RECOUNTED_SQL = '(c1.counted_cash <> c1.expected_cash AND EXISTS (SELECT 1 FROM shift_counts c2 WHERE c2.shift_id = h.id AND c2.seq > 1))';
+
+    /** Shifts closed in the period, as `h`, with their first count as `c1`. */
+    public function closedShifts()
+    {
+        return DB::table('shifts as h')->leftJoin('shift_counts as c1', fn ($j) => $j->on('c1.shift_id', '=', 'h.id')->where('c1.seq', '=', 1))
+            ->whereIn('h.outlet_id', $this->outlets)->where('h.status', 'CLOSED')
+            ->whereRaw("(h.closed_at AT TIME ZONE 'Asia/Jakarta')::date BETWEEN ?::date AND ?::date", [$this->from, $this->to])
+            ->when($this->until, fn ($b, $u) => $b->where('h.closed_at', '<=', $u));
     }
 
     private function sales()

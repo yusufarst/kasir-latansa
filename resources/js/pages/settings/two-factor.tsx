@@ -14,7 +14,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { HttpError, getJson, requestJson } from '@/lib/http';
 import { confirm, disable, enable, qrCode, recoveryCodes, regenerateRecoveryCodes, show } from '@/routes/two-factor';
 
-type Props = { enabled: boolean; pending: boolean };
+/** `required`: the Owner must use 2FA (D-10, KASIR_OWNER_2FA); it cannot be turned off. */
+type Props = { enabled: boolean; pending: boolean; required: boolean };
 
 /** Failure of a JSON call: 423 means the password confirmation expired (Fortify's password.confirm gate). */
 function failure(e: unknown): 'expired' | 'failed' {
@@ -131,7 +132,7 @@ function PendingSetup() {
 }
 
 /** Recovery codes (ACC-2FA-CODES) and turning 2FA off (ACC-2FA-DISABLE). */
-function EnabledPanel() {
+function EnabledPanel({ required }: { required: boolean }) {
     const [codes, setCodes] = useState<string[] | null>(null);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<'expired' | 'failed' | null>(null);
@@ -228,16 +229,23 @@ function EnabledPanel() {
                         Buat ulang
                     </Button>
                 )}
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-action="ACC-2FA-DISABLE"
-                    className="border-destructive text-destructive"
-                    onClick={() => setConfirmOff(true)}
-                >
-                    Nonaktifkan
-                </Button>
+                {!required && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        data-action="ACC-2FA-DISABLE"
+                        className="border-destructive text-destructive"
+                        onClick={() => setConfirmOff(true)}
+                    >
+                        Nonaktifkan
+                    </Button>
+                )}
             </div>
+            {required && (
+                <p className="text-caption text-muted-foreground">
+                    Owner wajib memakai verifikasi dua langkah, jadi verifikasi ini tidak bisa dinonaktifkan.
+                </p>
+            )}
 
             <ResponsiveDialog
                 open={confirmOff}
@@ -276,7 +284,7 @@ function EnabledPanel() {
 }
 
 /** SCR-ACCOUNT, Keamanan: two-factor authentication for Owner and Admin Operasional (D-10). */
-export default function TwoFactorPage({ enabled, pending }: Props) {
+export default function TwoFactorPage({ enabled, pending, required }: Props) {
     const [starting, setStarting] = useState(false);
 
     const start = () => {
@@ -297,11 +305,16 @@ export default function TwoFactorPage({ enabled, pending }: Props) {
             <PageHeader title="Akun saya" />
             <AccountTabs current="security" />
             {enabled ? (
-                <EnabledPanel />
+                <EnabledPanel required={required} />
             ) : pending ? (
                 <PendingSetup />
             ) : (
                 <div className="grid gap-4">
+                    {required && (
+                        <p role="status" className="rounded-lg border border-warning/40 bg-warning-tint p-3 text-sm">
+                            Owner wajib memakai verifikasi dua langkah. Aktifkan dulu sebelum membuka halaman lain.
+                        </p>
+                    )}
                     <p className="text-sm text-muted-foreground">
                         Verifikasi dua langkah meminta kode dari aplikasi autentikator setiap kali masuk.
                     </p>

@@ -1,4 +1,5 @@
 {
     "enabled": "bool",
-    "pending": "bool"
+    "pending": "bool",
+    "required": "bool"
 }

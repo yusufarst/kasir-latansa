@@ -179,6 +179,8 @@ class ReportController
         return $this->capped($base()->join('users as u', 'u.id', '=', 'h.user_id')
             ->orderByRaw("h.status = 'CLOSED'")->orderByDesc('h.opened_at'), 'shifts')
             ->get(['h.id', 'h.user_id', 'h.status', 'h.opened_at', 'h.closed_at', 'h.opening_float', 'h.cash_sales', 'h.cash_refunds', 'h.cash_in', 'h.cash_out', 'h.expected_cash', 'h.counted_cash', 'h.difference', 'u.name as cashier',
+                DB::raw('(SELECT c1.counted_cash - c1.expected_cash FROM shift_counts c1 WHERE c1.shift_id = h.id AND c1.seq = 1) AS first_difference'),
+                DB::raw('(SELECT count(*) > 1 FROM shift_counts c WHERE c.shift_id = h.id) AS recounted'),
                 DB::raw("(SELECT count(*) FROM sales s WHERE s.shift_id = h.id AND s.status = 'COMPLETED') AS sales"),
                 DB::raw("(SELECT coalesce(sum(s.grand_total), 0) FROM sales s WHERE s.shift_id = h.id AND s.status = 'COMPLETED') AS total")])
             ->map(function ($h) use ($viewerId) {
@@ -193,6 +195,8 @@ class ReportController
                     'expectedCash' => $blind ? null : ($closed ? (int) $h->expected_cash : $t['expected_cash']),
                     'countedCash' => $h->counted_cash === null ? null : (int) $h->counted_cash,
                     'difference' => $closed ? (int) $h->difference : null,
+                    // KASIR-GAP-009: the first count's difference of a recounted shift that did not match at first.
+                    'firstDifference' => $closed && $h->recounted && (int) $h->first_difference !== 0 ? (int) $h->first_difference : null,
                 ];
             })->all();
     }

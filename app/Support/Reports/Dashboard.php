@@ -46,7 +46,8 @@ final class Dashboard
                 'net' => ['value' => $sum['net'], 'baseline' => $hasBase ? $base['net'] : null],
                 'transactions' => ['value' => $sum['transactions'], 'baseline' => $hasBase ? $base['transactions'] : null],
                 'average' => ['value' => $sum['average'], 'baseline' => $base['transactions'] > 0 ? $base['average'] : null],
-                'cash' => ['value' => $cash['total'], 'baseline' => $baseCash['closed'] > 0 ? $baseCash['total'] : null, 'closed' => $cash['closed']],
+                'cash' => ['value' => $cash['total'], 'baseline' => $baseCash['closed'] > 0 ? $baseCash['total'] : null, 'closed' => $cash['closed'],
+                    'first' => $cash['first'], 'recounted' => $cash['recounted']],
                 'gross' => ['value' => $sum['gross'], 'baseline' => $hasBase ? $base['gross'] : null],
                 'discount' => ['value' => $sum['discount'], 'baseline' => $hasBase ? $base['discount'] : null],
                 'returns' => ['value' => $sum['returns'], 'baseline' => $hasBase ? $base['returns'] : null],
@@ -208,15 +209,16 @@ final class Dashboard
         return $warnings === [] ? null : ['id' => 'HOME-ATTN-BACKUP', 'count' => count($warnings), 'warnings' => $warnings, 'route' => 'admin.backup.index', 'params' => []];
     }
 
+    /** HOME-ATTN-CASH: shifts whose final or first count did not match (KASIR-GAP-009), and how many were recounted. */
     private function cashQueue(string $from, string $to, array $cash): ?array
     {
         if ($cash['shifts'] === 0 || ! Permissions::has($this->user, 'shift.manage')) {
             return null;
         }
-        $single = $cash['shifts'] === 1 ? DB::table('shifts')->whereIn('outlet_id', $this->outlets)->where('status', 'CLOSED')->where('difference', '<>', 0)
-            ->whereRaw("(closed_at AT TIME ZONE 'Asia/Jakarta')::date BETWEEN ?::date AND ?::date", [$from, $to])->value('id') : null;
+        $single = $cash['shifts'] === 1 ? (new Metrics($this->outlets, $from, $to))->closedShifts()
+            ->whereRaw('(h.difference <> 0 OR '.Metrics::RECOUNTED_SQL.')')->value('h.id') : null;
 
-        return ['id' => 'HOME-ATTN-CASH', 'count' => $cash['shifts'], 'total' => $cash['total'],
+        return ['id' => 'HOME-ATTN-CASH', 'count' => $cash['shifts'], 'total' => $cash['total'], 'recounted' => $cash['recounted'],
             'route' => $single ? 'shifts.show' : 'shifts.index', 'params' => $single ? ['shift' => (int) $single] : ['status' => 'CLOSED', 'from' => $from, 'to' => $to]];
     }
 

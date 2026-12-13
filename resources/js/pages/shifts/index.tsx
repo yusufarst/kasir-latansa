@@ -23,6 +23,7 @@ type Row = {
     openedAt: string;
     closedAt: string | null;
     difference: number | null;
+    firstDifference: number | null;
 };
 
 type Page = { from: number; total: number; data: Row[]; nextPage: number | null };
@@ -229,12 +230,12 @@ export default function ShiftsIndex({ shifts, filters, cashiers, can }: Props) {
                                 key: 'difference',
                                 label: 'Selisih',
                                 align: 'right',
-                                cell: (s) => <Difference value={s.difference} />,
+                                cell: (s) => <Difference value={s.difference} first={s.firstDifference} />,
                             },
                         ]}
                         phoneRow={(s) => ({
                             title: can.manage ? `Shift ${s.id} · ${s.cashier}` : `Shift ${s.id}`,
-                            figure: <Difference value={s.difference} />,
+                            figure: <Difference value={s.difference} first={s.firstDifference} />,
                             secondary: `${formatDateTimeCompact(s.openedAt)} · ${STATUS_LABEL[s.status]}`,
                         })}
                     />

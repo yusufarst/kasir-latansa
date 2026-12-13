@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Http\Middleware\EnsureOwnerTwoFactor;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -19,6 +20,7 @@ class TwoFactorAuthenticationController
         return Inertia::render('settings/two-factor', [
             'enabled' => $user->two_factor_secret !== null && $user->two_factor_confirmed_at !== null,
             'pending' => $user->two_factor_secret !== null && $user->two_factor_confirmed_at === null,
+            'required' => EnsureOwnerTwoFactor::required($user),
         ]);
     }
 }

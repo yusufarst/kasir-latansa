@@ -270,7 +270,7 @@ describe('FT-RPT-02', function () {
         // Yesterday up to 15:00 holds only the 10:00 sale of 18.000; the 20:00 one stays out.
         expect($page['kpis']['net'])->toBe(['value' => 30_000, 'baseline' => 18_000])
             ->and($page['kpis']['transactions'])->toBe(['value' => 3, 'baseline' => 1])
-            ->and($page['kpis']['cash'])->toBe(['value' => -10_000, 'baseline' => null, 'closed' => 1])
+            ->and($page['kpis']['cash'])->toBe(['value' => -10_000, 'baseline' => null, 'closed' => 1, 'first' => -10_000, 'recounted' => 0])
             ->and($page['trend']['unit'])->toBe('hour')->and($page['trend']['points'][9]['value'])->toBe(30_000)
             ->and($page['trend']['points'][20]['baseline'])->toBe(5_000)->and($page['trend']['points'][15]['final'])->toBeFalse()
             ->and($page['top'][0]['name'])->toBe('Buku tulis')->and($page['recent'])->toHaveCount(5)
@@ -368,7 +368,7 @@ describe('FT-RPT-01 CSV export (RPT-EXPORT, CAP-52)', function () {
         $profit = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=profit')->streamedContent());
         expect($profit)->toContain(['Total', '', '', '', '30000', '10000', '20000', '']);
         $shifts = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=shifts')->streamedContent());
-        expect($shifts[4])->toBe(['Shift', 'Kasir', 'Status', 'Buka (WIB)', 'Tutup (WIB)', 'Transaksi', 'Penjualan (Rp)', 'Kas seharusnya (Rp)', 'Kas dihitung (Rp)', 'Selisih (Rp)']);
+        expect($shifts[4])->toBe(['Shift', 'Kasir', 'Status', 'Buka (WIB)', 'Tutup (WIB)', 'Transaksi', 'Penjualan (Rp)', 'Kas seharusnya (Rp)', 'Kas dihitung (Rp)', 'Selisih (Rp)', 'Selisih hitungan pertama (Rp)']);
     });
 
     it('sums the cash movements per reason as the shifts do and exports exactly the screen (KASIR-GAP-005)', function () {

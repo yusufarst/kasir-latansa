@@ -6,6 +6,7 @@ use App\Models\Sale;
 use App\Models\Unit;
 use App\Models\User;
 use App\Support\Catalog\ReferenceData;
+use App\Support\Shifts\ShiftCash;
 use App\Support\Stock\Receiving;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -110,6 +111,21 @@ describe('FT-SHIFT-01', function () {
 });
 
 describe('FT-SALE-01', function () {
+    it('takes cash to the rupiah: no rounding of the total, the tendered amount or the change (KASIR-GAP-007)', function () {
+        // Owner decision 2026-12-13: no cash rounding. 1,333 m of Plastik at 9.999 is 13.329, paid in cash as is.
+        openShift($this->kasir);
+        $short = $this->postJson('/pos/checkout', cart([[$this->plastik, 1333]], [['payment_method_id' => $this->cash, 'tendered' => 13328]]));
+        expect($short->status())->toBe(422)->and(Sale::query()->count())->toBe(0);
+        $this->postJson('/pos/checkout', cart([[$this->plastik, 1333]], [['payment_method_id' => $this->cash, 'tendered' => 13329]]))
+            ->assertOk()->assertJson(['grand_total' => 13329, 'cash_tendered' => 13329, 'change_amount' => 0]);
+        $this->postJson('/pos/checkout', cart([[$this->plastik, 1333]], [['payment_method_id' => $this->cash, 'tendered' => 13330]]))
+            ->assertOk()->assertJson(['grand_total' => 13329, 'cash_tendered' => 13330, 'change_amount' => 1]);
+        // The drawer expects exactly what was taken: float 200.000 + 2 × 13.329.
+        $shift = DB::table('shifts')->where('user_id', $this->kasir->id)->value('id');
+        expect(ShiftCash::totals((int) $shift)['expected_cash'])->toBe(200_000 + 2 * 13_329);
+        expectSalesInvariants();
+    });
+
     it('sells for cash with change, snapshots, costs, movements, number and audit', function () {
         openShift($this->kasir);
         // Pulpen: 15 pcs worth 33.000 (BR-15 example); 4 sold → cost mulDiv(33.000, 4, 15) = 8.800.
@@ -280,22 +296,67 @@ describe('FT-SALE-02', function () {
         expectSalesInvariants();
     });
 
-    it('sells after a cheaper receipt follows negative stock (KASIR-DEF-005)', function () {
+    it('clears the value left by negative stock with a REVALUE movement when a receipt lifts it (KASIR-DEF-005 option A)', function () {
         DB::table('outlets')->update(['allow_negative_stock' => true]);
         openShift($this->kasir);
         // Kertas 3 pcs worth 9.999; selling 5 leaves -2 pcs worth -6.666 (last cost 3.333).
         $this->postJson('/pos/checkout', cart([[$this->kertas, 5000]], [['payment_method_id' => $this->cash, 'tendered' => 300000]]))->assertOk();
-        // 3 pcs received at 1.000 make 1 pcs worth -3.666: a positive quantity with a negative value.
+        expect(balance($this->kertas))->qty_milli->toBe(-2000)->value->toBe(-6666);
+        // 3 pcs received at 1.000 would make 1 pcs worth -3.666. Option A: the balance is valued at what came in,
+        // 1 pcs worth 1.000, and the +4.666 left behind is one REVALUE row with the receipt line as its source.
         DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->kertas->id, 'entered_qty_milli' => 3_000, 'unit_cost' => 1000]]));
-        expect(balance($this->kertas))->qty_milli->toBe(1000)->value->toBe(-3666);
-        expect(Artisan::call('kasir:integrity'))->toBe(1)->and(Artisan::output())->toContain('COST-01');
+        expect(balance($this->kertas))->qty_milli->toBe(1000)->value->toBe(1000);
+        $rows = DB::table('stock_movements')->where('product_id', $this->kertas->id)->orderByDesc('id')->limit(2)->get()->reverse()->values();
+        expect($rows[0])->type->toBe('RECEIVE')->qty_milli->toBe(3000)->value->toBe(3000)->qty_after_milli->toBe(1000)->value_after->toBe(-3666)
+            ->and($rows[1])->type->toBe('REVALUE')->qty_milli->toBe(0)->value->toBe(4666)->qty_after_milli->toBe(1000)->value_after->toBe(1000)
+            ->and($rows[1]->source_type)->toBe($rows[0]->source_type)->and($rows[1]->source_id)->toBe($rows[0]->source_id)
+            ->and($rows[1]->document_number)->toBe($rows[0]->document_number);
+        // The receipt line keeps its real purchase value; nothing of the history changes.
+        expect(DB::table('stock_document_lines')->where('id', $rows[0]->source_id)->value('value'))->toBe(3000);
+        expect(Artisan::call('kasir:integrity'))->toBe(0, Artisan::output());
 
-        // The sale goes through at the last purchase cost, flagged; never a negative cost or a server error.
+        // The next sale takes the received cost, not flagged; never a negative cost.
         $this->actingAs($this->kasir)->postJson('/pos/checkout', cart([[$this->kertas, 1000]], [['payment_method_id' => $this->cash, 'tendered' => 52000]]))->assertOk();
         $line = Sale::query()->latest('id')->first()->lines[0];
-        expect($line)->cost_amount->toBe(1000)->cost_missing->toBeTrue()
-            ->and(balance($this->kertas))->qty_milli->toBe(0)->value->toBe(-4666);
+        expect($line)->cost_amount->toBe(1000)->cost_missing->toBeFalse()
+            ->and(balance($this->kertas))->qty_milli->toBe(0)->value->toBe(0);
         expectSalesInvariants();
+        expect(Artisan::call('kasir:integrity'))->toBe(0, Artisan::output());
+    });
+
+    it('revalues to zero when a receipt brings negative stock exactly to zero, and a one-line correction that lifts it (KASIR-DEF-005 option A)', function () {
+        DB::table('outlets')->update(['allow_negative_stock' => true]);
+        openShift($this->kasir);
+        $this->postJson('/pos/checkout', cart([[$this->kertas, 5000]], [['payment_method_id' => $this->cash, 'tendered' => 300000]]))->assertOk();
+        // -2 pcs worth -6.666; 2 pcs at 1.000 bring it to 0 pcs, which must be worth 0, not -4.666.
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->kertas->id, 'entered_qty_milli' => 2_000, 'unit_cost' => 1000]]));
+        expect(balance($this->kertas))->qty_milli->toBe(0)->value->toBe(0)
+            ->and(DB::table('stock_movements')->where('product_id', $this->kertas->id)->where('type', 'REVALUE')->sum('value'))->toEqual(4666);
+
+        // Sold below zero again (last cost now 1.000), then received 1 at 1.000 (still below zero: no correction),
+        // then a count of 2 lifts it: the count adds 3 × 1.000 and the balance must be worth 2 × 1.000.
+        $this->actingAs($this->kasir)->postJson('/pos/checkout', cart([[$this->kertas, 2000]], [['payment_method_id' => $this->cash, 'tendered' => 200000]]))->assertOk();
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->kertas->id, 'entered_qty_milli' => 1_000, 'unit_cost' => 1000]]));
+        expect(balance($this->kertas))->qty_milli->toBe(-1000)->value->toBe(-1000)
+            ->and(DB::table('stock_movements')->where('product_id', $this->kertas->id)->where('type', 'REVALUE')->count())->toBe(1);
+        $this->actingAs($this->admin)->postJson('/stock/corrections', ['client_uuid' => (string) Str::uuid(), 'product_id' => $this->kertas->id, 'counted_qty_milli' => 2000])->assertOk();
+        expect(balance($this->kertas))->qty_milli->toBe(2000)->value->toBe(2000)
+            ->and(DB::table('stock_movements')->where('product_id', $this->kertas->id)->where('type', 'REVALUE')->count())->toBe(1);
+        expectSalesInvariants();
+        expect(Artisan::call('kasir:integrity'))->toBe(0, Artisan::output());
+    });
+
+    it('writes no REVALUE movement when the value already fits: a void back above zero, a plain receipt (KASIR-DEF-005 option A)', function () {
+        DB::table('outlets')->update(['allow_negative_stock' => true]);
+        openShift($this->kasir);
+        // Selling 5 of 3 and voiding the sale puts back exactly what it took: 3 pcs worth 9.999 again.
+        $this->postJson('/pos/checkout', cart([[$this->kertas, 5000]], [['payment_method_id' => $this->cash, 'tendered' => 300000]]))->assertOk();
+        $sale = Sale::query()->latest('id')->first();
+        $this->actingAs($this->admin)->postJson("/sales/{$sale->number}/void", ['client_uuid' => (string) Str::uuid(), 'reason' => 'salah_input'])->assertOk();
+        expect(balance($this->kertas))->qty_milli->toBe(3000)->value->toBe(9999);
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->kertas->id, 'entered_qty_milli' => 2_000, 'unit_cost' => 1000]]));
+        expect(balance($this->kertas))->qty_milli->toBe(5000)->value->toBe(11999)
+            ->and(DB::table('stock_movements')->where('type', 'REVALUE')->exists())->toBeFalse();
         expect(Artisan::call('kasir:integrity'))->toBe(0, Artisan::output());
     });
 

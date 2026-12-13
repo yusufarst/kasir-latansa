@@ -54,6 +54,8 @@ export type Queue = {
     params: Record<string, string | number>;
     outlet?: string | null;
     total?: number;
+    /** HOME-ATTN-CASH: shifts recounted after a first count that did not match (KASIR-GAP-009). */
+    recounted?: number;
     /** HOME-ATTN-BACKUP: the warning codes of Backup & Pemulihan (docs/09 §6.4). */
     warnings?: string[];
 };
@@ -120,7 +122,7 @@ export type ExecutiveProps = {
         net: Kpi;
         transactions: Kpi;
         average: Kpi;
-        cash: Kpi & { closed: number };
+        cash: Kpi & { closed: number; first: number; recounted: number };
         gross: Kpi;
         discount: Kpi;
         returns: Kpi;

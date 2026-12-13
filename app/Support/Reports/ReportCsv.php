@@ -139,14 +139,14 @@ final class ReportCsv
 
     private static function shifts(array $report): array
     {
-        $rows = [['Shift', 'Kasir', 'Status', 'Buka (WIB)', 'Tutup (WIB)', 'Transaksi', 'Penjualan (Rp)', 'Kas seharusnya (Rp)', 'Kas dihitung (Rp)', 'Selisih (Rp)']];
+        $rows = [['Shift', 'Kasir', 'Status', 'Buka (WIB)', 'Tutup (WIB)', 'Transaksi', 'Penjualan (Rp)', 'Kas seharusnya (Rp)', 'Kas dihitung (Rp)', 'Selisih (Rp)', 'Selisih hitungan pertama (Rp)']];
         $count = $total = 0;
         foreach ($report['shifts'] as $h) {
             $count += $h['sales'];
             $total += $h['total'];
-            $rows[] = [$h['id'], $h['cashier'], $h['status'], self::wib($h['openedAt']), self::wib($h['closedAt']), $h['sales'], $h['total'], $h['expectedCash'], $h['countedCash'], $h['difference']];
+            $rows[] = [$h['id'], $h['cashier'], $h['status'], self::wib($h['openedAt']), self::wib($h['closedAt']), $h['sales'], $h['total'], $h['expectedCash'], $h['countedCash'], $h['difference'], $h['firstDifference']];
         }
-        $rows[] = ['Total', null, null, null, null, $count, $total, null, null, null];
+        $rows[] = ['Total', null, null, null, null, $count, $total, null, null, null, null];
 
         return $rows;
     }

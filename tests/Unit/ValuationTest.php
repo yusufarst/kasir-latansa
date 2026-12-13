@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Stock\StockLedger;
 use App\Support\Stock\Valuation;
 
 /*
@@ -76,5 +77,21 @@ describe('UT-MONEY-01 (BR-15 moving average)', function () {
                     ->and(Valuation::removal($qty, $value, null, null, $remove)[0])->toBeGreaterThanOrEqual(0);
             }
         }
+    });
+    it('revalues an increase that lifts a balance from zero or below to the cost of what came in (KASIR-DEF-005 option A)', function () {
+        // BR-15 negative example: -2 pcs worth -5.200, receive 10 at 2.500 → 8 pcs; worth 8 × 2.500 = 20.000, so +200.
+        expect(StockLedger::revaluation(-2_000, 8_000, 19_800, 10_000, 25_000))->toBe(200)
+            // 1 pcs worth -3.666 after 3 at 1.000: worth 1.000, so +4.666.
+            ->and(StockLedger::revaluation(-2_000, 1_000, -3_666, 3_000, 3_000))->toBe(4_666)
+            // Exactly to zero: worth 0.
+            ->and(StockLedger::revaluation(-2_000, 0, -4_666, 2_000, 2_000))->toBe(4_666)
+            // From zero with no value left: already the cost of what came in.
+            ->and(StockLedger::revaluation(0, 5_000, 12_500, 5_000, 12_500))->toBe(0)
+            // Non-divisible: 3 at 10.000 lifting -1 to 2 → mulDiv(10.000, 2, 3) = 6.667.
+            ->and(StockLedger::revaluation(-1_000, 2_000, 6_000, 3_000, 10_000))->toBe(667);
+        // No correction: a positive balance, an increase still below zero, a decrease.
+        expect(StockLedger::revaluation(1_000, 4_000, 10_000, 3_000, 9_000))->toBe(0)
+            ->and(StockLedger::revaluation(-5_000, -2_000, -6_000, 3_000, 3_000))->toBe(0)
+            ->and(StockLedger::revaluation(-1_000, -3_000, -9_000, -2_000, -6_000))->toBe(0);
     });
 });

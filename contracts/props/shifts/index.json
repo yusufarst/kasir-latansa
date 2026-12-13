@@ -21,6 +21,7 @@
                 "closedAt": "null|string",
                 "date": "string",
                 "difference": "int|null",
+                "firstDifference": "null",
                 "id": "int",
                 "openedAt": "string",
                 "status": "string"

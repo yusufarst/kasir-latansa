@@ -17,7 +17,7 @@ The stack and versions are [COMMON-STANDARD §2](../COMMON-STANDARD.md#2-stack-a
 
 | Concern | Choice | Why |
 |---|---|---|
-| Sign-in | Username (no e-mail field); optional TOTP 2FA (D-10) | Shop staff often have no work e-mail |
+| Sign-in | Username (no e-mail field); TOTP 2FA, required for the Owner (`KASIR_OWNER_2FA`, `EnsureOwnerTwoFactor`) and optional for other roles (D-10) | Shop staff often have no work e-mail |
 | Authorization | Middleware and policies driven by [permissions.json](../contracts/permissions.json); feature flags remove permissions (R7); outlet scope (R1) | One contract, enforced on the server |
 | Commits | JSON command endpoints through `useCommit()` for the checkout family ([COMMON-STANDARD §14](../COMMON-STANDARD.md#14-extensions-register)) | Counter networks drop; a retry must never duplicate a sale |
 | Catalog | Client cache in memory and `localStorage`, with an ETag that is a digest of the response content (VS16-A) | Scan feedback ≤ 100 ms without the network |

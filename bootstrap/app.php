@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureActiveUser;
+use App\Http\Middleware\EnsureOwnerTwoFactor;
 use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\PreviewOrigin;
@@ -28,7 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // COMMON-STANDARD §3.6 order: RequestId → SecurityHeaders → session and
-        // authentication → EnsureActiveUser → EnsurePasswordChanged → scope →
+        // authentication → EnsureActiveUser → EnsurePasswordChanged → EnsureOwnerTwoFactor (D-10) → scope →
         // HandleInertiaRequests.
         // PreviewOrigin first: the preview Codespace's public origin, before anything builds a URL (REV-14).
         $middleware->prepend([PreviewOrigin::class, RequestId::class, SecurityHeaders::class, RecoveryMaintenance::class, RequireCurrentSchema::class]);
@@ -38,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             EnsureActiveUser::class,
             EnsurePasswordChanged::class,
+            EnsureOwnerTwoFactor::class,
             ResolveOutlet::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
@@ -48,7 +50,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // in right after authentication, so the active account, the outlet and the permission are checked before
         // any record is looked up (a missing id answers like an existing one, KASIR-DEF-011) and before the
         // throttle, which counts per user across routes and so never counts a refused request.
-        foreach ([EnsureActiveUser::class, EnsurePasswordChanged::class, ResolveOutlet::class, RequirePermission::class] as $ours) {
+        foreach ([EnsureActiveUser::class, EnsurePasswordChanged::class, EnsureOwnerTwoFactor::class, ResolveOutlet::class, RequirePermission::class] as $ours) {
             $middleware->prependToPriorityList(ThrottleRequests::class, $ours);
         }
 
