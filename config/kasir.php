@@ -8,6 +8,7 @@ return [
     'flags' => [
         'KASIR_DISCOUNT' => env('KASIR_DISCOUNT', 'on'),
         'KASIR_COSTING' => env('KASIR_COSTING', 'on'),
+        'KASIR_OWNER_2FA' => env('KASIR_OWNER_2FA', 'on'),
     ],
 
     // Build SHA baked into the image; /version returns only this value.

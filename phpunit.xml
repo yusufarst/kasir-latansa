@@ -36,6 +36,8 @@
         <env name="DB_URL" value=""/>
         <env name="KASIR_DISCOUNT" value="on"/>
         <env name="KASIR_COSTING" value="on"/>
+        <!-- D-10 Owner 2FA: off here so other tests sign in as Owner; FT-AUTH-04 turns it on. -->
+        <env name="KASIR_OWNER_2FA" value="off"/>
         <env name="APP_VERSION" value="test"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>

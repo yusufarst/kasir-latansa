@@ -104,7 +104,8 @@
   },
   "feature_flags": {
     "KASIR_DISCOUNT": { "default": "on", "values": ["on", "off"], "when_off": "pos.discount is granted to nobody; discount UI and the pos.discount approval are hidden (D-04)." },
-    "KASIR_COSTING": { "default": "on", "values": ["on", "off"], "when_off": "reports.costing is granted to nobody; receiving cost is optional; profit, stock value and cost flags are hidden (D-01)." }
+    "KASIR_COSTING": { "default": "on", "values": ["on", "off"], "when_off": "reports.costing is granted to nobody; receiving cost is optional; profit, stock value and cost flags are hidden (D-01)." },
+    "KASIR_OWNER_2FA": { "default": "on", "values": ["on", "off"], "when_off": "the Owner may sign in without two-step verification, as other roles do. When on (owner decision 2026-12-13, D-10), an Owner without confirmed 2FA reaches only Keamanan, password confirmation and sign-out, and cannot turn 2FA off." }
   },
   "rules": {
     "R1": "Outlet scope: outlet-owned records are read and written only within the user's assigned outlets (owner: all outlets). Enforced by policies and scoped queries; route model binding never crosses outlets; a record outside the user's outlets returns 404 NOT_FOUND and never data (COMMON-STANDARD §4).",
