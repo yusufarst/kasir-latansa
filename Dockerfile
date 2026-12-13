@@ -34,9 +34,11 @@ RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --no-
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-# Artisan boots without a .env for the Wayfinder step; only runtime files go on to the next stage.
+# Artisan boots without a .env and without an APP_KEY for the Wayfinder step, so the session is left unencrypted for
+# this one command (booting Fortify resolves the session guard, and an encrypted session needs the key); the runtime
+# image keeps the encrypted default. Only runtime files go on to the next stage.
 RUN composer dump-autoload --no-dev --classmap-authoritative \
-    && npm run build \
+    && SESSION_ENCRYPT=false npm run build \
     && rm -rf node_modules resources/js resources/css bootstrap/cache/*.php \
     && test ! -e .env && test ! -e tests && test ! -e docs
 
