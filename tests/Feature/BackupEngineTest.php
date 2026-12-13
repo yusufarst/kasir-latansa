@@ -266,6 +266,12 @@ describe('a full run', function () {
         $body = substr($bytes, 8 + $headerLength);
         expect(json_decode($plainHeader, true))->toBe($header)
             ->and(strlen($body))->toBeGreaterThan(0);
+        // The header holds only the documented fields, so no business data can be added to it unnoticed.
+        $headerKeys = array_keys($header);
+        sort($headerKeys);
+        $allowed = [...Package::HEADER_FIELDS, 'format', 'app', 'sealed_key', 'stream_header'];
+        sort($allowed);
+        expect($headerKeys)->toBe($allowed);
         foreach ([$this->secretName, 'issuance', 'RIFF-synthetic', 'products', 'PGDMP'] as $plain) {
             expect(str_contains($body, $plain))->toBeFalse("plaintext '{$plain}' found in the package body");
         }
