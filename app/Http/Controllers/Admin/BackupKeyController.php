@@ -9,6 +9,7 @@ use App\Support\Audit;
 use App\Support\Backup\BackupKey;
 use App\Support\Commit;
 use App\Support\CommitResult;
+use App\Support\TestPoint;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -66,7 +67,13 @@ class BackupKeyController
                 if (($previous?->key_id) !== $expected) {
                     throw new ApiError('STALE_VERSION', ['nama' => 'Owner lain']);
                 }
-                BackupEncryptionKey::query()->where('active', true)->update(['active' => false]);
+                TestPoint::reach('backup_key.read');
+                // With no key yet there is no row to lock: a first key another Owner committed after the read
+                // shows up here, and replacing it unseen would silently retire the code they just wrote down.
+                $retired = BackupEncryptionKey::query()->where('active', true)->update(['active' => false]);
+                if ($retired !== ($previous === null ? 0 : 1)) {
+                    throw new ApiError('STALE_VERSION', ['nama' => 'Owner lain']);
+                }
                 $key = BackupEncryptionKey::query()->create([
                     'key_id' => $keyId,
                     'public_key' => $public,
