@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { PageBody, PageHeader } from '@/components/app/page-header';
 import {
+    CashTab,
     PaymentsTab,
     ProductsTab,
     ProfitTab,
@@ -228,6 +229,7 @@ export default function ReportsIndex({ tab, period, tabs, summary, report, can }
                 )}
                 {tab === 'payments' && <PaymentsTab summary={summary} report={report as ReportData['payments']} />}
                 {tab === 'shifts' && <ShiftsTab report={report as ReportData['shifts']} can={can} />}
+                {tab === 'cash' && <CashTab report={report as ReportData['cash']} can={can} />}
                 {tab === 'returns' && <ReturnsTab report={report as ReportData['returns']} can={can} />}
                 {tab === 'stock' && <StockTab report={report as ReportData['stock']} can={can} />}
                 {tab === 'profit' && <ProfitTab summary={summary} report={report as ReportData['profit']} can={can} />}

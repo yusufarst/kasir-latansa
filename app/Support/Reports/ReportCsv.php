@@ -42,6 +42,7 @@ final class ReportCsv
             'products' => self::products($summary, $report),
             'payments' => self::payments($summary, $report),
             'shifts' => self::shifts($report),
+            'cash' => self::cash($report),
             'returns' => self::returns($report),
             'stock' => self::stock($report),
             'profit' => self::profit($summary, $report),
@@ -145,6 +146,33 @@ final class ReportCsv
             $rows[] = [$h['id'], $h['cashier'], $h['status'], self::wib($h['openedAt']), self::wib($h['closedAt']), $h['sales'], $h['total'], $h['expectedCash'], $h['countedCash'], $h['difference']];
         }
         $rows[] = ['Total', null, null, null, null, $count, $total, null, null, null];
+
+        return $rows;
+    }
+
+    /** The labels of resources/js/lib/shift.ts CASH_REASONS. */
+    private const CASH_REASON_LABEL = ['tambah_modal' => 'Tambah modal', 'setor_owner' => 'Setor ke Owner', 'beli_keperluan' => 'Beli keperluan toko', 'lainnya' => 'Lainnya'];
+
+    private static function cash(array $report): array
+    {
+        $direction = fn (string $d): string => $d === 'in' ? 'Kas masuk' : 'Kas keluar';
+        $reason = fn (string $r): string => self::CASH_REASON_LABEL[$r] ?? $r;
+        $rows = [['Arah', 'Alasan', 'Jumlah catatan', 'Total (Rp)']];
+        foreach ($report['reasons'] as $r) {
+            $rows[] = [$direction($r['direction']), $reason($r['reason']), $r['count'], $r['amount']];
+        }
+        $rows[] = ['Total kas masuk', null, null, $report['totalIn']];
+        $rows[] = ['Total kas keluar', null, null, $report['totalOut']];
+        $rows[] = [];
+        $rows[] = ['Tanggal', 'Arah', 'Alasan', 'Jumlah catatan', 'Total (Rp)'];
+        foreach ($report['days'] as $d) {
+            $rows[] = [$d['date'], $direction($d['direction']), $reason($d['reason']), $d['count'], $d['amount']];
+        }
+        $rows[] = [];
+        $rows[] = ['Waktu (WIB)', 'Tanggal', 'Shift', 'Oleh', 'Arah', 'Alasan', 'Keterangan', 'Jumlah (Rp)'];
+        foreach ($report['movements'] as $m) {
+            $rows[] = [self::wib($m['at']), $m['date'], $m['shift'], $m['user'], $direction($m['direction']), $reason($m['reason']), $m['note'], $m['amount']];
+        }
 
         return $rows;
     }

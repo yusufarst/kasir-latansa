@@ -347,6 +347,7 @@ export const REPORT_TAB_LABEL: Record<string, string> = {
     products: 'Produk',
     payments: 'Pembayaran',
     shifts: 'Kasir & shift',
+    cash: 'Kas masuk/keluar',
     returns: 'Retur & batal',
     stock: 'Stok',
     profit: 'Laba kotor',

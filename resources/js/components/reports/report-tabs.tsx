@@ -10,7 +10,7 @@ import { formatDate, formatDateTimeCompact, formatMoney, formatQtyUnit } from '@
 import { thumbUrl } from '@/lib/photo-url';
 import { salesHref } from '@/lib/report-links';
 import { RETURN_REASON_LABEL, type Summary, VOID_REASON_LABEL } from '@/lib/reports';
-import { STATUS_LABEL } from '@/lib/shift';
+import { type CashDirection, reasonLabel, STATUS_LABEL } from '@/lib/shift';
 import { cn } from '@/lib/utils';
 import { show as saleShow } from '@/routes/sales';
 import { show as shiftShow } from '@/routes/shifts';
@@ -46,6 +46,24 @@ export type ReportData = {
             difference: number | null;
         }[];
     };
+    cash: {
+        days: CashSum[];
+        reasons: Omit<CashSum, 'date'>[];
+        totalIn: number;
+        totalOut: number;
+        count: number;
+        movements: {
+            id: number;
+            shift: number;
+            date: string;
+            direction: CashDirection;
+            amount: number;
+            reason: string;
+            note: string | null;
+            at: string;
+            user: string;
+        }[];
+    };
     returns: {
         returns: {
             number: string;
@@ -79,6 +97,8 @@ export type ReportData = {
 };
 
 const EMPTY = 'Belum ada data pada periode ini.';
+type CashSum = { date: string; direction: CashDirection; reason: string; count: number; amount: number };
+
 const LIMIT = 500;
 
 /** Headline figures of a tab: a divided band, two columns on phones. */
@@ -354,6 +374,110 @@ export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: 
             </TotalBar>
             <p className="px-4 py-2 text-sm text-muted-foreground">Shift yang belum ditutup belum punya selisih.</p>
         </div>
+    );
+}
+
+const CASH_DIRECTION_LABEL: Record<CashDirection, string> = { in: 'Kas masuk', out: 'Kas keluar' };
+
+/** Kas masuk/keluar (KASIR-GAP-005): Σ per reason, per day and the movements with their notes; the CSV is the same. */
+export function CashTab({ report, can }: { report: ReportData['cash']; can: ReportCan }) {
+    if (report.count === 0) return <ListEmpty message={EMPTY} />;
+    const signed = (r: { direction: CashDirection; amount: number }) =>
+        formatMoney(r.direction === 'out' ? -r.amount : r.amount);
+    return (
+        <>
+            <Figures
+                items={[
+                    { key: 'cash-in', label: 'Kas masuk', value: formatMoney(report.totalIn), strong: true },
+                    { key: 'cash-out', label: 'Kas keluar', value: formatMoney(report.totalOut), strong: true },
+                    { key: 'cash-count', label: 'Jumlah catatan', value: String(report.count) },
+                ]}
+            />
+            <Section title="Per alasan">
+                <DataList
+                    rows={report.reasons}
+                    from={1}
+                    rowKey={(r) => `${r.direction}-${r.reason}`}
+                    caption="Kas masuk dan keluar per alasan"
+                    columns={[
+                        { key: 'direction', label: 'Arah', cell: (r) => CASH_DIRECTION_LABEL[r.direction] },
+                        { key: 'reason', label: 'Alasan', cell: (r) => reasonLabel(r.reason) },
+                        { key: 'count', label: 'Catatan', align: 'right', cell: (r) => r.count },
+                        { key: 'amount', label: 'Total', align: 'right', cell: (r) => formatMoney(r.amount) },
+                    ]}
+                    phoneRow={(r) => ({
+                        title: reasonLabel(r.reason),
+                        figure: signed(r),
+                        secondary: `${CASH_DIRECTION_LABEL[r.direction]} · ${r.count} catatan`,
+                    })}
+                />
+                <TotalBar>
+                    <span>Masuk {formatMoney(report.totalIn)}</span>
+                    <span>Keluar {formatMoney(report.totalOut)}</span>
+                </TotalBar>
+            </Section>
+            <Section title="Per hari">
+                <DataList
+                    rows={report.days}
+                    from={1}
+                    rowKey={(d) => `${d.date}-${d.direction}-${d.reason}`}
+                    caption="Kas masuk dan keluar per hari"
+                    columns={[
+                        { key: 'date', label: 'Tanggal', cell: (d) => formatDate(d.date) },
+                        { key: 'direction', label: 'Arah', cell: (d) => CASH_DIRECTION_LABEL[d.direction] },
+                        { key: 'reason', label: 'Alasan', cell: (d) => reasonLabel(d.reason) },
+                        { key: 'count', label: 'Catatan', align: 'right', cell: (d) => d.count },
+                        { key: 'amount', label: 'Total', align: 'right', cell: (d) => formatMoney(d.amount) },
+                    ]}
+                    phoneRow={(d) => ({
+                        title: formatDate(d.date),
+                        figure: signed(d),
+                        secondary: `${reasonLabel(d.reason)} · ${d.count} catatan`,
+                    })}
+                />
+            </Section>
+            <Section title="Daftar catatan" count={report.movements.length}>
+                <DataList
+                    rows={report.movements}
+                    from={1}
+                    rowKey={(m) => m.id}
+                    href={can.shifts ? (m) => shiftShow.url({ shift: m.shift }) : undefined}
+                    openAction="RPT-DRILL"
+                    caption="Daftar kas masuk dan keluar"
+                    columns={[
+                        { key: 'at', label: 'Waktu', cell: (m) => formatDateTimeCompact(m.at) },
+                        { key: 'shift', label: 'Shift', cell: (m) => `Shift ${m.shift} · ${m.user}` },
+                        {
+                            key: 'reason',
+                            label: 'Alasan',
+                            cell: (m) => (
+                                <span className="block">
+                                    {CASH_DIRECTION_LABEL[m.direction]} · {reasonLabel(m.reason)}
+                                    {m.note && (
+                                        <span className="block text-xs font-normal break-words text-muted-foreground">
+                                            {m.note}
+                                        </span>
+                                    )}
+                                </span>
+                            ),
+                        },
+                        { key: 'amount', label: 'Jumlah', align: 'right', cell: (m) => signed(m) },
+                    ]}
+                    phoneRow={(m) => ({
+                        title: `${CASH_DIRECTION_LABEL[m.direction]} · ${reasonLabel(m.reason)}`,
+                        figure: signed(m),
+                        secondary: [formatDateTimeCompact(m.at), `Shift ${m.shift} · ${m.user}`, m.note]
+                            .filter(Boolean)
+                            .join(' · '),
+                    })}
+                />
+                {report.movements.length >= LIMIT && (
+                    <p className="px-4 py-2 text-sm text-muted-foreground">
+                        Menampilkan {LIMIT} catatan terbaru. Jumlah per alasan dan per hari tetap menghitung semua.
+                    </p>
+                )}
+            </Section>
+        </>
     );
 }
 

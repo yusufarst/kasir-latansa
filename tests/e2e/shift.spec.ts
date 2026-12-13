@@ -350,6 +350,11 @@ test.describe('E2E-SHIFT-01', () => {
         await expect(page.getByText('Kas keluar · Beli keperluan toko')).toBeVisible();
         await expect(page.getByText('Lakban dan kertas')).toBeVisible();
         await expect(page.getByText('Seharusnya di laci', { exact: true })).toHaveCount(0);
+        // KASIR-DEF-004: nothing the expected cash can be worked out from is shown before the count.
+        await expect(page.getByTestId('cash-sales')).toHaveText('Muncul setelah dihitung');
+        await expect(page.getByTestId('sales-total')).toHaveText('Muncul setelah dihitung');
+        await expect(page.locator('dt:text-is("Kas masuk")')).toHaveCount(0);
+        await expect(page.getByText(/^Non-tunai:/)).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Cetak rekap' })).toHaveCount(0);
         await clearToasts(page);
         await checkScreen(page, 'shift-show-open', project);

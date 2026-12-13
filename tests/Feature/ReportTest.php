@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Backup\BackupKey;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Reports\DateRange;
+use App\Support\Shifts\ShiftCash;
 use App\Support\Stock\Receiving;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
@@ -109,7 +110,7 @@ describe('FT-RPT-01', function () {
         $this->actingAs($this->owner)->get('/reports')->assertOk()->assertInertia(fn (Assert $p) => $p
             ->component('reports/index')->where('period', ['from' => '2026-12-05', 'to' => '2026-12-05'])
             ->where('summary', ['gross' => 35_000, 'discount' => 0, 'returns' => 5_000, 'net' => 30_000, 'transactions' => 3, 'average' => 11_667, 'voided' => 1, 'voidedTotal' => 5_000])
-            ->where('tabs', ['summary', 'products', 'payments', 'shifts', 'returns', 'stock', 'profit']));
+            ->where('tabs', ['summary', 'products', 'payments', 'shifts', 'cash', 'returns', 'stock', 'profit']));
 
         $this->actingAs($this->owner)->get('/reports?tab=payments')->assertInertia(fn (Assert $p) => $p
             ->where('report.methods', [['method' => 'Tunai', 'kind' => 'cash', 'amount' => 12_000], ['method' => 'QRIS', 'kind' => 'noncash', 'amount' => 18_000]]));
@@ -143,7 +144,7 @@ describe('FT-RPT-01', function () {
         reportDataset();
         $this->actingAs($this->admin)->get('/reports?tab=profit')->assertForbidden();
         $this->actingAs($this->admin)->get('/reports?tab=stock')->assertInertia(fn (Assert $p) => $p
-            ->where('report.totalValue', null)->where('report.items.0.value', null)->where('tabs', ['summary', 'products', 'payments', 'shifts', 'returns', 'stock']));
+            ->where('report.totalValue', null)->where('report.items.0.value', null)->where('tabs', ['summary', 'products', 'payments', 'shifts', 'cash', 'returns', 'stock']));
         $this->actingAs($this->owner)->get('/dashboard')->assertInertia(fn (Assert $p) => $p->where('costing.profit', 20_000));
 
         config(['kasir.flags.KASIR_COSTING' => 'off']);
@@ -282,6 +283,69 @@ describe('FT-RPT-01 CSV export (RPT-EXPORT, CAP-52)', function () {
         expect($profit)->toContain(['Total', '', '', '', '30000', '10000', '20000', '']);
         $shifts = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=shifts')->streamedContent());
         expect($shifts[4])->toBe(['Shift', 'Kasir', 'Status', 'Buka (WIB)', 'Tutup (WIB)', 'Transaksi', 'Penjualan (Rp)', 'Kas seharusnya (Rp)', 'Kas dihitung (Rp)', 'Selisih (Rp)']);
+    });
+
+    it('sums the cash movements per reason as the shifts do and exports exactly the screen (KASIR-GAP-005)', function () {
+        $move = fn (User $u, Shift $h, string $dir, int $amount, string $reason, ?string $note = null) => $this->actingAs($u)
+            ->postJson("/shifts/{$h->id}/cash-movements", ['client_uuid' => (string) Str::uuid(), 'direction' => $dir, 'amount' => $amount, 'reason' => $reason, 'note' => $note])->assertOk();
+
+        atWib('2026-12-05 09:00');
+        $rina = reportShift($this->kasir);
+        $move($this->kasir, $rina, 'in', 50_000, 'tambah_modal');
+        $move($this->kasir, $rina, 'out', 20_000, 'beli_keperluan', 'Lakban');
+        $move($this->kasir, $rina, 'out', 30_000, 'setor_owner');
+        $move($this->kasir, $rina, 'out', 5_000, 'lainnya', '=SUM(A1)');
+        $andi = reportShift($this->admin);
+        $move($this->admin, $andi, 'in', 10_000, 'lainnya', 'Kembalian; titipan');
+        $this->actingAs($this->kasir)->postJson("/shifts/{$rina->id}/count", ['client_uuid' => (string) Str::uuid(), 'counted_cash' => 95_000])->assertOk()->assertJson(['difference' => 0]);
+        $this->actingAs($this->kasir)->postJson("/shifts/{$rina->id}/close", ['client_uuid' => (string) Str::uuid()])->assertOk();
+        atWib('2026-12-06 10:00');
+        $rina2 = reportShift($this->kasir);
+        $move($this->kasir, $rina2, 'in', 7_000, 'tambah_modal');
+
+        $report = $this->actingAs($this->owner)->get('/reports?tab=cash&from=2026-12-05&to=2026-12-06')->viewData('page')['props']['report'];
+
+        // Σ per reason and direction equals Σ cash in and cash out of the shifts of the period (BR-09).
+        $shiftIn = $shiftOut = 0;
+        foreach ([$rina, $andi, $rina2] as $h) {
+            $t = ShiftCash::totals($h->id);
+            [$shiftIn, $shiftOut] = [$shiftIn + $t['cash_in'], $shiftOut + $t['cash_out']];
+        }
+        expect($report['totalIn'])->toBe($shiftIn)->toBe(67_000)->and($report['totalOut'])->toBe($shiftOut)->toBe(55_000)
+            ->and($rina->fresh()->cash_in)->toBe(50_000)->and($rina->fresh()->cash_out)->toBe(55_000)
+            ->and(collect($report['reasons'])->where('direction', 'in')->sum('amount'))->toBe($shiftIn)
+            ->and(collect($report['reasons'])->where('direction', 'out')->sum('amount'))->toBe($shiftOut)
+            ->and(collect($report['days'])->sum('amount'))->toBe($shiftIn + $shiftOut)
+            ->and($report['count'])->toBe(6)->and($report['movements'])->toHaveCount(6);
+        expect($report['reasons'])->toBe([
+            ['direction' => 'in', 'reason' => 'tambah_modal', 'count' => 2, 'amount' => 57_000],
+            ['direction' => 'in', 'reason' => 'lainnya', 'count' => 1, 'amount' => 10_000],
+            ['direction' => 'out', 'reason' => 'setor_owner', 'count' => 1, 'amount' => 30_000],
+            ['direction' => 'out', 'reason' => 'beli_keperluan', 'count' => 1, 'amount' => 20_000],
+            ['direction' => 'out', 'reason' => 'lainnya', 'count' => 1, 'amount' => 5_000],
+        ]);
+        expect($report['days'][0])->toBe(['date' => '2026-12-05', 'direction' => 'in', 'reason' => 'tambah_modal', 'count' => 1, 'amount' => 50_000])
+            ->and(end($report['days']))->toBe(['date' => '2026-12-06', 'direction' => 'in', 'reason' => 'tambah_modal', 'count' => 1, 'amount' => 7_000])
+            ->and($report['movements'][0])->toMatchArray(['shift' => $rina2->id, 'date' => '2026-12-06', 'amount' => 7_000, 'user' => 'Rina']);
+
+        // CSV = screen: every figure and note of the screen, in the same order, notes guarded against formulas.
+        $rows = csvRows($this->actingAs($this->owner)->get('/reports/export?tab=cash&from=2026-12-05&to=2026-12-06')->assertOk()->streamedContent());
+        expect($rows[0])->toBe(['Laporan', 'Kas masuk/keluar'])->and($rows[4])->toBe(['Arah', 'Alasan', 'Jumlah catatan', 'Total (Rp)'])
+            ->and(array_slice($rows, 5, 5))->toBe([
+                ['Kas masuk', 'Tambah modal', '2', '57000'], ['Kas masuk', 'Lainnya', '1', '10000'],
+                ['Kas keluar', 'Setor ke Owner', '1', '30000'], ['Kas keluar', 'Beli keperluan toko', '1', '20000'], ['Kas keluar', 'Lainnya', '1', '5000'],
+            ])
+            ->and($rows)->toContain(['Total kas masuk', '', '', '67000'])->toContain(['Total kas keluar', '', '', '55000'])
+            ->toContain(['2026-12-06', 'Kas masuk', 'Tambah modal', '1', '7000']);
+        $listed = array_values(array_filter($rows, fn ($r) => count($r) === 8 && $r[0] !== 'Waktu (WIB)'));
+        expect(array_map(fn ($r) => (int) $r[7], $listed))->toBe(array_column($report['movements'], 'amount'))
+            ->and(array_column($listed, 6))->toContain("'=SUM(A1)")->toContain('Kembalian; titipan')->toContain('Lakban');
+        $days = array_values(array_filter($rows, fn ($r) => count($r) === 5 && preg_match('/^\d{4}-\d{2}-\d{2}$/', $r[0]) === 1));
+        expect(array_map(fn ($r) => (int) $r[4], $days))->toBe(array_column($report['days'], 'amount'));
+
+        // reports.view only, like every tab.
+        $this->actingAs($this->kasir)->get('/reports?tab=cash')->assertForbidden();
+        $this->actingAs($this->kasir)->get('/reports/export?tab=cash')->assertForbidden();
     });
 
     it('applies the validation, the costing rule and the permission of the screen', function () {

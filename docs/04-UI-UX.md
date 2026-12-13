@@ -592,7 +592,7 @@ Desktop variant (from 1024 px): **Pekerjaan hari ini** takes 8 columns as a grid
 +--------------------------------------------------------------------------+
 | Laporan                                         [Cetak] [Unduh CSV]      |
 | Periode [ Bulan ini v ]  01-12-2026 – 31-12-2026                         |
-| [Ringkasan] [Produk] [Pembayaran] [Kasir & shift] [Retur & batal] [Stok] |
+| [Ringkasan] [Produk] [Pembayaran] [Kasir & shift] [Kas masuk/keluar] [Retur & batal] [Stok] |
 |--------------------------------------------------------------------------|
 | Penjualan kotor    Diskon      Retur      Penjualan bersih   Transaksi   |
 | 98.500.000         1.200.000   350.000    96.950.000         3.512       |

@@ -23,12 +23,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class ReportController
 {
-    public const TABS = ['summary', 'products', 'payments', 'shifts', 'returns', 'stock', 'profit'];
+    public const TABS = ['summary', 'products', 'payments', 'shifts', 'cash', 'returns', 'stock', 'profit'];
 
     private const ROWS = 500;
 
     /** The tab names of the screen (REPORT_TAB_LABEL in resources/js/lib/reports.ts). */
-    private const TAB_LABEL = ['summary' => 'Ringkasan', 'products' => 'Produk', 'payments' => 'Pembayaran', 'shifts' => 'Kasir & shift', 'returns' => 'Retur & batal', 'stock' => 'Stok', 'profit' => 'Laba kotor'];
+    private const TAB_LABEL = ['summary' => 'Ringkasan', 'products' => 'Produk', 'payments' => 'Pembayaran', 'shifts' => 'Kasir & shift', 'cash' => 'Kas masuk/keluar', 'returns' => 'Retur & batal', 'stock' => 'Stok', 'profit' => 'Laba kotor'];
 
     public function index(Request $request, OutletContext $outlet): Response
     {
@@ -110,6 +110,7 @@ class ReportController
             'products' => ['products' => array_slice($metrics->products(), 0, self::ROWS), 'categories' => $metrics->categories()],
             'payments' => ['methods' => $metrics->payments()],
             'shifts' => ['shifts' => $this->shifts($outlets, $from, $to, $viewerId)],
+            'cash' => $this->cash($outlets, $from, $to),
             'returns' => $this->returnsAndVoids($outlets, $from, $to),
             'stock' => $this->stock($outletId, $costing),
             'profit' => $this->profit($metrics),
@@ -140,6 +141,38 @@ class ReportController
                     'difference' => $closed ? (int) $h->difference : null,
                 ];
             })->all();
+    }
+
+    /**
+     * Kas masuk/keluar (KASIR-GAP-005): the cash movements of the shifts of the period, by the shift's
+     * business date. Σ per reason and direction per day, Σ per reason over the period (equal to the Σ
+     * cash in and cash out of those shifts, BR-09) and the latest movements with their notes.
+     */
+    private function cash(array $outlets, string $from, string $to): array
+    {
+        $base = fn () => DB::table('cash_movements as m')->join('shifts as h', 'h.id', '=', 'm.shift_id')
+            ->whereIn('m.outlet_id', $outlets)->whereBetween('h.business_date', [$from, $to]);
+        $order = fn (string $direction, string $reason): string => ($direction === 'in' ? '0' : '1').array_search($reason, ShiftCash::REASONS, true);
+
+        $days = $base()->groupBy('h.business_date', 'm.direction', 'm.reason')
+            ->selectRaw('h.business_date AS date, m.direction, m.reason, count(*) AS n, sum(m.amount) AS amount')->get()
+            ->map(fn ($r) => ['date' => (string) $r->date, 'direction' => $r->direction, 'reason' => $r->reason, 'count' => (int) $r->n, 'amount' => (int) $r->amount])
+            ->sortBy(fn ($r) => $r['date'].$order($r['direction'], $r['reason']))->values();
+        $reasons = $days->groupBy(fn ($r) => $r['direction'].':'.$r['reason'])
+            ->map(fn ($g) => ['direction' => $g[0]['direction'], 'reason' => $g[0]['reason'], 'count' => $g->sum('count'), 'amount' => $g->sum('amount')])
+            ->sortBy(fn ($r) => $order($r['direction'], $r['reason']))->values();
+
+        return [
+            'days' => $days->all(),
+            'reasons' => $reasons->all(),
+            'totalIn' => (int) $reasons->where('direction', 'in')->sum('amount'),
+            'totalOut' => (int) $reasons->where('direction', 'out')->sum('amount'),
+            'count' => (int) $reasons->sum('count'),
+            'movements' => $base()->join('users as u', 'u.id', '=', 'm.user_id')->orderByDesc('m.id')->limit(self::ROWS)
+                ->get(['m.id', 'm.shift_id', 'h.business_date', 'm.direction', 'm.amount', 'm.reason', 'm.note', 'm.created_at', 'u.name as user'])
+                ->map(fn ($m) => ['id' => (int) $m->id, 'shift' => (int) $m->shift_id, 'date' => (string) $m->business_date, 'direction' => $m->direction, 'amount' => (int) $m->amount,
+                    'reason' => $m->reason, 'note' => $m->note, 'at' => $m->created_at, 'user' => $m->user])->all(),
+        ];
     }
 
     /** Retur dan batal: returns by return date and the voided sales of the period. */
