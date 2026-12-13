@@ -255,8 +255,9 @@ stock_balances
   ix (outlet_id, qty_milli) for the stock list sort and the low-stock filter
 
 stock_movements                                            append-only
-  id pk · outlet_id fk · product_id fk · type text ck in (SALE, SALE_VOID, RETURN, RECEIVE, ISSUE, COUNT)
-  qty_milli bigint ck <> 0 · value bigint · qty_after_milli bigint · value_after bigint
+  id pk · outlet_id fk · product_id fk · type text ck in (SALE, SALE_VOID, RETURN, RECEIVE, ISSUE, COUNT, REVALUE)
+  qty_milli bigint ck (type = REVALUE) = (qty_milli = 0) · value bigint · qty_after_milli bigint · value_after bigint
+  (REVALUE: a value-only row right after the increase it corrects, with the same source and number; KASIR-DEF-005 option A, BR-15)
   source_type text ck in (sale_line, sale_return_line, stock_document_line, stock_count_line) · source_id bigint
   document_number text · user_id fk · business_date · created_at
   ix (outlet_id, product_id, id) · ix (source_type, source_id) · ix (outlet_id, business_date)

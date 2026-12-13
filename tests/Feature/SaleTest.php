@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Stock\Receiving;
 use Illuminate\Support\Facades\Artisan;
+use App\Support\Shifts\ShiftCash;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
@@ -110,6 +111,21 @@ describe('FT-SHIFT-01', function () {
 });
 
 describe('FT-SALE-01', function () {
+    it('takes cash to the rupiah: no rounding of the total, the tendered amount or the change (KASIR-GAP-007)', function () {
+        // Owner decision 2026-12-13: no cash rounding. 1,333 m of Plastik at 9.999 is 13.329, paid in cash as is.
+        openShift($this->kasir);
+        $short = $this->postJson('/pos/checkout', cart([[$this->plastik, 1333]], [['payment_method_id' => $this->cash, 'tendered' => 13328]]));
+        expect($short->status())->toBe(422)->and(Sale::query()->count())->toBe(0);
+        $this->postJson('/pos/checkout', cart([[$this->plastik, 1333]], [['payment_method_id' => $this->cash, 'tendered' => 13329]]))
+            ->assertOk()->assertJson(['grand_total' => 13329, 'cash_tendered' => 13329, 'change_amount' => 0]);
+        $this->postJson('/pos/checkout', cart([[$this->plastik, 1333]], [['payment_method_id' => $this->cash, 'tendered' => 13330]]))
+            ->assertOk()->assertJson(['grand_total' => 13329, 'cash_tendered' => 13330, 'change_amount' => 1]);
+        // The drawer expects exactly what was taken: float 200.000 + 2 × 13.329.
+        $shift = DB::table('shifts')->where('user_id', $this->kasir->id)->value('id');
+        expect(ShiftCash::totals((int) $shift)['expected_cash'])->toBe(200_000 + 2 * 13_329);
+        expectSalesInvariants();
+    });
+
     it('sells for cash with change, snapshots, costs, movements, number and audit', function () {
         openShift($this->kasir);
         // Pulpen: 15 pcs worth 33.000 (BR-15 example); 4 sold → cost mulDiv(33.000, 4, 15) = 8.800.
