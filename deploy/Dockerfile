@@ -1,0 +1,1 @@
+FROM ghcr.io/yusufarst/kasir-latansa@sha256:7a33d549b75743d084bad03aa2dcb4ed051182eb68bb2300e68fd3bcf82b65b1
