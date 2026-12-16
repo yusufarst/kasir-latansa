@@ -194,7 +194,7 @@ The three roles and their permissions are in [permissions.json](../contracts/per
 | Stok | Ringkasan stok (`stock.index`), Terima barang (`stock.receive.create`), Keluarkan barang (`stock.issue.create`), Hitung stok (`stock.counts.index`), Riwayat dokumen (`stock.documents.index`) |
 | Produk | Daftar produk (`products.index`), Kategori (`categories.index`), Impor produk (`products.import.create`, P2) |
 | Laporan | One entry per report tab (RPT-TAB, BR-30) |
-| Pengaturan | Outlet & struk (`admin.outlet.edit`), Metode pembayaran (`admin.payment-methods.index`), Satuan (`admin.units.index`), Pengguna (`admin.users.index`), Log aktivitas (`admin.audit.index`) |
+| Pengaturan | Outlet & struk (`admin.outlet.edit`), Metode pembayaran (`admin.payment-methods.index`), Satuan (`admin.units.index`), Pengguna (`admin.users.index`), Log aktivitas (`admin.audit.index`), Backup & pemulihan (`admin.backup.index`, Owner only) |
 
 **Phone bottom navigation** (< 768 px; SHELL-BOTTOM-NAV). Shown on hub, list and detail pages; hidden on task screens with a sticky action bar and while the on-screen keyboard is open.
 

@@ -186,6 +186,15 @@ test.describe('VS12 backup and recovery screen', () => {
         await expect(page.getByText('Atur kunci dulu, baru backup bisa dibuat.')).toHaveCount(0);
         await expect(page.getByLabel('Status backup').getByText('Terpasang')).toBeVisible();
 
+        // PREACC-KSR-02: the dialog's package list before this run exists, taken without a page reload.
+        // The footer "Tutup" button (RCV-START) is picked by its data-action: the dialog's own corner
+        // close button carries the same accessible name.
+        const openRecovery = page.getByRole('button', { name: 'Pulihkan dari backup' });
+        const closeRecovery = page.locator('button[data-action="RCV-START"]', { hasText: 'Tutup' });
+        await openRecovery.click();
+        const sourcesBefore = await page.getByRole('radio', { name: /./ }).count();
+        await closeRecovery.click();
+
         // A daily backup the worker queued on its own may be running; the button waits for it.
         const now = page.getByRole('button', { name: 'Buat backup sekarang' });
         await expect(now).toBeEnabled({ timeout: 120_000 });
@@ -205,6 +214,12 @@ test.describe('VS12 backup and recovery screen', () => {
 
         // The history is numbered from 1, newest first.
         await expect(page.locator('li[data-run]').first().locator('span.tabular').first()).toHaveText('1.');
+
+        // PREACC-KSR-02: the run just reached VERIFIED through the status poll; the recovery dialog's package
+        // list must show it right away, without a full page reload (it previously stayed stale until one).
+        await openRecovery.click();
+        await expect(page.getByRole('radio', { name: /./ })).toHaveCount(sourcesBefore + 1);
+        await closeRecovery.click();
     });
 
     test('E2E-BACKUP-01 saving through the File System Access API reaches FILE_VERIFIED; a cancelled, full or altered save is never valid', async ({

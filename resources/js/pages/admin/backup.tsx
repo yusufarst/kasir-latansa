@@ -29,7 +29,9 @@ type Props = {
 };
 
 const POLL_MS = 3000;
-const ONLY = ['status', 'history', 'active'];
+// 'recovery' is included so the recovery dialog's package list picks up a run that just reached VERIFIED
+// (PREACC-KSR-02): without it, the lazy `recovery` prop stays from the initial load while this poll refreshes.
+const ONLY = ['status', 'history', 'active', 'recovery'];
 
 /** Where "Buat backup sekarang" is blocked, and why (BKP-NOW: key set, none queued or running, online). */
 function blockedReason(summary: Summary, active: Props['active'], online: boolean): string | null {
