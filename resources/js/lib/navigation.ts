@@ -18,6 +18,7 @@ import {
 
 import { index as adminIndex } from '@/routes/admin';
 import { index as auditIndex } from '@/routes/admin/audit';
+import { index as backupIndex } from '@/routes/admin/backup';
 import { edit as outletEdit } from '@/routes/admin/outlet';
 import { index as paymentMethodsIndex } from '@/routes/admin/payment-methods';
 import { index as unitsIndex } from '@/routes/admin/units';
@@ -213,6 +214,7 @@ export function navigation(): NavEntry[] {
                 { label: 'Satuan', href: unitsIndex.url(), perm: 'settings.manage', match: '/admin/units' },
                 { label: 'Pengguna', href: usersIndex.url(), perm: 'users.manage', match: '/admin/users' },
                 { label: 'Log aktivitas', href: auditIndex.url(), perm: 'audit.view', match: '/admin/audit' },
+                { label: 'Backup & pemulihan', href: backupIndex.url(), perm: 'backup.manage', match: '/admin/backup' },
             ],
         },
     ];

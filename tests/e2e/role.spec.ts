@@ -30,7 +30,14 @@ const SUBS_LAPORAN = [
     'Retur & batal',
     'Stok',
 ];
-const SUBS_PENGATURAN = ['Outlet & struk', 'Metode pembayaran', 'Satuan', 'Pengguna', 'Log aktivitas'];
+const SUBS_PENGATURAN = [
+    'Outlet & struk',
+    'Metode pembayaran',
+    'Satuan',
+    'Pengguna',
+    'Log aktivitas',
+    'Backup & pemulihan',
+];
 
 const ROLES: Record<
     Role,
