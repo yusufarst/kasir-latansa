@@ -589,7 +589,7 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         const ownOpenRow = dash(page)
             .locator('tbody tr:visible, ul[aria-label="Kasir dan shift"]:visible > li')
             .filter({ hasText: 'Rina Pemilik' })
-            .filter({ hasText: 'Buka' })
+            .filter({ hasText: 'Berjalan' })
             .first();
         await expect(ownOpenRow).toBeVisible();
         await expect(ownOpenRow).toContainText('—');
