@@ -2,15 +2,17 @@
 # Post-deploy smoke of G-07 (docs/06, docs/07 §5). Read-only; never prints or passes credentials on the
 # command line.
 #
-#   smoke.sh edge  Public checks from outside (smoke.yml in GitHub Actions): HTTP to HTTPS redirect and
-#                  the TLS certificate. While HTTP Basic Auth restricts the app (pre-acceptance,
-#                  COMMON-STANDARD §0.2 item 3) it checks that the restriction holds and reports the
-#                  application checks as NOT VERIFIED; otherwise it runs them too.
-#   smoke.sh app   Application checks through the proxy. On the server this is the Coolify scheduled task
-#                  "smoke" of kasir-latansa-ops, authenticated with SMOKE_BASIC_AUTH from Coolify.
+#   smoke.sh edge     Public checks from outside (smoke.yml in GitHub Actions): HTTP to HTTPS redirect and
+#                     the TLS certificate. While HTTP Basic Auth restricts the app (pre-acceptance,
+#                     COMMON-STANDARD §0.2 item 3) it checks that the restriction holds and reports
+#                     /version and the application checks as NOT VERIFIED; otherwise it runs them too.
+#   smoke.sh app      Application checks through the proxy. On the server this is the Coolify scheduled task
+#                     "smoke" of kasir-latansa-ops, authenticated with SMOKE_BASIC_AUTH from Coolify.
+#   smoke.sh sibling  G-08 sibling check against SIBLING_UP (200 healthy, 401+Basic restricted, else fail).
 #
 # Environment:
 #   APP_URL           https origin (default https://kasir.latansajogja.co.id)
+#   SIBLING_UP        sibling /up URL (default https://app.latansajogja.co.id/up)
 #   EXPECT_VERSION    /version must return it (default: APP_VERSION, baked into the image)
 #   SMOKE_WAIT        seconds to wait for the deployment to answer (default 0)
 #   SMOKE_BASIC_AUTH  user:password of the Basic Auth, only from Coolify; never in GitHub
@@ -21,11 +23,14 @@ set -u
 mode=${1:-edge}
 APP_URL=${APP_URL:-https://kasir.latansajogja.co.id}
 APP_URL=${APP_URL%/}
+SIBLING_UP=${SIBLING_UP:-https://app.latansajogja.co.id/up}
 host=${APP_URL#https://}
 host=${host%%/*}
 expect=${EXPECT_VERSION:-${APP_VERSION:-}}
 wait=${SMOKE_WAIT:-0}
+deadline=$(( $(date +%s) + wait ))
 fail=0
+edge_only=0
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -55,29 +60,31 @@ req() {
 
 code_of() { req "$1" -o /dev/null -w '%{http_code}'; }
 
-# Wait until the deployment answers with one of the given codes (the router exists), at most SMOKE_WAIT s.
+# Wait until the deployment answers with one of the given codes (the router exists), sharing one deadline with /version.
 wait_for() {
-  waited=0
   while :; do
     code=$(code_of /up)
     for ok in "$@"; do [ "$code" = "$ok" ] && return 0; done
-    [ "$waited" -ge "$wait" ] && return 0
+    now=$(date +%s)
+    [ "$now" -ge "$deadline" ] && return 0
     echo "waiting: /up answered $code"
-    sleep 10
-    waited=$((waited + 10))
+    rem=$((deadline - now))
+    [ "$rem" -gt 10 ] && rem=10
+    sleep "$rem"
   done
 }
 
 app_checks() {
   if [ -n "$expect" ]; then
-    waited=0
     while :; do
       got=$(req /version | sed -nE 's/.*"version":"([^"]*)".*/\1/p')
       [ "$got" = "$expect" ] && break
-      [ "$waited" -ge "$wait" ] && break
+      now=$(date +%s)
+      [ "$now" -ge "$deadline" ] && break
       echo "waiting: /version = '${got}'"
-      sleep 10
-      waited=$((waited + 10))
+      rem=$((deadline - now))
+      [ "$rem" -gt 10 ] && rem=10
+      sleep "$rem"
     done
     check "/version is the released SHA (got '${got}')" '[ "$got" = "$expect" ]'
   else
@@ -121,15 +128,33 @@ edge_checks() {
   check "TLS certificate valid for at least 14 days (got $days)" '[ "$days" -ge 14 ]'
   check "TLS certificate trusted for $host" 'curl -s -o /dev/null --max-time 15 "https://$host/up"'
 
+  : > "$tmp/edge"
   req /up -o /dev/null -D "$tmp/edge"
   if grep -qi "^www-authenticate: basic" "$tmp/edge"; then
+    edge_only=1
     for path in /up /version /login /; do
       restricted=$(code_of "$path")
       check "$path restricted by Basic Auth (got $restricted)" '[ "$restricted" = 401 ]'
     done
-    note warning "NOT VERIFIED: G-07 application checks. Basic Auth restricts the app (pre-acceptance); run the authenticated smoke on the server (docs/07 §5)."
+    note warning "NOT VERIFIED: /version and G-07 application checks. Basic Auth restricts the app (pre-acceptance); run the authenticated smoke task on kasir-latansa-ops and record /version on the release PR (docs/07 §5)."
   else
     app_checks
+  fi
+}
+
+sibling_checks() {
+  hdr="$tmp/sibling-headers"
+  : > "$hdr"
+  code=$(curl -s -o /dev/null -D "$hdr" -w '%{http_code}' --max-time 15 "$SIBLING_UP" || true)
+  echo "Latansa Jogja /up: $code"
+  if [ "$code" = 200 ]; then
+    echo "PASS G-08: Latansa Jogja /up answered 200"
+  elif [ "$code" = 401 ] && grep -qi "^www-authenticate: basic" "$hdr"; then
+    echo "PASS G-08 edge: Latansa Jogja /up restricted by Basic Auth (401)"
+    note warning "NOT VERIFIED: G-08 application health. Basic Auth restricts Latansa Jogja (pre-acceptance)."
+  else
+    note error "FAIL G-08: Latansa Jogja /up answered $code (expected 200 or 401 with Basic Auth)"
+    fail=1
   fi
 }
 
@@ -139,8 +164,17 @@ case "$mode" in
     wait_for 200
     app_checks
     ;;
-  *) echo "usage: smoke.sh edge|app" >&2; exit 2 ;;
+  sibling) sibling_checks ;;
+  *) echo "usage: smoke.sh edge|app|sibling" >&2; exit 2 ;;
 esac
 
-if [ "$fail" = 0 ]; then echo "smoke $mode: passed"; else echo "smoke $mode: FAILED"; fi
+if [ "$fail" = 0 ]; then
+  if [ "$mode" = edge ] && [ "$edge_only" = 1 ]; then
+    echo "smoke edge: passed (edge only; /version NOT VERIFIED while Basic Auth is active)"
+  else
+    echo "smoke $mode: passed"
+  fi
+else
+  echo "smoke $mode: FAILED"
+fi
 exit "$fail"

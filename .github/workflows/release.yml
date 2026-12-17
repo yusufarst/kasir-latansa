@@ -162,16 +162,19 @@ jobs:
         run: |
           set -euo pipefail
           # What production runs now: the revision label of the digest in deploy/Dockerfile, if any.
-          # imagetools prints the config as indented JSON ("key": "value"), so the pattern allows the space
+          # imagetools prints indented JSON ("key": "value"): read the label as JSON with jq, never as text
           # (KSR-18). A pinned image whose revision cannot be read stops the release: the body would
           # otherwise list every migration as pending against an empty database.
           prev=""
           if [ -f deploy/Dockerfile ]; then
             current=$(sed -nE 's/^FROM[[:space:]]+([^[:space:]]+).*/\1/p' deploy/Dockerfile | head -1)
-            prev=$(docker buildx imagetools inspect "$current" --format '{{json .Image}}' 2>/dev/null \
-              | sed -nE 's/.*"org\.opencontainers\.image\.revision":[[:space:]]*"([0-9a-f]{40})".*/\1/p' | head -1 || true)
-            if [ -n "$current" ] && { [ -z "$prev" ] || ! git cat-file -e "$prev^{commit}" 2>/dev/null; }; then
-              echo "::error::cannot read the production revision of $current (got '$prev')"; exit 1
+            if [ -n "$current" ]; then
+              prev=$(docker buildx imagetools inspect "$current" --format '{{json .Image}}' 2>/dev/null \
+                | jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' 2>/dev/null || true)
+              [[ "$prev" =~ ^[0-9a-f]{40}$ ]] || prev=""
+              if [ -z "$prev" ] || ! git cat-file -e "$prev^{commit}" 2>/dev/null; then
+                echo "::error::cannot read the production revision of $current (got '$prev')"; exit 1
+              fi
             fi
           fi
           if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then

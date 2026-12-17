@@ -74,7 +74,7 @@ Implementation notes (VS11):
 - The release workflow waits for the `ci` `gate` of the same commit before it pushes, and the release pull request always comes from the branch `release/next`.
 - The image bakes `NGINX_LISTEN_IP_PROTOCOL=ipv4` (Coolify networks are IPv4; NGINX refuses to start on a host without IPv6 otherwise) and the pinned `rclone` 1.76.0, checked by SHA-256 at build time.
 
-**`smoke.yml`** runs on pushes touching `deploy/`, or manually. It waits until `/version` returns the released SHA (15-minute limit), then checks G-07 and G-08 with read-only requests.
+**`smoke.yml`** runs on pushes touching `deploy/`, or manually, with read-only requests (`scripts/smoke.sh edge` and `scripts/smoke.sh sibling`). While HTTP Basic Auth restricts the app (pre-acceptance), it checks only the edge (HTTPS redirect, trusted certificate, `401` with `WWW-Authenticate: Basic`), does **not** verify `/version`, and prints `NOT VERIFIED`; proof that `/version` equals the released SHA must come from the authenticated `smoke` scheduled task on `kasir-latansa-ops` and be recorded on the release pull request (§5 step 7). Once Basic Auth is removed, it waits within a single 15-minute deadline until `/up` and `/version` return the released SHA and runs the full G-07 checks. For G-08 it auto-detects Latansa Jogja on `/up` (`200` healthy, `401` with `WWW-Authenticate: Basic` restricted at edge / `NOT VERIFIED`, `5xx`/timeout/unresponsive host fails).
 
 ### Permissions and protection
 
@@ -221,7 +221,7 @@ Auto-deploy stays off on both applications (Coolify deploys a push only when `is
 2. The owner authorizes the release, either by merging it or by telling the execution agent to merge that pull request. **A release with migrations needs a second, explicit authorization for the migration** ([09 §5](09-DATA-PROTECTION.md#5-schema-changes)).
 3. Before merging, the operator checks:
    - neither app has a deployment queued or running in Coolify (shared deployment lock, COMMON-STANDARD §12.4);
-   - Latansa Jogja answers on `/up` (G-08 baseline), once it is deployed ([COMMON-STANDARD §0.2](../COMMON-STANDARD.md#02-deployment-first-overlay-2026-12-11) item 5);
+   - Latansa Jogja answers `200` or `401` with `WWW-Authenticate: Basic` on `/up` (G-08 baseline; `scripts/smoke.sh sibling` auto-detects this without a manual flag, and fails on `5xx`, unexpected status, or timeout) ([COMMON-STANDARD §0.2](../COMMON-STANDARD.md#02-deployment-first-overlay-2026-12-11) item 5);
    - Backup & Pemulihan shows a VERIFIED backup less than 26 hours old.
 4. **Without migrations:** merge the release pull request (G-12). Both applications redeploy.
 5. **With migrations,** outside opening hours:
@@ -231,10 +231,10 @@ Auto-deploy stays off on both applications (Coolify deploys a push only when `is
    4. Redeploy the web application if its deployment gave up waiting, and wait for `/up` 200.
 6. Watch the Coolify deployments: health checks and the post-deployment integrity output.
 7. After the deployment:
-   - the smoke workflow (`scripts/smoke.sh edge`) confirms the edge (HTTPS redirect, trusted certificate valid for 14 days) and G-08 once Latansa Jogja is deployed. While Basic Auth restricts the app it reports the application checks as NOT VERIFIED;
-   - **authenticated smoke** while Basic Auth is on: the coordinator runs the worker's Coolify scheduled task `smoke` (Coolify MCP, execute) and records its result. It runs `scripts/smoke.sh app` inside the worker through `coolify-proxy:443` with the real certificate and host, authenticated with the worker variable `SMOKE_BASIC_AUTH` (`user:password`, set only by the owner, never in GitHub), and checks `/version` = the image's `APP_VERSION`, `/up` 200, the sign-in page, HSTS, cookie flags, https redirects and no debug output. G-07 passes only when this run succeeds and the deploy log shows `kasir:integrity` passed;
+   - the smoke workflow (`scripts/smoke.sh edge` and `scripts/smoke.sh sibling`) confirms the edge (HTTPS redirect, trusted certificate valid for 14 days) and G-08 (`200` healthy, or `401` with `WWW-Authenticate: Basic` as restricted/edge-verified). While Basic Auth restricts the app, GitHub smoke checks only the edge (`401`), does **not** verify `/version`, and prints `/version NOT VERIFIED`;
+   - **authenticated smoke (mandatory while Basic Auth is active):** the coordinator runs the worker's Coolify scheduled task `smoke` (Coolify MCP, execute) and records its `/version` = released SHA proof on the release pull request. It runs `scripts/smoke.sh app` inside `kasir-latansa-ops` through `coolify-proxy:443` with the real certificate and host, authenticated with the worker variable `SMOKE_BASIC_AUTH` (`user:password`, set only by the owner, never in GitHub), and checks `/version` = the image's `APP_VERSION`, `/up` 200, the sign-in page, HSTS, cookie flags, https redirects and no debug output. G-07 passes only when this authenticated run succeeds (confirming `/version` matches the released SHA) and the deploy log shows `kasir:integrity` passed;
    - the operator opens the Kasir screen and prints a test receipt from **Perangkat ini**, without making a sale;
-   - the release result (version, image digest, smoke result) is recorded on the release pull request.
+   - **release PR checklist record (mandatory):** record the released version (`/version` output from the authenticated `smoke` task while Basic Auth is active, or from `smoke.yml` after acceptance), image digest, G-07/G-08 smoke result, and `kasir:integrity` result on the release pull request.
 8. On any failure, go to §7. A failed migration or deployment is never fixed with a destructive command ([09 §1](09-DATA-PROTECTION.md#1-rules-that-never-change)).
 
 ## 6. Backups and restore
