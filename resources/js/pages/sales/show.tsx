@@ -229,6 +229,7 @@ export default function SaleShow({ sale, can: allowed, approvers }: Props) {
                             Buka shift dulu untuk mengembalikan uang.{' '}
                             <Link
                                 href={posIndex.url({ query: { return_to: returnCreate.url({ number: sale.number }) } })}
+                                data-action="SHELL-NAV-POS"
                                 className="font-medium text-primary underline underline-offset-4"
                             >
                                 Buka shift

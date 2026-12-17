@@ -199,6 +199,7 @@ export default function StockDocument({ document: doc, lines, showCost, countLin
                         {can.supplierReturn && (
                             <Link
                                 href={issueCreate.url({ query: { receipt: doc.number } })}
+                                data-action="DOC-SUPPLIER-RETURN"
                                 className="font-medium underline underline-offset-4"
                             >
                                 Retur ke pemasok
