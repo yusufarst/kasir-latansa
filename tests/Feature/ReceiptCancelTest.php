@@ -249,7 +249,7 @@ describe('FT-INV-01 supplier return (KASIR-GAP-002)', function () {
     });
 
     it('marks cancelDirect false even when no Owner has set an approval PIN yet (KASIR-F17-304)', function () {
-        $this->owner->forceFill(['approval_pin_hash' => null])->save();
+        $this->owner->forceFill(['pin_hash' => null])->save();
         $tb = rcReceive([[$this->pulpen, 5, 3_000]]);
 
         $this->actingAs($this->admin)->get("/stock/documents/$tb")->assertOk()->assertInertia(fn (Assert $p) => $p
