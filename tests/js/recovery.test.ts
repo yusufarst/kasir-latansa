@@ -14,6 +14,7 @@ import {
     originSigned,
     phraseMatches,
     type PublicStatus,
+    recoveryCredentialsNote,
     type RecoverySource,
     startBlockedReason,
     statusView,
@@ -201,5 +202,16 @@ describe('numberingNote (KASIR-F17-005)', () => {
 
     it('returns the safe message for ok status in both modes', () => {
         expect(numberingNote('ok', 'drill')).toBe(numberingNote('ok', 'restore'));
+    });
+});
+
+describe('recoveryCredentialsNote (KASIR-F17-101)', () => {
+    it('returns post-recovery credential review guidance only for live restore mode', () => {
+        const note = recoveryCredentialsNote(false);
+        expect(note).toContain('Kata sandi');
+        expect(note).toContain('2FA');
+        expect(note).toContain('PIN');
+        expect(note).toContain('paket cadangan');
+        expect(recoveryCredentialsNote(true)).toBeNull();
     });
 });

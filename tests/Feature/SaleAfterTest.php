@@ -324,6 +324,24 @@ describe('FT-SALE-01 receipts (PR-01, PR-02, BR-27)', function () {
         $ok = checkoutAs($this->admin, [[$this->buku, 1]]);
         expect($this->actingAs($this->admin)->get("/sales/$ok/receipt")->assertOk()->getContent())->not->toContain('DIBATALKAN');
     });
+
+    it('renders manual print toolbar and top-window guard on receipt, return, and shift print views (KASIR-F17-305)', function () {
+        $number = checkoutAs($this->kasir, [[$this->buku, 2]]);
+        $rt = returnSale($this->admin, $number, [['sale_line_id' => lineOf($number, $this->buku->id)->id, 'qty_milli' => 1000]])->assertOk()->json('number');
+        $shift = Shift::query()->where('user_id', $this->kasir2->id)->sole();
+        $this->actingAs($this->kasir2)->postJson("/shifts/{$shift->id}/count", ['client_uuid' => (string) Str::uuid(), 'counted_cash' => 100_000])->assertOk();
+        $this->actingAs($this->kasir2)->postJson("/shifts/{$shift->id}/close", ['client_uuid' => (string) Str::uuid()])->assertOk();
+
+        $this->actingAs($this->kasir);
+        foreach (["/sales/$number/receipt?copy=1", "/returns/$rt/receipt"] as $url) {
+            $this->get($url)->assertOk()
+                ->assertSee('data-action="PRINT-MANUAL"', false)
+                ->assertSee('window.top === window', false);
+        }
+        $this->actingAs($this->kasir2)->get("/shifts/{$shift->id}/print")->assertOk()
+            ->assertSee('data-action="PRINT-MANUAL"', false)
+            ->assertSee('window.top === window', false);
+    });
 });
 
 describe('FT-ACL-02 (R-VIEW, R1) and FT-LIST-01 (sales)', function () {

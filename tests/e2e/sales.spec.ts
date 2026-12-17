@@ -1,4 +1,5 @@
 import { expect, type Page, test, type TestInfo } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 
 import {
@@ -375,5 +376,71 @@ test.describe('E2E-SALES-01', () => {
         await expect(other.getByRole('button', { name: 'Cetak ulang' })).toBeVisible();
         await expectNoDeadControls(other);
         await otherContext.close();
+    });
+
+    test('KASIR-F17-306 guides closed-shift users from disabled SALE-RETURN to open shift and back', async ({
+        browser,
+    }, info) => {
+        test.setTimeout(90_000);
+        const context = await browser.newContext({
+            baseURL: info.project.use.baseURL,
+            viewport: info.project.use.viewport,
+            isMobile: info.project.use.isMobile,
+            hasTouch: info.project.use.hasTouch,
+            locale: 'id-ID',
+        });
+        const page = await context.newPage();
+        await installPrintStub(page);
+        await login(page, 'admin_nopin', DEMO_PASSWORD);
+
+        const closeOwnShift = async () => {
+            await page.goto('/pos');
+            const raw = await page.locator('script[data-page="app"]').textContent();
+            const own = (JSON.parse(raw ?? '{}') as { props: { ownShift: { id: number } | null } }).props.ownShift;
+            if (!own) return;
+            const xsrf = decodeURIComponent(
+                (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value ?? '',
+            );
+            const headers = {
+                'X-XSRF-TOKEN': xsrf,
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            };
+            const probeRes = await page.request.post(`/shifts/${own.id}/count`, {
+                headers,
+                data: { client_uuid: randomUUID(), counted_cash: 0 },
+            });
+            const probe = (await probeRes.json()) as { expected_cash: number };
+            await page.request.post(`/shifts/${own.id}/count`, {
+                headers,
+                data: { client_uuid: randomUUID(), counted_cash: probe.expected_cash },
+            });
+            await page.request.post(`/shifts/${own.id}/close`, {
+                headers,
+                data: { client_uuid: randomUUID() },
+            });
+        };
+
+        try {
+            await closeOwnShift();
+            await page.goto(`/sales/${saleA}`);
+            const returnBtn = page.getByRole('button', { name: 'Retur', exact: true });
+            await expect(returnBtn).toBeDisabled();
+            await expect(returnBtn).toHaveAttribute('aria-describedby', 'sale-return-shift-reason');
+            const reason = page.locator('#sale-return-shift-reason');
+            await expect(reason).toContainText('Buka shift dulu untuk mengembalikan uang.');
+
+            await reason.getByRole('link', { name: 'Buka shift' }).click();
+            await page.waitForURL(
+                (url) => url.pathname === '/pos' && url.searchParams.get('return_to') === `/sales/${saleA}/return`,
+            );
+            await page.getByLabel('Uang di laci sekarang (modal awal)').fill('50000');
+            await page.getByRole('button', { name: 'Buka shift' }).click();
+            await page.waitForURL(`**/sales/${saleA}/return`);
+            await expect(page.getByRole('heading', { name: 'Retur', exact: true })).toBeVisible();
+        } finally {
+            await closeOwnShift();
+            await context.close();
+        }
     });
 });

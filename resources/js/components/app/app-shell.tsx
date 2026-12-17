@@ -40,7 +40,7 @@ import {
     type NavSection,
 } from '@/lib/navigation';
 import { useCan } from '@/lib/permissions';
-import { isCommitInFlight, openPalette } from '@/lib/shell';
+import { isCommitInFlight, isLockedForTwoFactor, openPalette } from '@/lib/shell';
 import { cn } from '@/lib/utils';
 import { logout } from '@/routes';
 import { show as twoFactorShow } from '@/routes/two-factor';
@@ -191,8 +191,10 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                         type="button"
                         data-action="CMDK-OPEN"
                         aria-label="Cari"
-                        disabled={twoFactorRequired}
-                        title={twoFactorRequired ? TWO_FACTOR_LOCK_REASON : undefined}
+                        disabled={isLockedForTwoFactor(twoFactorRequired, 'CMDK-OPEN')}
+                        title={
+                            isLockedForTwoFactor(twoFactorRequired, 'CMDK-OPEN') ? TWO_FACTOR_LOCK_REASON : undefined
+                        }
                         onClick={openPalette}
                         className={cn(
                             'inline-flex size-11 items-center justify-center rounded-md',
@@ -241,7 +243,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                                 const active = isEntryActive(path, e);
                                 return (
                                     <li key={e.action}>
-                                        {twoFactorRequired ? (
+                                        {isLockedForTwoFactor(twoFactorRequired, e.action) ? (
                                             <button
                                                 type="button"
                                                 disabled
@@ -688,7 +690,7 @@ function AccountMenu({ compact }: { compact: boolean }) {
                 {accountLinks()
                     .filter((l) => can(l.perm))
                     .map((l) =>
-                        twoFactorRequired ? (
+                        isLockedForTwoFactor(twoFactorRequired, l.action) ? (
                             <DropdownMenuItem
                                 key={l.action}
                                 disabled

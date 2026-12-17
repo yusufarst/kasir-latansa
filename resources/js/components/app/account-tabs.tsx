@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 
 import { useCan } from '@/lib/permissions';
+import { isLockedForTwoFactor } from '@/lib/shell';
 import { cn } from '@/lib/utils';
 import { edit as pinEdit } from '@/routes/pin';
 import { edit as profileEdit } from '@/routes/profile';
@@ -37,7 +38,7 @@ export function AccountTabs({ current }: { current: 'profile' | 'password' | 'se
                     .filter((t) => t.show)
                     .map((t) => {
                         const active = t.key === current;
-                        const locked = twoFactorRequired && t.key !== 'security';
+                        const locked = isLockedForTwoFactor(twoFactorRequired, t.action);
                         return (
                             <li key={t.key}>
                                 {locked ? (

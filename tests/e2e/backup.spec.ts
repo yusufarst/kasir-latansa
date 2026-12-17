@@ -191,7 +191,14 @@ test.describe('VS12 backup and recovery screen', () => {
         // close button carries the same accessible name.
         const openRecovery = page.getByRole('button', { name: 'Pulihkan dari backup' });
         const closeRecovery = page.locator('button[data-action="RCV-START"]', { hasText: 'Tutup' });
+        const reloadRequest = page.waitForRequest(
+            (req) =>
+                req.url().includes('/admin/backup') &&
+                req.headers()['x-inertia-partial-data'] === 'recovery',
+        );
         await openRecovery.click();
+        await reloadRequest;
+        await expect(page.getByText(/Daftar diperbarui .+ WIB\./)).toBeVisible();
         const sourcesBefore = await page.getByRole('radio', { name: /./ }).count();
         await closeRecovery.click();
 

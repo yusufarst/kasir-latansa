@@ -1,6 +1,7 @@
 // SHELL-KEY-F2 and SHELL-KEY-CTRL-ENTER: the key decision (the DOM binding is covered by E2E-POS-02).
 import { describe, expect, it } from 'vitest';
 
+import { isLockedForTwoFactor } from '@/lib/shell';
 import { COMMIT_ACTIONS, type KeyLike, shellKey } from '@/lib/shell-keys';
 
 const key = (k: string, extra: Partial<KeyLike> = {}): KeyLike => ({
@@ -44,5 +45,28 @@ describe('shell keys', () => {
             ),
         );
         expect(COMMIT_ACTIONS.filter((id) => !ids.has(id))).toEqual([]);
+    });
+});
+
+describe('isLockedForTwoFactor (KASIR-F17-302)', () => {
+    it('locks navigation, account tabs, and search while keeping security and logout unlocked', () => {
+        for (const action of [
+            'SHELL-NAV-HOME',
+            'SHELL-NAV-SALES',
+            'SHELL-BOTTOM-NAV',
+            'CMDK-OPEN',
+            'SHELL-PROFILE',
+            'SHELL-PIN',
+            'SHELL-DEVICE',
+            'ACC-NAV-PASSWORD',
+        ]) {
+            expect(isLockedForTwoFactor(true, action)).toBe(true);
+            expect(isLockedForTwoFactor(false, action)).toBe(false);
+        }
+
+        for (const allowed of ['ACC-NAV-2FA', 'SHELL-ACCOUNT-MENU', 'SHELL-LOGOUT']) {
+            expect(isLockedForTwoFactor(true, allowed)).toBe(false);
+            expect(isLockedForTwoFactor(false, allowed)).toBe(false);
+        }
     });
 });

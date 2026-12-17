@@ -764,6 +764,18 @@ describe('KASIR-F17-103 blind shift totals in reports', function () {
         expect($seenByOwner['total'])->toBe(58_000)
             ->and($seenByOwner['expectedCash'])->toBe(35_000);
 
+        // CSV export for Admin while OPEN also hides total and expectedCash on their own OPEN row.
+        $adminCsvRows = csvRows($this->actingAs($this->admin)->get('/reports/export?tab=shifts')->streamedContent());
+        $adminOpenCsv = collect($adminCsvRows)->first(fn (array $r) => ($r[2] ?? null) === 'OPEN');
+        $adminTotalCsv = collect($adminCsvRows)->first(fn (array $r) => ($r[0] ?? null) === 'Total');
+        $ownerTotalCsv = collect(csvRows($this->actingAs($this->owner)->get('/reports/export?tab=shifts')->streamedContent()))
+            ->first(fn (array $r) => ($r[0] ?? null) === 'Total');
+        expect($adminOpenCsv)->not->toBeNull()
+            ->and($adminOpenCsv[5])->toBe('5')
+            ->and($adminOpenCsv[6])->toBe('')
+            ->and($adminOpenCsv[7])->toBe('')
+            ->and((int) $adminTotalCsv[6])->toBe((int) $ownerTotalCsv[6] - 58_000);
+
         // Once counted, Admin sees their own shift's total and expectedCash.
         $this->actingAs($this->admin)->postJson("/shifts/{$ownOpen['id']}/count", [
             'client_uuid' => (string) Str::uuid(),

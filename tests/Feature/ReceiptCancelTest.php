@@ -130,7 +130,9 @@ describe('FT-INV-01 receipt cancellation (KASIR-GAP-002)', function () {
         };
         $state = [rcBalance($this->pulpen), rcBalance($this->spidol), DB::table('stock_movements')->count(), DB::table('stock_documents')->count()];
 
-        rcCancel($this->owner, $tb)->assertStatus(409)->assertJsonPath('error.code', 'RECEIPT_USED');
+        rcCancel($this->owner, $tb)->assertStatus(409)
+            ->assertJsonPath('error.code', 'RECEIPT_USED')
+            ->assertJsonPath('error.message', fn (string $m) => str_contains($m, 'sudah mengalami mutasi keluar') && str_contains($m, 'Retur ke pemasok'));
         expect([rcBalance($this->pulpen), rcBalance($this->spidol), DB::table('stock_movements')->count(), DB::table('stock_documents')->count()])->toBe($state)
             ->and(DB::table('stock_documents')->where('number', $tb)->value('status'))->toBe('POSTED');
         rcIntegrity();

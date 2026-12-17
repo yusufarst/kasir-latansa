@@ -8,7 +8,13 @@ import { useIsPhone } from '@/hooks/use-media-query';
 import { getJson, HttpError } from '@/lib/http';
 import { accountLinks, navigation, quickActions } from '@/lib/navigation';
 import { useCan } from '@/lib/permissions';
-import { isCommitInFlight, isDialogOpen, isScanFieldFocused, OPEN_PALETTE_EVENT } from '@/lib/shell';
+import {
+    isCommitInFlight,
+    isDialogOpen,
+    isLockedForTwoFactor,
+    isScanFieldFocused,
+    OPEN_PALETTE_EVENT,
+} from '@/lib/shell';
 import { cn } from '@/lib/utils';
 import { search as searchRoute } from '@/routes';
 
@@ -45,7 +51,7 @@ export function CommandPalette() {
     const { twoFactorRequired } = usePage().props;
 
     const show = useCallback(() => {
-        if (twoFactorRequired || isDialogOpen() || isCommitInFlight()) return;
+        if (isLockedForTwoFactor(twoFactorRequired, 'CMDK-OPEN') || isDialogOpen() || isCommitInFlight()) return;
         returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setQuery('');
         setResult({ term: '', groups: [], error: null });
@@ -55,7 +61,8 @@ export function CommandPalette() {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
-                if (twoFactorRequired || isScanFieldFocused()) return; // a scanner burst is never lost (docs/04 §5.3)
+                // a scanner burst is never lost (docs/04 §5.3)
+                if (isLockedForTwoFactor(twoFactorRequired, 'CMDK-OPEN') || isScanFieldFocused()) return;
                 e.preventDefault();
                 show();
             }
