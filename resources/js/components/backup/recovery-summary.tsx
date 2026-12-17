@@ -8,7 +8,7 @@ import {
     COUNT_LABELS,
     DOC_TYPE_LABELS,
     lostRows,
-    NUMBERING_NOTE,
+    numberingNote,
     type RecoveryRequest,
     type Summary,
 } from '@/lib/recovery';
@@ -163,7 +163,7 @@ export function ResultSummary({ request }: { request: RecoveryRequest }) {
                 >
                     {request.numbering.blocked ? <TriangleAlert aria-hidden /> : <CircleCheck aria-hidden />}
                     <div className="col-start-2 text-sm font-medium">
-                        {NUMBERING_NOTE[request.numbering.register]}
+                        {numberingNote(request.numbering.register, request.mode)}
                         {request.numbering.raised > 0 && ` Nomor yang dinaikkan: ${request.numbering.raised}.`}
                     </div>
                 </Alert>
@@ -183,18 +183,32 @@ export function ResultSummary({ request }: { request: RecoveryRequest }) {
                 </Alert>
             )}
             {!drill && (
-                <Card title="Data lama">
-                    <Facts
-                        rows={[
-                            ['Database lama (disimpan)', request.previous_database ?? '-'],
-                            ['Folder berkas lama (disimpan)', request.previous_files ?? '-'],
-                            ['Backup sebelum pemulihan', request.pre_backup?.file_name ?? '-'],
-                        ]}
-                    />
-                    <p className="text-caption mt-3 text-muted-foreground">
-                        Data lama tidak dihapus. Semua pengguna perlu masuk lagi.
-                    </p>
-                </Card>
+                <>
+                    <Alert
+                        role="status"
+                        data-testid="recovery-credentials-note"
+                        className="border-warning/40 bg-warning-tint text-warning"
+                    >
+                        <TriangleAlert aria-hidden />
+                        <div className="col-start-2 text-sm font-medium">
+                            Kata sandi dan status verifikasi dua langkah (2FA) akun kembali mengikuti isi paket
+                            cadangan. Tinjau kembali kata sandi, PIN, dan status 2FA apabila ada perubahan kredensial
+                            setelah waktu backup dibuat.
+                        </div>
+                    </Alert>
+                    <Card title="Data lama">
+                        <Facts
+                            rows={[
+                                ['Database lama (disimpan)', request.previous_database ?? '-'],
+                                ['Folder berkas lama (disimpan)', request.previous_files ?? '-'],
+                                ['Backup sebelum pemulihan', request.pre_backup?.file_name ?? '-'],
+                            ]}
+                        />
+                        <p className="text-caption mt-3 text-muted-foreground">
+                            Data lama tidak dihapus. Semua pengguna perlu masuk lagi.
+                        </p>
+                    </Card>
+                </>
             )}
         </div>
     );

@@ -50,20 +50,16 @@ final class ReceiptCancel
             $received = self::perProduct($lines);
             $productIds = array_keys($received);
 
-            // (b2) the products, shared in ascending id: tracking cannot change until commit.
+            // (b2) the products, shared in ascending id: tracking cannot change until commit
             $products = collect(DB::select(
                 'SELECT id, name, track_stock FROM products WHERE id = ANY(?::bigint[]) ORDER BY id FOR SHARE',
                 ['{'.implode(',', $productIds).'}'],
             ))->keyBy('id');
-            // (c) the balances, ascending product_id
+            // (c) the balances
             $balances = StockLedger::lock($outlet->id, $productIds);
-            foreach ($received as $productId => $r) {
-                $balance = $balances[$productId];
-                $used = DB::table('stock_movements')->where('outlet_id', $outlet->id)->where('product_id', $productId)
-                    ->where('id', '>', $r['first_movement'])->where('qty_milli', '<', 0)->exists();
-                if ($used || ! $products[$productId]->track_stock || $balance->qty_milli < $r['qty'] || $balance->value < $r['value']) {
-                    throw new ApiError('RECEIPT_USED', ['produk' => $products[$productId]->name]);
-                }
+            $blocked = self::blockedProduct($outlet->id, $receipt->id, $balances, $lines, $products);
+            if ($blocked !== null) {
+                throw new ApiError('RECEIPT_USED', ['produk' => $blocked]);
             }
             // (d) the approval token
             $approverId = $needsToken ? Approvals::consume($token, self::ACTION, ['document_id' => $receipt->id], $user, $outlet->id) : null;
@@ -97,6 +93,44 @@ final class ReceiptCancel
 
             return new CommitResult(['document_id' => $documentId, 'number' => $number, 'receipt' => $receipt->number], 'stock_document', $documentId);
         }, $outlet->id);
+    }
+
+    /**
+     * First product name blocking cancellation of a posted receipt (outgoing movement, untracked stock, or
+     * balance below the receipt's quantity/value), or null when cancellable (KASIR-GAP-002, KASIR-F17-303).
+     *
+     * @param  array<int, object>|null  $balances
+     * @param  Collection<int, object>|null  $products
+     */
+    public static function blockedProduct(
+        int $outletId,
+        int $receiptId,
+        ?array $balances = null,
+        ?Collection $lines = null,
+        ?Collection $products = null,
+    ): ?string {
+        $lines ??= DB::table('stock_document_lines')->where('stock_document_id', $receiptId)->orderBy('line_no')->get();
+        $received = self::perProduct($lines);
+        if ($received === []) {
+            return null;
+        }
+        $productIds = array_keys($received);
+        $products ??= collect(DB::select(
+            'SELECT id, name, track_stock FROM products WHERE id = ANY(?::bigint[]) ORDER BY id',
+            ['{'.implode(',', $productIds).'}'],
+        ))->keyBy('id');
+        $balances ??= DB::table('stock_balances')->where('outlet_id', $outletId)->whereIn('product_id', $productIds)->get()->keyBy('product_id')->all();
+
+        foreach ($received as $productId => $r) {
+            $balance = $balances[$productId] ?? null;
+            $used = DB::table('stock_movements')->where('outlet_id', $outletId)->where('product_id', $productId)
+                ->where('id', '>', $r['first_movement'])->where('qty_milli', '<', 0)->exists();
+            if ($used || ! $products[$productId]->track_stock || ($balance?->qty_milli ?? 0) < $r['qty'] || ($balance?->value ?? 0) < $r['value']) {
+                return (string) $products[$productId]->name;
+            }
+        }
+
+        return null;
     }
 
     /**

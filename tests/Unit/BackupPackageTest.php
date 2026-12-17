@@ -351,10 +351,17 @@ describe('restore script check (KASIR-NEW-08)', function () {
 
     it('accepts what pg_dump writes for this application, including role words inside the COPY data', function () {
         $sql = <<<'SQL'
+            -- Normal pg_dump header comment with SET ROLE words ignored
             SET statement_timeout = 0;
             SELECT pg_catalog.set_config('search_path', '', false);
             SET row_security = off;
             CREATE TABLE public.notes (id bigint NOT NULL, body text);
+            COMMENT ON COLUMN public.notes.body IS 'SET ROLE postgres';
+            CREATE FUNCTION public.forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RAISE EXCEPTION 'append-only table %', TG_TABLE_NAME;
+            END;
+            $$;
             COPY public.notes (id, body) FROM stdin;
             1	SET ROLE postgres
             2	GRANT kasir_owner TO someone
@@ -369,17 +376,42 @@ describe('restore script check (KASIR-NEW-08)', function () {
     })->with([
         'SET ROLE postgres;',
         'reset role;',
+        "RESET\nROLE;",
+        "SET\nLOCAL\nROLE postgres;",
+        'SET/**/ROLE postgres;',
+        'SET/* outer /* nested */ outer */ROLE postgres;',
         'SET SESSION ROLE postgres;',
         'SET SESSION AUTHORIZATION postgres;',
+        "SET/*x*/SESSION\nAUTHORIZATION postgres;",
         "SELECT pg_catalog.set_config('role', 'postgres', false);",
+        "SELECT pg_catalog.set_config('ro'||'le', 'postgres', false);",
+        "SELECT set_config('ro' /* comment */ || 'le', 'postgres', false);",
+        'SELECT set_config($$role$$, \'postgres\', false);',
+        'SELECT set_config($tag$session_authorization$tag$, \'postgres\', false);',
+        'SELECT set_config(concat(\'ro\', \'le\'), \'postgres\', false);',
         'CREATE ROLE intruder SUPERUSER;',
         'ALTER USER kasir_app SUPERUSER;',
         'GRANT kasir_owner TO kasir_app;',
+        'GRANT kasir_owner TO kasir_app -- ON TABLE public.t;',
+        'GRANT kasir_owner /* ON */ TO kasir_app;',
+        'GRANT "on" TO kasir_app;',
         "ALTER SYSTEM SET archive_command = 'x';",
         "COPY public.t FROM PROGRAM 'id';",
+        "COPY public.t\nFROM PROGRAM 'id';",
     ]);
 
     it('checks again after the COPY data ends', function () {
         expect(scriptLine("COPY public.t (id) FROM stdin;\n1\n\\.\nSET ROLE postgres;\n"))->toBe(4);
+    });
+
+    it('documents that dynamic EXECUTE inside a signed function body relies on HMAC/origin verification', function () {
+        $sql = <<<'SQL'
+            CREATE FUNCTION public.dyn() RETURNS void LANGUAGE plpgsql AS $$
+            BEGIN
+                EXECUTE 'SE' || 'T ROLE postgres';
+            END;
+            $$;
+            SQL;
+        expect(scriptLine($sql))->toBeNull();
     });
 });

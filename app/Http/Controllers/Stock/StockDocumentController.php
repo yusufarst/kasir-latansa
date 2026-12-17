@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Stock;
 
+use App\Support\ApiError;
 use App\Support\Approvals\Approvals;
 use App\Support\OutletContext;
 use App\Support\Permissions;
@@ -86,7 +87,11 @@ class StockDocumentController
         $related = $document->type !== 'TB' ? collect() : DB::table('stock_documents')->where('source_document_id', $document->id)->where('status', 'POSTED')
             ->orderBy('id')->get(['number', 'reason']);
         $receiptOpen = $document->type === 'TB' && $document->status === 'POSTED';
-        $canCancel = $receiptOpen && Permissions::allows($user, ReceiptCancel::ACTION.'|approval:'.ReceiptCancel::ACTION);
+        $canCancelPerm = $receiptOpen && Permissions::allows($user, ReceiptCancel::ACTION.'|approval:'.ReceiptCancel::ACTION);
+        $cancelDirect = $canCancelPerm && Permissions::has($user, ReceiptCancel::ACTION);
+        $blockedProduct = $canCancelPerm ? ReceiptCancel::blockedProduct($outlet->id(), (int) $document->id) : null;
+        $cancelReason = $blockedProduct !== null ? ApiError::message('RECEIPT_USED', ['produk' => $blockedProduct]) : null;
+        $canCancel = $canCancelPerm && $cancelReason === null;
         $lines = DB::table('stock_document_lines as l')
             ->join('products as p', 'p.id', '=', 'l.product_id')
             ->join('units as u', 'u.id', '=', 'p.unit_id')
@@ -111,8 +116,13 @@ class StockDocumentController
                 'source' => $source,
                 'related' => $related->map(fn ($r) => ['number' => $r->number, 'reason' => $r->reason])->all(),
             ],
-            'can' => ['cancel' => $canCancel, 'supplierReturn' => $receiptOpen && Permissions::has($user, 'stock.issue')],
-            'approvers' => $canCancel && ! Permissions::has($user, ReceiptCancel::ACTION) ? Approvals::approversFor(ReceiptCancel::ACTION, $outlet->current(), $user) : [],
+            'can' => [
+                'cancel' => $canCancel,
+                'cancelDirect' => $cancelDirect,
+                'cancelReason' => $cancelReason,
+                'supplierReturn' => $receiptOpen && Permissions::has($user, 'stock.issue'),
+            ],
+            'approvers' => $canCancel && ! $cancelDirect ? Approvals::approversFor(ReceiptCancel::ACTION, $outlet->current(), $user) : [],
             'lines' => $lines->map(fn ($l) => [
                 'no' => (int) $l->line_no,
                 'productId' => (int) $l->product_id,

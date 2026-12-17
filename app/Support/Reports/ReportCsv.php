@@ -143,7 +143,7 @@ final class ReportCsv
         $count = $total = 0;
         foreach ($report['shifts'] as $h) {
             $count += $h['sales'];
-            $total += $h['total'];
+            $total += $h['total'] ?? 0;
             $rows[] = [$h['id'], $h['cashier'], $h['status'], self::wib($h['openedAt']), self::wib($h['closedAt']), $h['sales'], $h['total'], $h['expectedCash'], $h['countedCash'], $h['difference'], $h['firstDifference']];
         }
         $rows[] = ['Total', null, null, null, null, $count, $total, null, null, null, null];

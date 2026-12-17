@@ -7,13 +7,16 @@ import { edit as profileEdit } from '@/routes/profile';
 import { show as twoFactorShow } from '@/routes/two-factor';
 import { edit as passwordEdit } from '@/routes/user-password';
 
+const TWO_FACTOR_LOCK_REASON = 'Aktifkan verifikasi dua langkah di halaman Keamanan dulu.';
+
 /**
  * SCR-ACCOUNT tabs. Keamanan (ACC-NAV-2FA) is for Owner and Admin Operasional only (D-10); PIN persetujuan
  * (SHELL-PIN) needs the approvals.give permission. The server enforces both.
  */
 export function AccountTabs({ current }: { current: 'profile' | 'password' | 'security' | 'pin' }) {
     const can = useCan();
-    const role = usePage().props.auth.user?.role;
+    const { auth, twoFactorRequired } = usePage().props;
+    const role = auth.user?.role;
     const tabs = [
         { key: 'profile', label: 'Profil', href: profileEdit.url(), action: 'SHELL-PROFILE', show: true },
         { key: 'password', label: 'Kata sandi', href: passwordEdit.url(), action: 'ACC-NAV-PASSWORD', show: true },
@@ -34,22 +37,35 @@ export function AccountTabs({ current }: { current: 'profile' | 'password' | 'se
                     .filter((t) => t.show)
                     .map((t) => {
                         const active = t.key === current;
+                        const locked = twoFactorRequired && t.key !== 'security';
                         return (
                             <li key={t.key}>
-                                <Link
-                                    href={t.href}
-                                    data-action={t.action}
-                                    aria-current={active ? 'page' : undefined}
-                                    preserveScroll
-                                    className={cn(
-                                        'relative inline-flex h-11 items-center px-3 text-sm font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)]',
-                                        active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                                        'after:absolute after:inset-x-3 after:bottom-[-1px] after:h-0.5 after:rounded-full after:transition-colors after:duration-[var(--dur-base)]',
-                                        active ? 'after:bg-primary' : 'after:bg-transparent',
-                                    )}
-                                >
-                                    {t.label}
-                                </Link>
+                                {locked ? (
+                                    <button
+                                        type="button"
+                                        disabled
+                                        data-action={t.action}
+                                        title={TWO_FACTOR_LOCK_REASON}
+                                        className="relative inline-flex h-11 cursor-not-allowed items-center px-3 text-sm font-medium whitespace-nowrap text-muted-foreground opacity-50"
+                                    >
+                                        {t.label}
+                                    </button>
+                                ) : (
+                                    <Link
+                                        href={t.href}
+                                        data-action={t.action}
+                                        aria-current={active ? 'page' : undefined}
+                                        preserveScroll
+                                        className={cn(
+                                            'relative inline-flex h-11 items-center px-3 text-sm font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)]',
+                                            active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+                                            'after:absolute after:inset-x-3 after:bottom-[-1px] after:h-0.5 after:rounded-full after:transition-colors after:duration-[var(--dur-base)]',
+                                            active ? 'after:bg-primary' : 'after:bg-transparent',
+                                        )}
+                                    >
+                                        {t.label}
+                                    </Link>
+                                )}
                             </li>
                         );
                     })}

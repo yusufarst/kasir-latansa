@@ -6,6 +6,8 @@ declare module '@inertiajs/core' {
             auth: Auth;
             flags: { discount: boolean; costing: boolean };
             sidebarOpen: boolean;
+            /** Owner without confirmed 2FA while KASIR_OWNER_2FA=on (D-10, KASIR-F17-302). */
+            twoFactorRequired: boolean;
             /** The user's own OPEN or COUNTED shift at the active outlet (SHELL-SHIFT-MENU). */
             ownShift: { id: number; status: 'OPEN' | 'COUNTED'; openedAt: string } | null;
             outlet: { id: number; code: string; name: string } | null;

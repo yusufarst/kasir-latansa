@@ -136,14 +136,7 @@ export function ReceiptCancelDialog({
 
     const footer = (
         <>
-            <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                data-action="DOC-CANCEL"
-                disabled={busy && !locked}
-                onClick={onClose}
-            >
+            <Button type="button" variant="outline" size="lg" disabled={busy && !locked} onClick={onClose}>
                 Kembali
             </Button>
             <Button
@@ -151,7 +144,7 @@ export function ReceiptCancelDialog({
                 variant="destructive"
                 size="lg"
                 data-action="DOC-CANCEL"
-                disabled={(busy && !locked) || !online}
+                disabled={(busy && !locked) || !online || (needsApproval && token === null && askers.length === 0)}
                 onClick={() => void confirm()}
                 className="w-full md:w-auto"
             >
@@ -181,7 +174,12 @@ export function ReceiptCancelDialog({
                     Hanya bisa selama stok dari penerimaan ini belum keluar. Bila sebagian sudah terjual atau dipakai,
                     pilih Retur ke pemasok untuk barang yang dikembalikan.
                 </p>
-                {needsApproval && <p className="text-muted-foreground">Perlu PIN Owner.</p>}
+                {needsApproval && askers.length === 0 && (
+                    <p role="status" className="text-warning">
+                        Perlu PIN Owner. Minta Owner membuat PIN persetujuan dulu sebelum membatalkan penerimaan.
+                    </p>
+                )}
+                {needsApproval && askers.length > 0 && <p className="text-muted-foreground">Perlu PIN Owner.</p>}
                 {!online && (
                     <p role="status" className="text-warning">
                         Menunggu koneksi

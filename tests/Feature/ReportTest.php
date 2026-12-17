@@ -745,3 +745,33 @@ describe('FT-RPT-04 Beranda data contract (VS16-D)', function () {
             ->and(dashboardShapeDiff($example, ['a' => 1, 'b' => [], 'c' => [['o' => 'p']], 'd' => 0]))->toBe(['$.b.x: missing', '$.c[0].n: missing', '$.d: not in the example']);
     });
 });
+
+describe('KASIR-F17-103 blind shift totals in reports', function () {
+    it('hides total and expectedCash on the viewer own OPEN shift until counted', function () {
+        reportDataset();
+
+        // Admin has an OPEN shift in reportDataset(): their own row stays blind, while Rina's closed shift is visible.
+        $adminShifts = $this->actingAs($this->admin)->get('/reports?tab=shifts')->assertOk()->viewData('page')['props']['report']['shifts'];
+        $ownOpen = collect($adminShifts)->firstWhere('status', 'OPEN');
+        expect($ownOpen)->not->toBeNull()
+            ->and($ownOpen['sales'])->toBe(5)
+            ->and($ownOpen['total'])->toBeNull()
+            ->and($ownOpen['expectedCash'])->toBeNull();
+
+        // Owner viewing Admin's OPEN shift still sees both figures.
+        $ownerShifts = $this->actingAs($this->owner)->get('/reports?tab=shifts')->assertOk()->viewData('page')['props']['report']['shifts'];
+        $seenByOwner = collect($ownerShifts)->firstWhere('id', $ownOpen['id']);
+        expect($seenByOwner['total'])->toBe(58_000)
+            ->and($seenByOwner['expectedCash'])->toBe(35_000);
+
+        // Once counted, Admin sees their own shift's total and expectedCash.
+        $this->actingAs($this->admin)->postJson("/shifts/{$ownOpen['id']}/count", [
+            'client_uuid' => (string) Str::uuid(),
+            'counted_cash' => 35_000,
+        ])->assertOk();
+        $countedShifts = $this->actingAs($this->admin)->get('/reports?tab=shifts')->assertOk()->viewData('page')['props']['report']['shifts'];
+        $ownCounted = collect($countedShifts)->firstWhere('id', $ownOpen['id']);
+        expect($ownCounted['total'])->toBe(58_000)
+            ->and($ownCounted['expectedCash'])->toBe(35_000);
+    });
+});

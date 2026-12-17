@@ -1,7 +1,7 @@
 // UT-RET-01 (browser half): the return amounts shown before saving follow BR-12 (the server stays the authority).
 import { describe, expect, it } from 'vitest';
 
-import { defaultRestock, returnableMilli, returnAmount, type ReturnableLine } from '@/lib/sales';
+import { defaultRestock, returnableMilli, returnAmount, type ReturnableLine, safeSalesReturnPath } from '@/lib/sales';
 
 const line = (over: Partial<ReturnableLine> = {}): ReturnableLine => ({
     qtyMilli: 3000,
@@ -44,5 +44,29 @@ describe('returnable quantity and restock default', () => {
         expect(defaultRestock(null, true)).toBe(true);
         expect(defaultRestock('rusak', true)).toBe(false);
         expect(defaultRestock('salah_barang', false)).toBe(false);
+    });
+});
+
+describe('safeSalesReturnPath (KASIR-F17-306)', () => {
+    it('accepts valid internal sales and return paths only', () => {
+        expect(safeSalesReturnPath('?return_to=%2Fsales%2FLTS1-261205-0001%2Freturn')).toBe(
+            '/sales/LTS1-261205-0001/return',
+        );
+        expect(safeSalesReturnPath('?return_to=%2Fsales%2FLTS1-261205-0001')).toBe('/sales/LTS1-261205-0001');
+    });
+
+    it('rejects external URLs, protocol-relative paths, traversal, and non-sales routes', () => {
+        for (const bad of [
+            '',
+            '?return_to=https://evil.example/sales/1',
+            '?return_to=//evil.example/sales/1',
+            '?return_to=/pos',
+            '?return_to=/sales/..',
+            '?return_to=/sales/.',
+            '?return_to=/sales/foo/../admin',
+            '?return_to=/sales/1/void',
+        ]) {
+            expect(safeSalesReturnPath(bad)).toBeNull();
+        }
     });
 });

@@ -14,6 +14,7 @@ import { withPaperWidth } from '@/lib/device';
 import { printUrl } from '@/lib/print';
 import { returnReasonLabel, SALE_STATUS_LABEL, type SaleStatus, voidReasonLabel } from '@/lib/sales';
 import { cn } from '@/lib/utils';
+import { index as posIndex } from '@/routes/pos';
 import { index as salesIndex, receipt } from '@/routes/sales';
 import { create as returnCreate } from '@/routes/sales/returns';
 import { receipt as returnReceipt } from '@/routes/returns';
@@ -192,7 +193,13 @@ export default function SaleShow({ sale, can: allowed, approvers }: Props) {
                     )}
                     {allowed.return &&
                         (allowed.returnNeedsShift ? (
-                            <Button type="button" variant="outline" disabled data-action="SALE-RETURN">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled
+                                aria-describedby="sale-return-shift-reason"
+                                data-action="SALE-RETURN"
+                            >
                                 Retur
                             </Button>
                         ) : (
@@ -214,8 +221,19 @@ export default function SaleShow({ sale, can: allowed, approvers }: Props) {
                         </Button>
                     )}
                     {allowed.return && allowed.returnNeedsShift && (
-                        <p role="status" className="basis-full text-sm text-muted-foreground">
-                            Buka shift dulu untuk mengembalikan uang
+                        <p
+                            id="sale-return-shift-reason"
+                            role="status"
+                            className="basis-full text-sm text-muted-foreground"
+                        >
+                            Buka shift dulu untuk mengembalikan uang.{' '}
+                            <Link
+                                href={posIndex.url({ query: { return_to: returnCreate.url({ number: sale.number }) } })}
+                                data-action="SHELL-NAV-POS"
+                                className="font-medium text-primary underline underline-offset-4"
+                            >
+                                Buka shift
+                            </Link>
                         </p>
                     )}
                     {voidNote && (

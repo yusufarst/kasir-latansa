@@ -191,7 +191,8 @@ class ReportController
 
                 return [
                     'id' => (int) $h->id, 'status' => $h->status, 'cashier' => $h->cashier, 'openedAt' => $h->opened_at, 'closedAt' => $h->closed_at,
-                    'sales' => (int) $h->sales, 'total' => (int) $h->total,
+                    // KASIR-F17-103: hide sales total alongside expectedCash on the viewer's own OPEN shift (BR-09).
+                    'sales' => (int) $h->sales, 'total' => $blind ? null : (int) $h->total,
                     'expectedCash' => $blind ? null : ($closed ? (int) $h->expected_cash : $t['expected_cash']),
                     'countedCash' => $h->counted_cash === null ? null : (int) $h->counted_cash,
                     'difference' => $closed ? (int) $h->difference : null,

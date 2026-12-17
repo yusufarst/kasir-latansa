@@ -9,6 +9,7 @@ import {
     isCompleteCode,
     isWorking,
     lostRows,
+    numberingNote,
     openBlockedReason,
     originSigned,
     phraseMatches,
@@ -180,5 +181,25 @@ describe('statusView (SCR-MAINTENANCE)', () => {
     it('shows the worker message when there is one and a generic one when not', () => {
         expect(statusView({ ...base, message: 'Sedang memulihkan data.' }).message).toBe('Sedang memulihkan data.');
         expect(statusView(base).message).toContain('Aplikasi tidak bisa dipakai');
+    });
+});
+
+describe('numberingNote (KASIR-F17-005)', () => {
+    it('states clearly during drill mode that live data is not locked and explains fresh installs', () => {
+        const msg = numberingNote('missing', 'drill');
+        expect(msg).toContain('data live tidak dikunci');
+        expect(msg).toContain('belum pernah menerbitkan nomor dokumen');
+        expect(msg).toContain('kasir:numbering-floor');
+    });
+
+    it('keeps fail-closed lock explanation for live restore mode', () => {
+        const msg = numberingNote('missing', 'restore');
+        expect(msg).toContain('penomoran dikunci');
+        expect(msg).toContain('kasir:numbering-floor --unblock');
+        expect(msg).not.toContain('data live tidak dikunci');
+    });
+
+    it('returns the safe message for ok status in both modes', () => {
+        expect(numberingNote('ok', 'drill')).toBe(numberingNote('ok', 'restore'));
     });
 });

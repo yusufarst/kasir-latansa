@@ -7,6 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useOnline } from '@/hooks/use-online';
+import { safeSalesReturnPath } from '@/lib/sales';
 import { newUuid } from '@/lib/uuid';
 import { store } from '@/routes/shifts';
 
@@ -22,6 +23,7 @@ export function OpenShift({ suggestedFloat }: { suggestedFloat: number }) {
     const box = useRef<HTMLDivElement>(null);
     const formError = (form.errors as Record<string, string | undefined>).form;
     const alreadyOpen = formError?.includes('masih punya shift yang terbuka') ?? false;
+    const returnTo = typeof window !== 'undefined' ? safeSalesReturnPath(window.location.search) : null;
 
     const submit = () => {
         if (form.processing || amount === null || !online) return;
@@ -31,6 +33,7 @@ export function OpenShift({ suggestedFloat }: { suggestedFloat: number }) {
             preserveScroll: true,
             onSuccess: () => {
                 uuid.current = null;
+                if (returnTo) router.visit(returnTo);
             },
             onError: (errors) => {
                 // A rejection is definite: the next attempt gets a new key (CS-04). The page reloads to show the shift (RC-02).

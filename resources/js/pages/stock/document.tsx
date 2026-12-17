@@ -7,6 +7,7 @@ import { PageBody, PageHeader } from '@/components/app/page-header';
 import { ProductThumb } from '@/components/app/product-thumb';
 import type { Approver } from '@/components/approvals/approval-dialog';
 import { ReceiptCancelDialog } from '@/components/stock/receipt-cancel-dialog';
+import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDate, formatDateTime, formatMoney, formatQty, formatQtyUnit } from '@/lib/format';
@@ -69,8 +70,8 @@ type Props = {
     lines: Line[];
     showCost: boolean;
     countLines: CountLine[];
-    can: { cancel: boolean; supplierReturn: boolean };
-    /** Owners who can approve DOC-CANCEL; empty when the viewer cancels directly. */
+    can: { cancel: boolean; cancelDirect: boolean; cancelReason: string | null; supplierReturn: boolean };
+    /** Owners who can approve DOC-CANCEL; empty when the viewer cancels directly or no Owner has a PIN yet. */
     approvers: Approver[];
 };
 
@@ -170,12 +171,14 @@ export default function StockDocument({ document: doc, lines, showCost, countLin
                                 </Link>
                             </Button>
                         )}
-                        {can.cancel && (
+                        {(can.cancel || can.cancelReason !== null) && (
                             <Button
                                 type="button"
                                 variant="outline"
                                 className="text-destructive"
                                 data-action="DOC-CANCEL"
+                                disabled={!can.cancel}
+                                aria-describedby={can.cancelReason ? 'doc-cancel-reason' : undefined}
                                 onClick={() => setCancelling(true)}
                             >
                                 Batal penerimaan
@@ -184,6 +187,27 @@ export default function StockDocument({ document: doc, lines, showCost, countLin
                     </>
                 }
             />
+
+            {can.cancelReason && (
+                <Alert
+                    id="doc-cancel-reason"
+                    role="status"
+                    className="mb-4 border-warning/40 bg-warning-tint text-warning"
+                >
+                    <div className="col-start-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span>{can.cancelReason}</span>
+                        {can.supplierReturn && (
+                            <Link
+                                href={issueCreate.url({ query: { receipt: doc.number } })}
+                                data-action="DOC-SUPPLIER-RETURN"
+                                className="font-medium underline underline-offset-4"
+                            >
+                                Retur ke pemasok
+                            </Link>
+                        )}
+                    </div>
+                </Alert>
+            )}
 
             <dl className="mb-6 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[10px] border p-4 md:grid-cols-3">
                 <Item label="Status">
@@ -264,7 +288,7 @@ export default function StockDocument({ document: doc, lines, showCost, countLin
                     number={doc.number}
                     documentId={doc.id}
                     products={new Set(lines.map((l) => l.productId)).size}
-                    needsApproval={approvers.length > 0}
+                    needsApproval={!can.cancelDirect}
                     approvers={approvers}
                     onClose={() => setCancelling(false)}
                 />

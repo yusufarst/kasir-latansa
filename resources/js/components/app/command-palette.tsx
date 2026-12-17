@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { ArrowRight, FileText, LoaderCircle, Package, Receipt, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -42,19 +42,20 @@ export function CommandPalette() {
     const returnFocus = useRef<HTMLElement | null>(null);
     const can = useCan();
     const isPhone = useIsPhone();
+    const { twoFactorRequired } = usePage().props;
 
     const show = useCallback(() => {
-        if (isDialogOpen() || isCommitInFlight()) return;
+        if (twoFactorRequired || isDialogOpen() || isCommitInFlight()) return;
         returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setQuery('');
         setResult({ term: '', groups: [], error: null });
         setOpen(true);
-    }, []);
+    }, [twoFactorRequired]);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
-                if (isScanFieldFocused()) return; // a scanner burst is never lost (docs/04 §5.3)
+                if (twoFactorRequired || isScanFieldFocused()) return; // a scanner burst is never lost (docs/04 §5.3)
                 e.preventDefault();
                 show();
             }
@@ -65,7 +66,7 @@ export function CommandPalette() {
             window.removeEventListener('keydown', onKey);
             window.removeEventListener(OPEN_PALETTE_EVENT, show);
         };
-    }, [show]);
+    }, [show, twoFactorRequired]);
 
     const pages = useMemo<PageItem[]>(() => {
         const items: PageItem[] = [];
@@ -120,7 +121,7 @@ export function CommandPalette() {
     const filteredActions = q ? actions.filter((a) => a.label.toLowerCase().includes(q)) : actions;
 
     const term = query.trim().slice(0, 64);
-    const searching = open && term.length >= 2;
+    const searching = open && !twoFactorRequired && term.length >= 2;
     const current = searching && result.term === term;
     const records = current ? result.groups : [];
     const error = current ? result.error : null;
