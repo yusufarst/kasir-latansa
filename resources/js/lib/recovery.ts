@@ -222,8 +222,7 @@ export const NUMBERING_NOTE: Record<NumberingResult['register'], string> = {
         'Catatan nomor di server tidak ada, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor (wajar pada instalasi yang belum pernah menerbitkan nomor dokumen) lalu menjalankan kasir:numbering-floor --unblock.',
     unreadable:
         'Catatan nomor di server tidak terbaca, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor dan menjalankan kasir:numbering-floor --unblock.',
-    older:
-        'Catatan nomor di server lebih lama dari backup, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor dan menjalankan kasir:numbering-floor --unblock.',
+    older: 'Catatan nomor di server lebih lama dari backup, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor dan menjalankan kasir:numbering-floor --unblock.',
     unmapped:
         'Catatan nomor menyebut outlet yang tidak ada di backup tanpa kode outletnya, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor {kode} --no-outlet dan menjalankan kasir:numbering-floor --unblock.',
 };
@@ -233,8 +232,7 @@ const DRILL_NUMBERING_NOTE: Record<Exclude<NumberingResult['register'], 'ok'>, s
         'Pada uji ini data live tidak dikunci. Catatan nomor di server belum ada — ini wajar pada instalasi yang belum pernah menerbitkan nomor dokumen. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dari catatan kertas dengan kasir:numbering-floor lalu menjalankan kasir:numbering-floor --unblock.',
     unreadable:
         'Pada uji ini data live tidak dikunci. Catatan nomor di server tidak terbaca. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor lalu menjalankan kasir:numbering-floor --unblock.',
-    older:
-        'Pada uji ini data live tidak dikunci. Catatan nomor di server lebih lama dari backup. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor lalu menjalankan kasir:numbering-floor --unblock.',
+    older: 'Pada uji ini data live tidak dikunci. Catatan nomor di server lebih lama dari backup. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor lalu menjalankan kasir:numbering-floor --unblock.',
     unmapped:
         'Pada uji ini data live tidak dikunci. Catatan nomor menyebut outlet yang tidak ada di backup tanpa kode outletnya. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor {kode} --no-outlet lalu menjalankan kasir:numbering-floor --unblock.',
 };
