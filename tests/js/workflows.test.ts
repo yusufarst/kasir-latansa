@@ -194,26 +194,52 @@ function withStubBin(fn: (env: NodeJS.ProcessEnv) => void): void {
             'hdr=""',
             'fmt=""',
             'url=""',
+            'out=""',
             'while [ "$#" -gt 0 ]; do',
             '  case "$1" in',
             '    -D) hdr="$2"; shift 2 ;;',
             '    -w) fmt="$2"; shift 2 ;;',
-            '    -o|-K|--max-time|--connect-to) shift 2 ;;',
+            '    -o) out="$2"; shift 2 ;;',
+            '    -K|--max-time|--connect-to) shift 2 ;;',
             '    *) url="$1"; shift ;;',
             '  esac',
             'done',
             'if [ -n "$hdr" ] && [ -n "${STUB_HDR:-}" ]; then',
             '  printf "%s\\r\\n" "$STUB_HDR" > "$hdr"',
             'fi',
+            'code="${STUB_CODE:-200}"',
             'case "$url" in',
             '  http://*)',
             '    if [ "$fmt" = "%{http_code} %{redirect_url}" ]; then',
             '      printf "301 %s" "${STUB_REDIRECT:-https://kasir.latansajogja.co.id/}"',
             '    fi',
             '    ;;',
-            '  *)',
+            '  */up)',
+            '    if [ -n "${STUB_UP_ONCE_503:-}" ] && [ ! -e "$STUB_UP_ONCE_503" ]; then',
+            '      : > "$STUB_UP_ONCE_503"',
+            '      code=503',
+            '    fi',
             '    case "$fmt" in',
-            '      "%{http_code}") printf "%s" "${STUB_CODE:-200}" ;;',
+            '      "%{http_code}") printf "%s" "$code" ;;',
+            '      "%{redirect_url}") printf "%s" "${STUB_REDIRECT:-}" ;;',
+            '    esac',
+            '    ;;',
+            '  */version)',
+            '    if [ -n "${STUB_VERSION_LOG:-}" ]; then',
+            '      printf "hit\\n" >> "$STUB_VERSION_LOG"',
+            '    fi',
+            '    if [ -n "${STUB_VERSION_BODY:-}" ] && [ -z "$fmt" ]; then',
+            '      printf "%s" "$STUB_VERSION_BODY"',
+            '    fi',
+            '    case "$fmt" in',
+            '      "%{http_code}") printf "%s" "$code" ;;',
+            '      "%{redirect_url}") printf "%s" "${STUB_REDIRECT:-}" ;;',
+            '    esac',
+            '    ;;',
+            '  *)',
+            '    if [ -n "$out" ]; then printf "<html><div id=\\"app\\"></div></html>" > "$out"; fi',
+            '    case "$fmt" in',
+            '      "%{http_code}") printf "%s" "$code" ;;',
             '      "%{redirect_url}") printf "%s" "${STUB_REDIRECT:-}" ;;',
             '    esac',
             '    ;;',
@@ -334,6 +360,48 @@ describe('sibling G-08 and smoke deadline (KASIR-F17-002, KASIR-F17-003, KASIR-F
             expect(failed).toBe(true);
             expect(output).toContain('smoke edge: FAILED');
             expect(elapsedMs).toBeLessThan(10000);
+        });
+    });
+
+    it('shares one deadline sequentially between wait_for and /version polling (KASIR-F17-004)', () => {
+        withStubBin((baseEnv) => {
+            const stateDir = mkdtempSync(join(tmpdir(), 'kasir-smoke-seq-'));
+            try {
+                const upMarker = join(stateDir, 'up-seen');
+                const versionLog = join(stateDir, 'version-hits');
+                const started = Date.now();
+                let failed = false;
+                let output = '';
+                try {
+                    execFileSync('sh', ['scripts/smoke.sh', 'app'], {
+                        cwd: root,
+                        env: {
+                            ...baseEnv,
+                            SMOKE_WAIT: '3',
+                            EXPECT_VERSION: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                            STUB_UP_ONCE_503: upMarker,
+                            STUB_VERSION_LOG: versionLog,
+                            STUB_VERSION_BODY: '{"version":"0000000000000000000000000000000000000000"}',
+                            STUB_HDR:
+                                'strict-transport-security: max-age=31536000\r\nset-cookie: kasir_latansa_session=abc; secure; httponly; samesite=lax',
+                            STUB_REDIRECT: 'https://kasir.latansajogja.co.id/login',
+                        },
+                        encoding: 'utf8',
+                    });
+                } catch (err) {
+                    failed = true;
+                    output = String((err as { stdout?: string }).stdout ?? '');
+                }
+                const elapsedMs = Date.now() - started;
+                const versionHits = readFileSync(versionLog, 'utf8').trim().split('\n').filter(Boolean).length;
+                expect(failed).toBe(true);
+                expect(output).toContain('waiting: /up answered 503');
+                expect(output).toContain('FAIL /version is the released SHA');
+                expect(versionHits).toBeLessThanOrEqual(2);
+                expect(elapsedMs).toBeLessThan(5500);
+            } finally {
+                rmSync(stateDir, { recursive: true, force: true });
+            }
         });
     });
 });

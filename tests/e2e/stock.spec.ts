@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 
 import {
@@ -377,6 +378,8 @@ test.describe('VS4 stock in and views', () => {
         await page.goto(`/stock/documents/${number}`);
         await page.locator('[data-action="DOC-CANCEL"]').click();
         const confirm = page.getByRole('dialog', { name: 'Batal penerimaan' });
+        await expect(confirm.locator('[data-action="DOC-CANCEL"]')).toHaveCount(1);
+        await expect(confirm.getByRole('button', { name: 'Kembali' })).not.toHaveAttribute('data-action', 'DOC-CANCEL');
         await expect(confirm.getByText('Perlu PIN Owner.')).toBeVisible();
         await confirm.getByRole('button', { name: 'Batalkan penerimaan' }).click();
         const approval = page.getByRole('dialog', { name: 'Perlu persetujuan' });
@@ -436,5 +439,75 @@ test.describe('VS4 stock in and views', () => {
             expect(res?.status()).toBe(403);
         }
         await context.close();
+    });
+
+    test('KASIR-F17-303 and KASIR-F17-304 handle missing PIN approvers and used receipts on SCR-DOC', async ({
+        page,
+    }) => {
+        test.setTimeout(120_000);
+        await openReceive(page);
+        await scan(page, PENCIL);
+        await expect(lines(page)).toHaveCount(1);
+        await fillCost(line(page, 'Pensil 2B'), '1500');
+        await submit(page).click();
+        await expect(page.getByTestId('receive-number')).toHaveText(/^TB-LTS1-\d{6}-\d{4}$/);
+        const number = (await page.getByTestId('receive-number').textContent())!.trim();
+
+        // KASIR-F17-304: when !can.cancelDirect and approvers is empty, the dialog warns and blocks submission.
+        await page.goto('/stock/documents');
+        const docPattern = `**/stock/documents/${number}`;
+        await page.route(docPattern, async (route) => {
+            if (!route.request().headers()['x-inertia']) {
+                await route.continue();
+                return;
+            }
+            const response = await route.fetch();
+            const json = (await response.json()) as { props: Record<string, unknown> };
+            json.props.approvers = [];
+            await route.fulfill({ response, json });
+        });
+        await page.locator(`a[href="/stock/documents/${number}"]:visible`).first().click();
+        await page.waitForURL(`**/stock/documents/${number}`);
+        await page.locator('[data-action="DOC-CANCEL"]').click();
+        const confirm = page.getByRole('dialog', { name: 'Batal penerimaan' });
+        await expect(
+            confirm.getByText('Perlu PIN Owner. Minta Owner membuat PIN persetujuan dulu sebelum membatalkan penerimaan.'),
+        ).toBeVisible();
+        await expect(confirm.getByRole('button', { name: 'Batalkan penerimaan' })).toBeDisabled();
+        await confirm.getByRole('button', { name: 'Kembali' }).click();
+        await page.unroute(docPattern);
+
+        // Issue 1 pcs of Pensil 2B so the receipt can no longer be cancelled directly (KASIR-F17-303).
+        const catalog = (await (await page.request.get('/catalog')).json()) as {
+            products: { id: number; name: string }[];
+        };
+        const pencil = catalog.products.find((p) => p.name.startsWith('Pensil 2B'))!;
+        const xsrf = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value ?? '';
+        const issueRes = await page.request.post('/stock/issue', {
+            headers: {
+                'X-XSRF-TOKEN': decodeURIComponent(xsrf),
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            data: {
+                client_uuid: randomUUID(),
+                reason: 'rusak',
+                lines: [{ product_id: pencil.id, entered_qty_milli: 1000 }],
+            },
+        });
+        expect(issueRes.ok()).toBe(true);
+
+        await page.goto(`/stock/documents/${number}`);
+        const cancelBtn = page.getByRole('button', { name: 'Batal penerimaan' });
+        await expect(cancelBtn).toBeDisabled();
+        await expect(cancelBtn).toHaveAttribute('aria-describedby', 'doc-cancel-reason');
+        const reason = page.locator('#doc-cancel-reason');
+        await expect(reason).toBeVisible();
+        await expect(reason).toContainText('sudah mengalami mutasi keluar');
+        await reason.getByRole('link', { name: 'Retur ke pemasok' }).click();
+        await page.waitForURL(/\/stock\/issue$/);
+        await expect(page.getByLabel('No. penerimaan')).toHaveValue(number);
+        await page.getByRole('button', { name: 'Hapus draf' }).click();
+        await expect(page.getByLabel('No. penerimaan')).toHaveCount(0);
     });
 });

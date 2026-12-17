@@ -582,10 +582,18 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         expect(methods.reduce((a, b) => a + b, 0)).toBe(net);
         await expect(page.getByTestId('payment-rows')).toContainText('QRIS');
 
-        // Kasir & shift: the shifts of the period; a row opens the shift.
+        // Kasir & shift: the shifts of the period; own OPEN shift hides sales & expectedCash (KASIR-F17-103), and a row opens the shift.
         await openTab(page, tabs, 'Kasir & shift', 'shifts');
         await expect(page.getByTestId('report-total')).toContainText('transaksi');
         await expect(page.locator('span:visible', { hasText: 'Kurang Rp 5.000' }).first()).toBeVisible();
+        const ownOpenRow = dash(page)
+            .locator('tbody tr:visible, ul[aria-label="Kasir dan shift"]:visible > li')
+            .filter({ hasText: 'Rina Pemilik' })
+            .filter({ hasText: 'Buka' })
+            .first();
+        await expect(ownOpenRow).toBeVisible();
+        await expect(ownOpenRow).toContainText('—');
+        await expect(ownOpenRow).not.toContainText('Rp');
         await page.locator('a[data-action="RPT-DRILL"]:visible').first().click();
         await expect(page).toHaveURL(/\/shifts\/\d+$/);
         await page.goBack();

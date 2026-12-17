@@ -9,6 +9,7 @@ import {
     DOC_TYPE_LABELS,
     lostRows,
     numberingNote,
+    recoveryCredentialsNote,
     type RecoveryRequest,
     type Summary,
 } from '@/lib/recovery';
@@ -134,6 +135,7 @@ const CHECK_LABELS: Record<string, string> = {
 /** The result of a finished recovery or drill: the checks, the numbering, and where the old data went. */
 export function ResultSummary({ request }: { request: RecoveryRequest }) {
     const drill = request.mode === 'drill';
+    const credentialsNote = recoveryCredentialsNote(drill);
     return (
         <div className="grid gap-4">
             {request.checks.length > 0 && (
@@ -184,18 +186,16 @@ export function ResultSummary({ request }: { request: RecoveryRequest }) {
             )}
             {!drill && (
                 <>
-                    <Alert
-                        role="status"
-                        data-testid="recovery-credentials-note"
-                        className="border-warning/40 bg-warning-tint text-warning"
-                    >
-                        <TriangleAlert aria-hidden />
-                        <div className="col-start-2 text-sm font-medium">
-                            Kata sandi dan status verifikasi dua langkah (2FA) akun kembali mengikuti isi paket
-                            cadangan. Tinjau kembali kata sandi, PIN, dan status 2FA apabila ada perubahan kredensial
-                            setelah waktu backup dibuat.
-                        </div>
-                    </Alert>
+                    {credentialsNote && (
+                        <Alert
+                            role="status"
+                            data-testid="recovery-credentials-note"
+                            className="border-warning/40 bg-warning-tint text-warning"
+                        >
+                            <TriangleAlert aria-hidden />
+                            <div className="col-start-2 text-sm font-medium">{credentialsNote}</div>
+                        </Alert>
+                    )}
                     <Card title="Data lama">
                         <Facts
                             rows={[

@@ -243,6 +243,14 @@ export function numberingNote(register: NumberingResult['register'], mode: Mode)
     return mode === 'drill' ? DRILL_NUMBERING_NOTE[register] : NUMBERING_NOTE[register];
 }
 
+const LIVE_CREDENTIALS_NOTE =
+    'Kata sandi dan status verifikasi dua langkah (2FA) akun kembali mengikuti isi paket cadangan. Tinjau kembali kata sandi, PIN, dan status 2FA apabila ada perubahan kredensial setelah waktu backup dibuat.';
+
+/** Post-recovery credential snapshot notice for live restores (KASIR-F17-101). */
+export function recoveryCredentialsNote(drill: boolean): string | null {
+    return drill ? null : LIVE_CREDENTIALS_NOTE;
+}
+
 /** The one sentence at the top of SCR-RECOVERY for the request's state. */
 export function headline(request: Pick<RecoveryRequest, 'mode' | 'status'>): string {
     const drill = request.mode === 'drill';

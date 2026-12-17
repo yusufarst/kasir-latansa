@@ -432,6 +432,68 @@ test.describe('E2E-ROLE-01 roles and shell', () => {
             await page.waitForURL((url) => url.pathname === ROLES[role].start);
         }
     });
+
+    test('KASIR-F17-302 locks non-security navigation and quick search when twoFactorRequired is true', async ({
+        context,
+        page,
+    }, info) => {
+        const project = info.project.name;
+        await use(context, 'owner', project);
+        await page.goto('/dashboard');
+
+        const profilePattern = '**/settings/profile';
+        await page.route(profilePattern, async (route) => {
+            if (!route.request().headers()['x-inertia']) {
+                await route.continue();
+                return;
+            }
+            const response = await route.fetch();
+            const json = (await response.json()) as { props: Record<string, unknown> };
+            json.props.twoFactorRequired = true;
+            await route.fulfill({ response, json });
+        });
+
+        try {
+            const firstMenu = await openMenu(page, project);
+            const firstAccount = firstMenu.locator('[data-action="SHELL-ACCOUNT-MENU"]:visible').first();
+            await firstAccount.click();
+            await page.locator('a[data-action="SHELL-PROFILE"]').click();
+            await page.waitForURL('**/settings/profile');
+            await expect(page.getByRole('heading', { name: 'Akun saya' })).toBeVisible();
+
+            // Quick search trigger and Ctrl+K stay disabled.
+            await expect(page.locator('[data-action="CMDK-OPEN"]:visible').first()).toBeDisabled();
+            await page.keyboard.press('Control+k');
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+
+            // Account tabs keep only Keamanan enabled.
+            const tabs = page.locator('nav[aria-label="Bagian akun"]');
+            await expect(tabs.locator('button[data-action="SHELL-PROFILE"]')).toBeDisabled();
+            await expect(tabs.locator('button[data-action="ACC-NAV-PASSWORD"]')).toBeDisabled();
+            await expect(tabs.locator('a[data-action="ACC-NAV-2FA"]')).toBeVisible();
+
+            if (project === 'phone') {
+                await expect(page.locator('[data-bottom-nav] a[data-action="SHELL-BOTTOM-NAV"]')).toHaveCount(0);
+            }
+
+            // Navigation links are disabled and account menu keeps Keamanan + Keluar active.
+            const lockedMenu = await (async () => {
+                if (project !== 'phone') return openMenu(page, project);
+                await page.locator('[data-bottom-nav] button', { hasText: 'Menu' }).click();
+                const drawer = page.getByRole('dialog', { name: 'Menu' });
+                await expect(drawer).toBeVisible();
+                return drawer;
+            })();
+            await expect(lockedMenu.locator('button[data-action="SHELL-NAV-HOME"]')).toBeDisabled();
+            await lockedMenu.locator('[data-action="SHELL-ACCOUNT-MENU"]:visible').first().click();
+            await expect(page.getByRole('menuitem', { name: 'Keamanan' })).toBeVisible();
+            await expect(page.getByRole('menuitem', { name: 'Keluar' })).toBeEnabled();
+            await expect(page.getByRole('menuitem', { name: 'Akun saya' })).toHaveAttribute('aria-disabled', 'true');
+            await page.keyboard.press('Escape');
+        } finally {
+            await page.unroute(profilePattern);
+        }
+    });
 });
 
 /** Counts the shift blind (a first count reveals the expected cash), recounts it exactly and closes it. */

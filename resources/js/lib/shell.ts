@@ -32,3 +32,11 @@ export const OPEN_PALETTE_EVENT = 'kasir:open-palette';
 export function openPalette(): void {
     window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT));
 }
+
+/** Contract actions that stay enabled while Owner 2FA enrollment is pending (KASIR-F17-302). */
+export const TWO_FACTOR_UNLOCKED_ACTIONS = new Set(['ACC-NAV-2FA', 'SHELL-ACCOUNT-MENU', 'SHELL-LOGOUT']);
+
+/** True when navigation, account tabs, or quick search must stay locked until Owner 2FA is enabled. */
+export function isLockedForTwoFactor(twoFactorRequired: boolean, action: string): boolean {
+    return twoFactorRequired && !TWO_FACTOR_UNLOCKED_ACTIONS.has(action);
+}
