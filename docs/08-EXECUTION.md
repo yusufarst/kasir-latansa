@@ -52,7 +52,7 @@ This file is authoritative for slice order, checkpoints, blockers, scope cuts, t
 | B-06 | D-08 answered: release authorization, and Concurrent builds = 1 approved | First release | The release PR waits; production is unchanged |
 | B-07 | Real scanners, thermal printer and counter device | VS14 | Hardware readiness not claimed (G-11) |
 | B-08 | Go-live data: user list, product list with prices, opening stock (D-07) | Go-live day | Go-live slips or starts with a partial catalog plus quick registration |
-| B-09 | Owner decisions D-02…D-09 and the 2FA part of D-10 ([01 §7](01-PRODUCT.md#7-owner-decisions)); D-01 (costing on) and the logo part of D-10 were decided 2026-12-05 | Their "needed by" | Build defaults stay; reported as pending |
+| B-09 | **Closed 2026-12-13 (commit `3d44140`).** Owner decisions D-02…D-10 and A-7 decided and recorded in [01 §7.1](01-PRODUCT.md#71-decision-register-owner-decisions-2026-12-13); D-01 (costing on) and the logo part of D-10 were decided 2026-12-05 | Their "needed by" | Closed |
 | B-10 | Off-server backup destination, one provider shared with Latansa Jogja (D-09) | Go-live | Gap reported; weekly manual download meanwhile |
 | B-11 | **Closed 2026-12-05.** Latansa Jogja adopted COMMON-STANDARD 1.4.0: it states the version and recorded the same SHA-256 (it had adopted 1.3.0 earlier that day, after its final read-only comparison against 1.2.1). It re-adopted 1.4.1 the same day (§8) ([§15](../COMMON-STANDARD.md#15-reconciliation-record-and-change-log)) | First release of either app | Closed; the shared server settings are still re-checked before the release |
 

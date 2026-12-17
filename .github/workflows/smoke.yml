@@ -1,9 +1,11 @@
 # Post-deploy smoke (COMMON-STANDARD §12.4 step 5; docs/07 §2, §5; docs/06 G-07, G-08). Runs when a
 # release pull request lands on main (deploy/** changed) or manually. Read-only: scripts/smoke.sh edge
-# waits for the deployment (15 minutes at most), checks the public edge and, unless HTTP Basic Auth
-# restricts the app (pre-acceptance), the application. Under Basic Auth the application checks are
-# NOT VERIFIED here: the authenticated server-side smoke verifies them (docs/07 §5), so no credential is
-# ever stored in GitHub. The post-deployment `kasir:integrity` result is read from the Coolify deploy log.
+# waits for the deployment within one shared 15-minute deadline, checks the public edge and, unless HTTP
+# Basic Auth restricts the app (pre-acceptance), the application. Under Basic Auth /version and the
+# application checks are NOT VERIFIED here: the authenticated server-side smoke verifies them (docs/07 §5),
+# so no credential is ever stored in GitHub. G-08 auto-detects Latansa Jogja on /up (200 healthy, 401 with
+# WWW-Authenticate: Basic restricted at edge, 5xx/timeout/unresponsive host fails). The post-deployment
+# `kasir:integrity` result is read from the Coolify deploy log.
 name: smoke
 
 on:
@@ -22,9 +24,6 @@ concurrency:
 env:
   APP_URL: https://kasir.latansajogja.co.id
   SIBLING_UP: https://app.latansajogja.co.id/up
-  # Deployment-first (COMMON-STANDARD §0.2): Kasir is deployed before Latansa Jogja. Set to 'true' in the
-  # pull request that records Latansa Jogja's first deployment; until then G-08 has no baseline to check.
-  SIBLING_DEPLOYED: 'false'
 
 jobs:
   smoke:
@@ -39,19 +38,18 @@ jobs:
       - name: Released version from deploy/Dockerfile
         id: release
         run: |
+          set -euo pipefail
           ref=$(sed -nE 's/^FROM[[:space:]]+([^[:space:]]+).*/\1/p' deploy/Dockerfile | head -1)
+          # imagetools prints indented JSON ("key": "value"): read the label as JSON, never as text (KSR-18).
           version=$(docker buildx imagetools inspect "$ref" --format '{{json .Image}}' \
-            | sed -nE 's/.*"org.opencontainers.image.revision":"([0-9a-f]{40})".*/\1/p')
-          [ -n "$version" ] || { echo "::error::cannot read the revision label of $ref (is the GHCR package public? docs/07 G3)"; exit 1; }
+            | jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' || true)
+          [[ "$version" =~ ^[0-9a-f]{40}$ ]] || version=""
+          [ -n "$version" ] || { echo "::error::cannot read the revision label of $ref (label missing/unreadable, or the GHCR package is not public: docs/07 G3)"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Released: $version ($ref)"
 
       - name: Sibling baseline (G-08)
-        if: env.SIBLING_DEPLOYED == 'true'
-        run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SIBLING_UP")
-          echo "Latansa Jogja /up: $code"
-          [ "$code" = 200 ] || { echo "::error::Latansa Jogja /up answered $code"; exit 1; }
+        run: sh scripts/smoke.sh sibling
 
       - name: Edge and app checks (G-07)
         env:
@@ -60,13 +58,5 @@ jobs:
         run: sh scripts/smoke.sh edge
 
       - name: Sibling still healthy (G-08)
-        if: always() && env.SIBLING_DEPLOYED == 'true'
-        run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SIBLING_UP")
-          echo "Latansa Jogja /up: $code"
-          [ "$code" = 200 ] || { echo "::error::Latansa Jogja /up answered $code after the release"; exit 1; }
-
-      - name: Sibling not deployed yet
-        if: env.SIBLING_DEPLOYED != 'true'
-        run: |
-          echo "::notice::G-08 skipped: Latansa Jogja is not deployed yet (deployment-first, COMMON-STANDARD §0.2)."
+        if: always()
+        run: sh scripts/smoke.sh sibling

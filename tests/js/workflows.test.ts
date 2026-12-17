@@ -1,11 +1,14 @@
 // KASIR-NEW-06: no job that holds a write token runs third-party code (npm, npx, composer, Playwright,
 // setup-node and the like); a job that does is read-only. Checked over every workflow, with a small reader for
 // the indentation-based job and permissions blocks GitHub Actions uses (no YAML library in the project).
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const root = new URL('../../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const dir = join(root, '.github/workflows');
 
 const THIRD_PARTY = /\b(npm|npx|yarn|pnpm|composer|pip|playwright)\b|actions\/setup-node|shivammathur\/setup-php/;
@@ -127,5 +130,210 @@ describe('workflow tokens (KASIR-NEW-06)', () => {
             ['permissions: read-all', 'jobs:', '  build:', '    steps:', '      - run: npm ci', ''].join('\n'),
         );
         expect(writes(good.jobs[0].permissions ?? good.top)).toBe(false);
+    });
+});
+
+describe('smoke and release revision extraction (KASIR-F17-001)', () => {
+    const files = readdirSync(dir).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'));
+    const jqFilter = '.config.Labels["org.opencontainers.image.revision"] // empty';
+
+    it.each(files)('%s: never uses the spaceless sed revision pattern', (file) => {
+        const text = readFileSync(join(dir, file), 'utf8');
+        expect(text).not.toContain('"org.opencontainers.image.revision":"');
+    });
+
+    it('smoke.yml and release.yml read the revision label with jq and validate 40 hex', () => {
+        for (const file of ['smoke.yml', 'release.yml']) {
+            const text = readFileSync(join(dir, file), 'utf8');
+            expect(text).toContain(`jq -r '${jqFilter}'`);
+            expect(text).toContain('^[0-9a-f]{40}$');
+            expect(text).not.toMatch(/sed\b[^\n]*org\\?\.opencontainers\\?\.image\\?\.revision/);
+        }
+    });
+
+    it('extracts revision from indented and compact JSON without reading history LABEL entries', () => {
+        const expectedSha = 'a0e1f710123456789abcdef0123456789abcdef0';
+        const decoySha = '1111111111111111111111111111111111111111';
+        const payload = {
+            history: [{ created_by: `LABEL org.opencontainers.image.revision=${decoySha}` }],
+            config: {
+                Labels: {
+                    'org.opencontainers.image.revision': expectedSha,
+                },
+            },
+        };
+
+        const indentedOut = execFileSync('jq', ['-r', jqFilter], {
+            input: JSON.stringify(payload, null, 2),
+            encoding: 'utf8',
+        }).trim();
+        expect(indentedOut).toBe(expectedSha);
+
+        const compactOut = execFileSync('jq', ['-r', jqFilter], {
+            input: JSON.stringify(payload),
+            encoding: 'utf8',
+        }).trim();
+        expect(compactOut).toBe(expectedSha);
+
+        const missingOut = execFileSync('jq', ['-r', jqFilter], {
+            input: JSON.stringify({
+                history: [{ created_by: `LABEL org.opencontainers.image.revision=${decoySha}` }],
+                config: { Labels: {} },
+            }),
+            encoding: 'utf8',
+        }).trim();
+        expect(missingOut).toBe('');
+    });
+});
+
+function withStubBin(fn: (env: NodeJS.ProcessEnv) => void): void {
+    const tmpBin = mkdtempSync(join(tmpdir(), 'kasir-smoke-test-'));
+    try {
+        const curlStub = [
+            '#!/bin/sh',
+            'hdr=""',
+            'fmt=""',
+            'url=""',
+            'while [ "$#" -gt 0 ]; do',
+            '  case "$1" in',
+            '    -D) hdr="$2"; shift 2 ;;',
+            '    -w) fmt="$2"; shift 2 ;;',
+            '    -o|-K|--max-time|--connect-to) shift 2 ;;',
+            '    *) url="$1"; shift ;;',
+            '  esac',
+            'done',
+            'if [ -n "$hdr" ] && [ -n "${STUB_HDR:-}" ]; then',
+            '  printf "%s\\r\\n" "$STUB_HDR" > "$hdr"',
+            'fi',
+            'case "$url" in',
+            '  http://*)',
+            '    if [ "$fmt" = "%{http_code} %{redirect_url}" ]; then',
+            '      printf "301 %s" "${STUB_REDIRECT:-https://kasir.latansajogja.co.id/}"',
+            '    fi',
+            '    ;;',
+            '  *)',
+            '    case "$fmt" in',
+            '      "%{http_code}") printf "%s" "${STUB_CODE:-200}" ;;',
+            '      "%{redirect_url}") printf "%s" "${STUB_REDIRECT:-}" ;;',
+            '    esac',
+            '    ;;',
+            'esac',
+            '[ "${STUB_CURL_EXIT:-0}" -eq 0 ]',
+            '',
+        ].join('\n');
+        const opensslStub = [
+            '#!/bin/sh',
+            'for arg in "$@"; do',
+            '  if [ "$arg" = "x509" ]; then',
+            '    echo "notAfter=Dec 31 23:59:59 2099 GMT"',
+            '    exit 0',
+            '  fi',
+            'done',
+            'exit 0',
+            '',
+        ].join('\n');
+        writeFileSync(join(tmpBin, 'curl'), curlStub, 'utf8');
+        writeFileSync(join(tmpBin, 'openssl'), opensslStub, 'utf8');
+        chmodSync(join(tmpBin, 'curl'), 0o755);
+        chmodSync(join(tmpBin, 'openssl'), 0o755);
+        fn({ ...process.env, PATH: `${tmpBin}:${process.env.PATH ?? ''}` });
+    } finally {
+        rmSync(tmpBin, { recursive: true, force: true });
+    }
+}
+
+describe('sibling G-08 and smoke deadline (KASIR-F17-002, KASIR-F17-003, KASIR-F17-004)', () => {
+    it('smoke.yml removes SIBLING_DEPLOYED=false and delegates G-08 to smoke.sh sibling', () => {
+        const smokeYml = readFileSync(join(dir, 'smoke.yml'), 'utf8');
+        expect(smokeYml).not.toContain('SIBLING_DEPLOYED');
+        expect(smokeYml).toContain('sh scripts/smoke.sh sibling');
+    });
+
+    it('scripts/smoke.sh uses a single shared deadline without resetting waited', () => {
+        const smokeSh = readFileSync(join(root, 'scripts/smoke.sh'), 'utf8');
+        expect(smokeSh).toContain('deadline=$(( $(date +%s) + wait ))');
+        expect(smokeSh).not.toContain('waited=0');
+    });
+
+    it('smoke.sh sibling accepts 200 and 401+Basic, and rejects 401 without Basic, 503, and timeout', () => {
+        withStubBin((baseEnv) => {
+            const ok200 = execFileSync('sh', ['scripts/smoke.sh', 'sibling'], {
+                cwd: root,
+                env: { ...baseEnv, STUB_CODE: '200' },
+                encoding: 'utf8',
+            });
+            expect(ok200).toContain('PASS G-08');
+
+            const okBasic = execFileSync('sh', ['scripts/smoke.sh', 'sibling'], {
+                cwd: root,
+                env: { ...baseEnv, STUB_CODE: '401', STUB_HDR: 'WWW-Authenticate: Basic realm="Latansa"' },
+                encoding: 'utf8',
+            });
+            expect(okBasic).toContain('PASS G-08 edge');
+            expect(okBasic).toContain('NOT VERIFIED');
+
+            for (const envCase of [
+                { STUB_CODE: '401', STUB_HDR: '' },
+                { STUB_CODE: '503', STUB_HDR: '' },
+                { STUB_CODE: '000', STUB_HDR: '', STUB_CURL_EXIT: '28' },
+            ]) {
+                let failed = false;
+                try {
+                    execFileSync('sh', ['scripts/smoke.sh', 'sibling'], {
+                        cwd: root,
+                        env: { ...baseEnv, ...envCase },
+                        encoding: 'utf8',
+                    });
+                } catch (err) {
+                    failed = true;
+                    const out = String((err as { stdout?: string; stderr?: string }).stdout ?? '');
+                    expect(out).toContain('FAIL G-08');
+                }
+                expect(failed).toBe(true);
+            }
+        });
+    });
+
+    it('smoke.sh edge reports /version NOT VERIFIED under Basic Auth and enforces one deadline on 503', () => {
+        withStubBin((baseEnv) => {
+            const edgeBasic = execFileSync('sh', ['scripts/smoke.sh', 'edge'], {
+                cwd: root,
+                env: {
+                    ...baseEnv,
+                    STUB_CODE: '401',
+                    STUB_HDR: 'WWW-Authenticate: Basic realm="Latansa"',
+                    SMOKE_WAIT: '0',
+                },
+                encoding: 'utf8',
+            });
+            expect(edgeBasic).toContain('NOT VERIFIED: /version');
+            expect(edgeBasic).toContain(
+                'smoke edge: passed (edge only; /version NOT VERIFIED while Basic Auth is active)',
+            );
+
+            const started = Date.now();
+            let failed = false;
+            let output = '';
+            try {
+                execFileSync('sh', ['scripts/smoke.sh', 'edge'], {
+                    cwd: root,
+                    env: {
+                        ...baseEnv,
+                        STUB_CODE: '503',
+                        STUB_HDR: '',
+                        SMOKE_WAIT: '1',
+                        EXPECT_VERSION: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                    },
+                    encoding: 'utf8',
+                });
+            } catch (err) {
+                failed = true;
+                output = String((err as { stdout?: string }).stdout ?? '');
+            }
+            const elapsedMs = Date.now() - started;
+            expect(failed).toBe(true);
+            expect(output).toContain('smoke edge: FAILED');
+            expect(elapsedMs).toBeLessThan(10000);
+        });
     });
 });
