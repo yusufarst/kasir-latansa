@@ -64,3 +64,13 @@ export function returnAmount(line: ReturnableLine, qtyMilli: number): number {
 export function defaultRestock(reason: ReturnReason | null, trackStock: boolean): boolean {
     return trackStock && reason !== 'rusak';
 }
+
+/**
+ * Validates an internal /sales/... path from ?return_to= after opening a shift (KASIR-F17-306),
+ * rejecting external origins, protocol-relative URLs, or unexpected paths.
+ */
+export function safeSalesReturnPath(search: string): string | null {
+    const raw = new URLSearchParams(search).get('return_to');
+    if (!raw) return null;
+    return /^\/sales\/[A-Za-z0-9_-]+(?:\/return)?$/.test(raw) ? raw : null;
+}

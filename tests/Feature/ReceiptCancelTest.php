@@ -234,6 +234,28 @@ describe('FT-INV-01 supplier return (KASIR-GAP-002)', function () {
         $elsewhere = rcReceive([[$this->pulpen, 5, 3_000]], $this->other);
         $this->actingAs($this->admin)->get("/stock/issue?receipt=$tb")->assertOk()->assertInertia(fn (Assert $p) => $p->where('receipt', $tb)->where('reasons', fn ($r) => collect($r)->contains('retur_pemasok')));
         $this->actingAs($this->admin)->get("/stock/issue?receipt=$elsewhere")->assertOk()->assertInertia(fn (Assert $p) => $p->where('receipt', null));
-        $this->actingAs($this->admin)->get("/stock/documents/$tb")->assertInertia(fn (Assert $p) => $p->where('can.supplierReturn', true)->where('can.cancel', true)->where('approvers', fn ($a) => count($a) === 1));
+        $this->actingAs($this->admin)->get("/stock/documents/$tb")->assertInertia(fn (Assert $p) => $p->where('can.supplierReturn', true)->where('can.cancel', true)->where('can.cancelDirect', false)->where('can.cancelReason', null)->where('approvers', fn ($a) => count($a) === 1));
+    });
+
+    it('exposes cancelReason and skips approvers on show when a receipt already has outgoing stock (KASIR-F17-303)', function () {
+        $tb = rcReceive([[$this->pulpen, 5, 3_000]]);
+        $this->actingAs($this->admin)->postJson('/stock/issue', ['client_uuid' => (string) Str::uuid(), 'reason' => 'rusak', 'lines' => [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 1000]]])->assertOk();
+
+        $this->actingAs($this->admin)->get("/stock/documents/$tb")->assertOk()->assertInertia(fn (Assert $p) => $p
+            ->where('can.cancel', false)
+            ->where('can.cancelDirect', false)
+            ->where('can.cancelReason', fn ($r) => is_string($r) && str_contains($r, 'sudah mengalami mutasi keluar'))
+            ->where('approvers', []));
+    });
+
+    it('marks cancelDirect false even when no Owner has set an approval PIN yet (KASIR-F17-304)', function () {
+        $this->owner->forceFill(['approval_pin_hash' => null])->save();
+        $tb = rcReceive([[$this->pulpen, 5, 3_000]]);
+
+        $this->actingAs($this->admin)->get("/stock/documents/$tb")->assertOk()->assertInertia(fn (Assert $p) => $p
+            ->where('can.cancel', true)
+            ->where('can.cancelDirect', false)
+            ->where('can.cancelReason', null)
+            ->where('approvers', []));
     });
 });

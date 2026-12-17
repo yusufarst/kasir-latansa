@@ -7,6 +7,7 @@ import {
     PanelLeftClose,
     PanelLeftOpen,
     Search,
+    ShieldCheck,
     WifiOff,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -42,6 +43,9 @@ import { useCan } from '@/lib/permissions';
 import { isCommitInFlight, openPalette } from '@/lib/shell';
 import { cn } from '@/lib/utils';
 import { logout } from '@/routes';
+import { show as twoFactorShow } from '@/routes/two-factor';
+
+const TWO_FACTOR_LOCK_REASON = 'Aktifkan verifikasi dua langkah di halaman Keamanan dulu.';
 
 export type AppShellProps = {
     children: ReactNode;
@@ -68,7 +72,7 @@ function currentPath(url: string): string {
  */
 export function AppShell({ children, title, task = false, rail = false, chip }: AppShellProps) {
     const page = usePage();
-    const { auth, sidebarOpen, ownShift } = page.props;
+    const { auth, sidebarOpen, ownShift, twoFactorRequired } = page.props;
     const can = useCan();
     const isPhone = useIsPhone();
     const isWide = useIsWide();
@@ -132,11 +136,17 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                 </div>
 
                 <div className={cn('px-3 pb-2', !expanded && 'flex justify-center px-0')}>
-                    <SearchTrigger compact={!expanded} />
+                    <SearchTrigger compact={!expanded} disabled={twoFactorRequired} />
                 </div>
 
                 <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Menu">
-                    <NavGroups entries={entries} path={path} search={search} compact={!expanded} />
+                    <NavGroups
+                        entries={entries}
+                        path={path}
+                        search={search}
+                        compact={!expanded}
+                        locked={twoFactorRequired}
+                    />
                 </nav>
 
                 {isWide && !rail && !expanded && (
@@ -144,7 +154,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                         <SidebarToggle expanded={false} onClick={toggleSidebar} />
                     </div>
                 )}
-                {path !== '/pos' && (
+                {!twoFactorRequired && path !== '/pos' && (
                     <div className={cn('px-3 pb-2', !expanded && 'flex justify-center px-0')}>
                         <ShiftChip rail={!expanded} />
                     </div>
@@ -175,14 +185,21 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                             <span className="block truncate text-base font-semibold">{title}</span>
                         )}
                     </div>
-                    <ShiftChip className="mr-1" />
+                    {!twoFactorRequired && <ShiftChip className="mr-1" />}
                     {chip}
                     <button
                         type="button"
                         data-action="CMDK-OPEN"
                         aria-label="Cari"
+                        disabled={twoFactorRequired}
+                        title={twoFactorRequired ? TWO_FACTOR_LOCK_REASON : undefined}
                         onClick={openPalette}
-                        className="inline-flex size-11 items-center justify-center rounded-md [@media(hover:hover)]:hover:bg-accent"
+                        className={cn(
+                            'inline-flex size-11 items-center justify-center rounded-md',
+                            twoFactorRequired
+                                ? 'cursor-not-allowed text-muted-foreground opacity-50'
+                                : '[@media(hover:hover)]:hover:bg-accent',
+                        )}
                     >
                         <Search className="size-5" />
                     </button>
@@ -224,18 +241,31 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                                 const active = isEntryActive(path, e);
                                 return (
                                     <li key={e.action}>
-                                        <Link
-                                            href={e.href}
-                                            data-action="SHELL-BOTTOM-NAV"
-                                            aria-current={active ? 'page' : undefined}
-                                            className={cn(
-                                                'flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-4 font-medium',
-                                                active ? 'text-primary' : 'text-muted-foreground',
-                                            )}
-                                        >
-                                            <e.icon className="size-5" aria-hidden />
-                                            {e.label}
-                                        </Link>
+                                        {twoFactorRequired ? (
+                                            <button
+                                                type="button"
+                                                disabled
+                                                data-action="SHELL-BOTTOM-NAV"
+                                                title={TWO_FACTOR_LOCK_REASON}
+                                                className="flex h-14 w-full cursor-not-allowed flex-col items-center justify-center gap-0.5 text-[11px] leading-4 font-medium text-muted-foreground opacity-50"
+                                            >
+                                                <e.icon className="size-5" aria-hidden />
+                                                {e.label}
+                                            </button>
+                                        ) : (
+                                            <Link
+                                                href={e.href}
+                                                data-action="SHELL-BOTTOM-NAV"
+                                                aria-current={active ? 'page' : undefined}
+                                                className={cn(
+                                                    'flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-4 font-medium',
+                                                    active ? 'text-primary' : 'text-muted-foreground',
+                                                )}
+                                            >
+                                                <e.icon className="size-5" aria-hidden />
+                                                {e.label}
+                                            </Link>
+                                        )}
                                     </li>
                                 );
                             })}
@@ -264,7 +294,13 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                         <BrandLockup />
                     </div>
                     <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Menu">
-                        <NavGroups entries={entries} path={path} search={search} compact={false} />
+                        <NavGroups
+                            entries={entries}
+                            path={path}
+                            search={search}
+                            compact={false}
+                            locked={twoFactorRequired}
+                        />
                     </nav>
                     <div className="pb-safe border-t border-sidebar-border p-2">
                         <AccountMenu compact={false} />
@@ -272,7 +308,7 @@ export function AppShell({ children, title, task = false, rail = false, chip }: 
                 </SheetContent>
             </Sheet>
 
-            <CashMovementHost shiftId={ownShift?.status === 'OPEN' ? ownShift.id : null} />
+            {!twoFactorRequired && <CashMovementHost shiftId={ownShift?.status === 'OPEN' ? ownShift.id : null} />}
             <CommandPalette />
             <Toaster />
         </div>
@@ -300,37 +336,61 @@ function SidebarToggle({ expanded, onClick }: { expanded: boolean; onClick: () =
     );
 }
 
-function SearchTrigger({ compact }: { compact: boolean }) {
+function SearchTrigger({ compact, disabled }: { compact: boolean; disabled: boolean }) {
     const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+    const tip = disabled ? TWO_FACTOR_LOCK_REASON : `Cari… (${isMac ? '⌘K' : 'Ctrl K'})`;
     if (compact) {
         return (
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <button
-                        type="button"
-                        data-action="CMDK-OPEN"
-                        aria-label="Cari…"
-                        onClick={openPalette}
-                        className="inline-flex size-10 items-center justify-center rounded-md text-muted-foreground [@media(hover:hover)]:hover:bg-sidebar-accent"
-                    >
-                        <Search className="size-4" />
-                    </button>
+                    <span className="inline-flex">
+                        <button
+                            type="button"
+                            data-action="CMDK-OPEN"
+                            aria-label="Cari…"
+                            disabled={disabled}
+                            title={disabled ? TWO_FACTOR_LOCK_REASON : undefined}
+                            onClick={openPalette}
+                            className={cn(
+                                'inline-flex size-10 items-center justify-center rounded-md text-muted-foreground',
+                                disabled
+                                    ? 'cursor-not-allowed opacity-50'
+                                    : '[@media(hover:hover)]:hover:bg-sidebar-accent',
+                            )}
+                        >
+                            <Search className="size-4" />
+                        </button>
+                    </span>
                 </TooltipTrigger>
-                <TooltipContent side="right">Cari… ({isMac ? '⌘K' : 'Ctrl K'})</TooltipContent>
+                <TooltipContent side="right">{tip}</TooltipContent>
             </Tooltip>
         );
     }
-    return (
+    const trigger = (
         <button
             type="button"
             data-action="CMDK-OPEN"
+            disabled={disabled}
+            title={disabled ? TWO_FACTOR_LOCK_REASON : undefined}
             onClick={openPalette}
-            className="flex h-9 w-full items-center gap-2 rounded-md border border-sidebar-border bg-background px-3 text-sm text-muted-foreground transition-[border-color] duration-[var(--dur-fast)] [@media(hover:hover)]:hover:border-input"
+            className={cn(
+                'flex h-9 w-full items-center gap-2 rounded-md border border-sidebar-border bg-background px-3 text-sm text-muted-foreground transition-[border-color] duration-[var(--dur-fast)]',
+                disabled ? 'cursor-not-allowed opacity-50' : '[@media(hover:hover)]:hover:border-input',
+            )}
         >
             <Search className="size-4" aria-hidden />
             <span className="flex-1 text-left">Cari…</span>
             <kbd className="rounded-sm border px-1.5 text-[11px] leading-4 font-medium">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
+    );
+    if (!disabled) return trigger;
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <span className="block w-full">{trigger}</span>
+            </TooltipTrigger>
+            <TooltipContent side="right">{TWO_FACTOR_LOCK_REASON}</TooltipContent>
+        </Tooltip>
     );
 }
 
@@ -339,11 +399,13 @@ function NavGroups({
     path,
     search,
     compact,
+    locked,
 }: {
     entries: NavEntry[];
     path: string;
     search: string;
     compact: boolean;
+    locked: boolean;
 }) {
     const sections = (['utama', 'jual', 'stok', 'kelola'] as NavSection[])
         .map((s) => ({ key: s, items: entries.filter((e) => e.section === s) }))
@@ -362,9 +424,9 @@ function NavGroups({
                         {section.items.map((entry) => (
                             <li key={entry.action} className={cn(compact && 'w-10')}>
                                 {compact ? (
-                                    <RailItem entry={entry} path={path} search={search} />
+                                    <RailItem entry={entry} path={path} search={search} locked={locked} />
                                 ) : (
-                                    <SidebarItem entry={entry} path={path} search={search} />
+                                    <SidebarItem entry={entry} path={path} search={search} locked={locked} />
                                 )}
                             </li>
                         ))}
@@ -380,12 +442,44 @@ function useVisibleSubs(entry: NavEntry) {
     return (entry.subs ?? []).filter((s) => can(s.perm));
 }
 
-function SidebarItem({ entry, path, search }: { entry: NavEntry; path: string; search: string }) {
+function SidebarItem({
+    entry,
+    path,
+    search,
+    locked,
+}: {
+    entry: NavEntry;
+    path: string;
+    search: string;
+    locked: boolean;
+}) {
     const subs = useVisibleSubs(entry);
     const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s, search));
     const [open, setOpen] = useState(active);
     const rowBase =
         'flex h-11 w-full items-center gap-2 rounded-md px-2 text-sm md:h-[34px] transition-[background-color,color] duration-[var(--dur-fast)]';
+
+    if (locked) {
+        return (
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <span className="block w-full">
+                        <button
+                            type="button"
+                            disabled
+                            data-action={entry.action}
+                            title={TWO_FACTOR_LOCK_REASON}
+                            className={cn(rowBase, 'cursor-not-allowed text-muted-foreground opacity-50')}
+                        >
+                            <entry.icon className="size-4 shrink-0" aria-hidden />
+                            <span className="truncate">{entry.label}</span>
+                        </button>
+                    </span>
+                </TooltipTrigger>
+                <TooltipContent side="right">{`${entry.label} — ${TWO_FACTOR_LOCK_REASON}`}</TooltipContent>
+            </Tooltip>
+        );
+    }
 
     if (subs.length === 0) {
         return (
@@ -464,13 +558,35 @@ function SidebarItem({ entry, path, search }: { entry: NavEntry; path: string; s
     );
 }
 
-function RailItem({ entry, path, search }: { entry: NavEntry; path: string; search: string }) {
+function RailItem({ entry, path, search, locked }: { entry: NavEntry; path: string; search: string; locked: boolean }) {
     const subs = useVisibleSubs(entry);
     const active = isEntryActive(path, entry) || subs.some((s) => isSubActive(path, s, search));
     const cls = cn(
         'inline-flex size-10 items-center justify-center rounded-md transition-[background-color,color] duration-[var(--dur-fast)]',
         active ? 'bg-sidebar-primary text-sidebar-primary-foreground' : '[@media(hover:hover)]:hover:bg-sidebar-accent',
     );
+
+    if (locked) {
+        return (
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <span className="inline-flex">
+                        <button
+                            type="button"
+                            disabled
+                            data-action={entry.action}
+                            aria-label={entry.label}
+                            title={TWO_FACTOR_LOCK_REASON}
+                            className="inline-flex size-10 cursor-not-allowed items-center justify-center rounded-md text-muted-foreground opacity-50"
+                        >
+                            <entry.icon className="size-4" aria-hidden />
+                        </button>
+                    </span>
+                </TooltipTrigger>
+                <TooltipContent side="right">{`${entry.label} — ${TWO_FACTOR_LOCK_REASON}`}</TooltipContent>
+            </Tooltip>
+        );
+    }
 
     if (subs.length === 0) {
         return (
@@ -517,7 +633,7 @@ function RailItem({ entry, path, search }: { entry: NavEntry; path: string; sear
 }
 
 function AccountMenu({ compact }: { compact: boolean }) {
-    const { auth } = usePage().props;
+    const { auth, twoFactorRequired } = usePage().props;
     const can = useCan();
     const user = auth.user;
     if (!user) return null;
@@ -561,16 +677,36 @@ function AccountMenu({ compact }: { compact: boolean }) {
                     </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                {twoFactorRequired && (
+                    <DropdownMenuItem asChild>
+                        <Link href={twoFactorShow.url()} data-action="ACC-NAV-2FA">
+                            <ShieldCheck className="size-4" aria-hidden />
+                            Keamanan
+                        </Link>
+                    </DropdownMenuItem>
+                )}
                 {accountLinks()
                     .filter((l) => can(l.perm))
-                    .map((l) => (
-                        <DropdownMenuItem key={l.action} asChild>
-                            <Link href={l.href} data-action={l.action}>
+                    .map((l) =>
+                        twoFactorRequired ? (
+                            <DropdownMenuItem
+                                key={l.action}
+                                disabled
+                                data-action={l.action}
+                                title={TWO_FACTOR_LOCK_REASON}
+                            >
                                 <l.icon className="size-4" aria-hidden />
                                 {l.label}
-                            </Link>
-                        </DropdownMenuItem>
-                    ))}
+                            </DropdownMenuItem>
+                        ) : (
+                            <DropdownMenuItem key={l.action} asChild>
+                                <Link href={l.href} data-action={l.action}>
+                                    <l.icon className="size-4" aria-hidden />
+                                    {l.label}
+                                </Link>
+                            </DropdownMenuItem>
+                        ),
+                    )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                     data-action="SHELL-LOGOUT"

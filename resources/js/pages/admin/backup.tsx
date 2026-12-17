@@ -77,12 +77,20 @@ export default function Backup({ status, history, active, recovery }: Props) {
     const visiting = useVisiting();
     const errors = usePage().props.errors as Record<string, string | undefined>;
     const [fsa] = useState(() => findSavePicker() !== null);
+    const [recoveryRefreshedAt, setRecoveryRefreshedAt] = useState<string>(() => new Date().toISOString());
     const fileInput = useRef<HTMLInputElement>(null);
     const checking = useRef<Run | null>(null);
     const form = useForm({ client_uuid: '' });
     const uuid = useRef('');
 
     const reload = useCallback(() => router.reload({ only: ONLY }), []);
+    const refreshRecovery = useCallback((onDone?: () => void) => {
+        router.reload({
+            only: ['recovery'],
+            onSuccess: () => setRecoveryRefreshedAt(new Date().toISOString()),
+            onFinish: () => onDone?.(),
+        });
+    }, []);
     const copy = useCopy(reload);
     useFinishedToast(active, history.data);
 
@@ -94,7 +102,11 @@ export default function Backup({ status, history, active, recovery }: Props) {
         const timer = window.setInterval(() => {
             if (document.hidden || inFlight) return;
             inFlight = true;
-            router.reload({ only: ONLY, onFinish: () => (inFlight = false) });
+            router.reload({
+                only: ONLY,
+                onSuccess: () => setRecoveryRefreshedAt(new Date().toISOString()),
+                onFinish: () => (inFlight = false),
+            });
         }, POLL_MS);
         return () => window.clearInterval(timer);
     }, [polling]);
@@ -151,6 +163,8 @@ export default function Backup({ status, history, active, recovery }: Props) {
                         <RecoveryStart
                             recovery={recovery}
                             blocked={active !== null ? 'Backup sedang berjalan. Tunggu sampai selesai.' : null}
+                            refreshedAt={recoveryRefreshedAt}
+                            onOpenRefresh={refreshRecovery}
                         />
                     </div>
                 }

@@ -82,6 +82,12 @@
     @foreach ($s['noncash'] as $p)
         <div class="row"><span>{{ $p['method'] }}</span><span>{{ $fmt($p['amount']) }}</span></div>
     @endforeach
-    <div class="tools"><button type="button" onclick="window.print()">Cetak</button></div>
+    {{-- PRINT-MANUAL: only when this view is opened on its own, never inside the print iframe. --}}
+    <div class="tools" id="tools" hidden>
+        <button type="button" data-action="PRINT-MANUAL" onclick="window.print()">Cetak</button>
+    </div>
+    <script>
+        if (window.top === window) document.getElementById('tools').hidden = false;
+    </script>
 </body>
 </html>

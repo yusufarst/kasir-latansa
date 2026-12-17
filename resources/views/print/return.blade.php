@@ -58,6 +58,12 @@
     <hr>
     <div class="row b"><span>Uang dikembalikan</span><span>{{ $fmt((int) $return->refund_amount) }}</span></div>
     <div class="row"><span>Metode</span><span>{{ $return->refund_method_name }}</span></div>
-    <div class="tools"><button type="button" onclick="window.print()">Cetak</button></div>
+    {{-- PRINT-MANUAL: only when this view is opened on its own, never inside the print iframe. --}}
+    <div class="tools" id="tools" hidden>
+        <button type="button" data-action="PRINT-MANUAL" onclick="window.print()">Cetak</button>
+    </div>
+    <script>
+        if (window.top === window) document.getElementById('tools').hidden = false;
+    </script>
 </body>
 </html>

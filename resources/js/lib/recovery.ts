@@ -219,13 +219,31 @@ export const DOC_TYPE_LABELS: Record<string, string> = {
 export const NUMBERING_NOTE: Record<NumberingResult['register'], string> = {
     ok: 'Nomor dokumen aman: tidak ada nomor yang terpakai dua kali.',
     missing:
-        'Catatan nomor di server tidak ada, jadi penomoran dikunci sampai operator menyelesaikan rekonsiliasi nomor dari kertas.',
+        'Catatan nomor di server tidak ada, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor (wajar pada instalasi yang belum pernah menerbitkan nomor dokumen) lalu menjalankan kasir:numbering-floor --unblock.',
     unreadable:
-        'Catatan nomor di server tidak terbaca, jadi penomoran dikunci sampai operator menyelesaikan rekonsiliasi nomor dari kertas.',
-    older: 'Catatan nomor di server lebih lama dari backup, jadi penomoran dikunci sampai operator menyelesaikan rekonsiliasi nomor dari kertas.',
+        'Catatan nomor di server tidak terbaca, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor dan menjalankan kasir:numbering-floor --unblock.',
+    older:
+        'Catatan nomor di server lebih lama dari backup, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor dan menjalankan kasir:numbering-floor --unblock.',
     unmapped:
-        'Catatan nomor menyebut outlet yang tidak ada di backup tanpa kode outletnya, jadi penomoran dikunci sampai operator menyelesaikan rekonsiliasi nomor dari kertas.',
+        'Catatan nomor menyebut outlet yang tidak ada di backup tanpa kode outletnya, jadi penomoran dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor {kode} --no-outlet dan menjalankan kasir:numbering-floor --unblock.',
 };
+
+const DRILL_NUMBERING_NOTE: Record<Exclude<NumberingResult['register'], 'ok'>, string> = {
+    missing:
+        'Pada uji ini data live tidak dikunci. Catatan nomor di server belum ada — ini wajar pada instalasi yang belum pernah menerbitkan nomor dokumen. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dari catatan kertas dengan kasir:numbering-floor lalu menjalankan kasir:numbering-floor --unblock.',
+    unreadable:
+        'Pada uji ini data live tidak dikunci. Catatan nomor di server tidak terbaca. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor lalu menjalankan kasir:numbering-floor --unblock.',
+    older:
+        'Pada uji ini data live tidak dikunci. Catatan nomor di server lebih lama dari backup. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor lalu menjalankan kasir:numbering-floor --unblock.',
+    unmapped:
+        'Pada uji ini data live tidak dikunci. Catatan nomor menyebut outlet yang tidak ada di backup tanpa kode outletnya. Jika pemulihan sungguhan dijalankan pada kondisi yang sama, penomoran di database pulihan akan dikunci sampai operator menyetel lantai nomor dengan kasir:numbering-floor {kode} --no-outlet lalu menjalankan kasir:numbering-floor --unblock.',
+};
+
+/** Numbering outcome copy distinguished by mode so a drill never implies live numbering was locked (KASIR-F17-005). */
+export function numberingNote(register: NumberingResult['register'], mode: Mode): string {
+    if (register === 'ok') return NUMBERING_NOTE.ok;
+    return mode === 'drill' ? DRILL_NUMBERING_NOTE[register] : NUMBERING_NOTE[register];
+}
 
 /** The one sentence at the top of SCR-RECOVERY for the request's state. */
 export function headline(request: Pick<RecoveryRequest, 'mode' | 'status'>): string {

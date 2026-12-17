@@ -45,6 +45,7 @@ class HandleInertiaRequests extends Middleware
             'ownShift' => fn () => $this->ownShift($request),
             'brand' => Brand::available(),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+            'twoFactorRequired' => EnsureOwnerTwoFactor::pending($user),
         ];
     }
 

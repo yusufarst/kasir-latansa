@@ -1,4 +1,4 @@
-import { useForm, usePage } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { ArchiveRestore, FileUp, HardDrive, Package } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -123,7 +123,17 @@ function UploadProgressBar({
     );
 }
 
-function StartDialog({ recovery, onClose }: { recovery: StartForm; onClose: () => void }) {
+function StartDialog({
+    recovery,
+    reloading,
+    refreshedAt,
+    onClose,
+}: {
+    recovery: StartForm;
+    reloading: boolean;
+    refreshedAt: string | null;
+    onClose: () => void;
+}) {
     const online = useOnline();
     const errors = usePage().props.errors as Record<string, string | undefined>;
     const form = useForm({ client_uuid: '', mode: 'drill', source_type: '', source: '', code: '' });
@@ -231,6 +241,14 @@ function StartDialog({ recovery, onClose }: { recovery: StartForm; onClose: () =
 
                 <fieldset className="grid gap-2">
                     <legend className="mb-1 text-sm font-medium">Backup yang dipulihkan</legend>
+                    <div className="text-caption flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                        <span>{refreshedAt ? `Daftar diperbarui ${stamp(refreshedAt)}.` : null}</span>
+                        {reloading && (
+                            <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5">
+                                <Spinner /> Memperbarui daftar paket…
+                            </span>
+                        )}
+                    </div>
                     {sources.length === 0 ? (
                         <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
                             Belum ada backup terverifikasi di server. Pilih berkas dari drive.
@@ -348,10 +366,36 @@ function StartDialog({ recovery, onClose }: { recovery: StartForm; onClose: () =
  * what RecoveryView::startForm() says; `blocked` is a reason from the page (a backup is queued or running),
  * which the page knows and this component does not.
  */
-export function RecoveryStart({ recovery, blocked = null }: { recovery: StartForm; blocked?: string | null }) {
+export function RecoveryStart({
+    recovery,
+    blocked = null,
+    refreshedAt = null,
+    onOpenRefresh,
+}: {
+    recovery: StartForm;
+    blocked?: string | null;
+    refreshedAt?: string | null;
+    onOpenRefresh?: (onDone?: () => void) => void;
+}) {
     const online = useOnline();
     const [open, setOpen] = useState(false);
+    const [reloading, setReloading] = useState(false);
+    const [localRefreshedAt, setLocalRefreshedAt] = useState<string>(() => new Date().toISOString());
     const reason = openBlockedReason({ online, blocked, form: recovery });
+
+    const openDialog = () => {
+        setOpen(true);
+        setReloading(true);
+        if (onOpenRefresh) {
+            onOpenRefresh(() => setReloading(false));
+        } else {
+            router.reload({
+                only: ['recovery'],
+                onSuccess: () => setLocalRefreshedAt(new Date().toISOString()),
+                onFinish: () => setReloading(false),
+            });
+        }
+    };
 
     return (
         <div className="grid gap-1 sm:justify-items-end">
@@ -360,14 +404,21 @@ export function RecoveryStart({ recovery, blocked = null }: { recovery: StartFor
                 variant="outline"
                 data-action="RCV-OPEN"
                 disabled={reason !== null}
-                onClick={() => setOpen(true)}
+                onClick={openDialog}
                 className="max-sm:h-12 max-sm:w-full"
             >
                 <ArchiveRestore aria-hidden />
                 Pulihkan dari backup
             </Button>
             {reason && <p className="text-caption text-muted-foreground">{reason}</p>}
-            {open && <StartDialog recovery={recovery} onClose={() => setOpen(false)} />}
+            {open && (
+                <StartDialog
+                    recovery={recovery}
+                    reloading={reloading}
+                    refreshedAt={refreshedAt ?? localRefreshedAt}
+                    onClose={() => setOpen(false)}
+                />
+            )}
         </div>
     );
 }

@@ -43,7 +43,7 @@ export type ReportData = {
             openedAt: string;
             closedAt: string | null;
             sales: number;
-            total: number;
+            total: number | null;
             expectedCash: number | null;
             countedCash: number | null;
             difference: number | null;
@@ -367,7 +367,12 @@ export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: 
                     { key: 'opened', label: 'Buka', cell: (s) => formatDateTimeCompact(s.openedAt) },
                     { key: 'status', label: 'Status', cell: (s) => <StatusBadge status={s.status} /> },
                     { key: 'count', label: 'Transaksi', align: 'right', cell: (s) => s.sales },
-                    { key: 'total', label: 'Penjualan', align: 'right', cell: (s) => formatMoney(s.total) },
+                    {
+                        key: 'total',
+                        label: 'Penjualan',
+                        align: 'right',
+                        cell: (s) => (s.total === null ? '—' : formatMoney(s.total)),
+                    },
                     {
                         key: 'expected',
                         label: 'Kas seharusnya',
@@ -383,7 +388,7 @@ export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: 
                 ]}
                 phoneRow={(s) => ({
                     title: `Shift ${s.id} · ${s.cashier}`,
-                    figure: formatMoney(s.total),
+                    figure: s.total === null ? '—' : formatMoney(s.total),
                     secondary: (
                         <>
                             {s.sales} transaksi · {STATUS_LABEL[s.status]}

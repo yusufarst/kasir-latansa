@@ -177,7 +177,7 @@
     "VOID_NOT_ALLOWED": { "http": 409, "msg": "Transaksi ini tidak bisa dibatalkan: {alasan}. Gunakan Retur." },
     "RETURN_EXCEEDS": { "http": 422, "msg": "Jumlah retur melebihi sisa yang bisa diretur ({jumlah})." },
     "DOCUMENT_STATE": { "http": 409, "msg": "Dokumen ini sudah {status}." },
-    "RECEIPT_USED": { "http": 409, "msg": "Stok {produk} dari penerimaan ini sudah keluar. Penerimaan tidak bisa dibatalkan; catat Barang keluar dengan alasan Retur ke pemasok.", "note": "a sale, issue, supplier return or count decrease of the product followed the receipt (KASIR-GAP-002)" },
+    "RECEIPT_USED": { "http": 409, "msg": "Produk {produk} sudah mengalami mutasi keluar setelah penerimaan ini sehingga pembatalan langsung tidak bisa dilakukan. Catat Barang keluar dengan alasan Retur ke pemasok.", "note": "a sale, issue, supplier return or count decrease of the product followed the receipt (KASIR-GAP-002, KASIR-F17-007)" },
     "IDEMPOTENCY_CONFLICT": { "http": 409, "msg": "Permintaan ini sudah dipakai untuk data lain. Muat ulang halaman." },
     "STALE_VERSION": { "http": 409, "msg": "Data ini baru diubah oleh {nama}. Muat ulang lalu terapkan lagi.", "note": "edit conflict (COMMON-STANDARD 3.4): nothing is written and the form keeps the user's input" },
     "FORBIDDEN": { "http": 403, "msg": "Anda tidak punya akses ke halaman ini." },

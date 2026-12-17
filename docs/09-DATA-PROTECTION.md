@@ -251,6 +251,8 @@ Only the Owner, through Pengaturan → Backup & Pemulihan; never automatic, neve
 
 The previous database and files are kept: `kasir_prev_<timestamp>` and `files/.prev-<timestamp>/`. They are listed on the page; removing them is an operator task after the owner's approval, not an app action. One recovery or backup runs at a time (`ops.lock` and a database advisory lock). Every step has a timeout and is recorded in `recovery_requests` and `ops_events`.
 
+- **Post-recovery credentials (KASIR-F17-101):** recovery clears all active sessions and remember tokens and preserves the active backup key, while user passwords, forced-password flags, approval PINs, and two-factor authentication state revert to the restored package snapshot. After a live restore, the Owner must sign in again and review or rotate any passwords, PINs, or 2FA settings changed after the package timestamp.
+
 ### 9.2 How the worker does it (VS12)
 
 - **Recovery code.** The web process turns the typed code into the 64-byte package key pair with the KDF parameters of the package header (bounded: ops 1..8, memory 8192 KiB up to the moderate limit), checks that the `key_id` matches, seals the pair with `crypto_box_seal` to the worker's public key and stores only the sealed bytes in `recovery_requests.sealed_key`. The worker holds its key pair in memory only and publishes the public half in `control/recovery-seal.json`; a seal file older than `backup.warn.worker_stale_seconds` makes the request fail with `OPS_UNAVAILABLE`. The code is never stored, logged, audited, flashed to the session or put in Inertia props (`dontFlash(['code'])`). The sealed key is cleared when the run starts, on cancel and on expiry.

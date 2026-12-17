@@ -257,7 +257,7 @@ describe('FT-AUTH-04 Owner two-step verification (D-10, KASIR_OWNER_2FA)', funct
         $this->get('/settings/two-factor')->assertRedirect('/user/confirm-password');
         $this->post('/user/confirm-password', ['password' => 'password'])->assertRedirect();
         $this->get('/settings/two-factor')->assertOk()
-            ->assertInertia(fn ($p) => $p->component('settings/two-factor')->where('enabled', false)->where('required', true));
+            ->assertInertia(fn ($p) => $p->component('settings/two-factor')->where('enabled', false)->where('required', true)->where('twoFactorRequired', true));
 
         // Turning it on is allowed all the way; then every page opens.
         $this->post('/user/two-factor-authentication')->assertRedirect();
@@ -266,7 +266,7 @@ describe('FT-AUTH-04 Owner two-step verification (D-10, KASIR_OWNER_2FA)', funct
         $this->get('/dashboard')->assertRedirect('/settings/two-factor');
         $this->post('/user/confirmed-two-factor-authentication', ['code' => $google->getCurrentOtp($secret)])->assertRedirect();
         $this->getJson('/user/two-factor-recovery-codes')->assertOk();
-        $this->get('/dashboard')->assertOk();
+        $this->get('/dashboard')->assertOk()->assertInertia(fn ($p) => $p->where('twoFactorRequired', false));
 
         $this->post('/logout')->assertRedirect();
         $this->assertGuest();
@@ -287,14 +287,14 @@ describe('FT-AUTH-04 Owner two-step verification (D-10, KASIR_OWNER_2FA)', funct
 
     it('leaves 2FA optional for other roles and for the Owner when the flag is off', function () {
         $admin = userWithRole('admin', [$this->outlet]);
-        $this->actingAs($admin)->get('/dashboard')->assertOk();
+        $this->actingAs($admin)->get('/dashboard')->assertOk()->assertInertia(fn ($p) => $p->where('twoFactorRequired', false));
         $this->withSession(['auth.password_confirmed_at' => time()])->get('/settings/two-factor')
-            ->assertInertia(fn ($p) => $p->where('required', false));
+            ->assertInertia(fn ($p) => $p->where('required', false)->where('twoFactorRequired', false));
 
         config(['kasir.flags.KASIR_OWNER_2FA' => 'off']);
         $owner = userWithRole('owner');
-        $this->actingAs($owner)->get('/dashboard')->assertOk();
+        $this->actingAs($owner)->get('/dashboard')->assertOk()->assertInertia(fn ($p) => $p->where('twoFactorRequired', false));
         $this->withSession(['auth.password_confirmed_at' => time()])->get('/settings/two-factor')
-            ->assertInertia(fn ($p) => $p->where('required', false));
+            ->assertInertia(fn ($p) => $p->where('required', false)->where('twoFactorRequired', false));
     });
 });

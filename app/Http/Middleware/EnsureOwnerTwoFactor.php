@@ -29,6 +29,11 @@ class EnsureOwnerTwoFactor
         return $user !== null && method_exists($user, 'isOwner') && $user->isOwner() && Permissions::flagOn('KASIR_OWNER_2FA');
     }
 
+    public static function pending(?object $user): bool
+    {
+        return self::required($user) && ($user->two_factor_confirmed_at ?? null) === null;
+    }
+
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();

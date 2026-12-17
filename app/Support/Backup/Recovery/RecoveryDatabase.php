@@ -214,15 +214,14 @@ final class RecoveryDatabase
 
     /**
      * Statements a dump of this application never holds and which would let a restore act as another role
-     * (KASIR-NEW-08): changing the role or the session user, by command or through set_config, managing roles,
-     * granting role membership, ALTER SYSTEM and COPY to or from a program.
+     * (KASIR-NEW-08, KASIR-F17-102): changing the role or the session user, by command or through set_config,
+     * managing roles, granting role membership, ALTER SYSTEM and COPY to or from a program.
      */
     private const FORBIDDEN_SQL = [
         '/\b(?:SET|RESET)\s+(?:SESSION\s+|LOCAL\s+)?ROLE\b/i',
         '/\bSESSION\s+AUTHORIZATION\b/i',
-        '/\bset_config\s*\(\s*\'(?:role|session_authorization)\'/i',
         '/\b(?:CREATE|ALTER|DROP)\s+(?:ROLE|USER|GROUP)\b/i',
-        '/^\s*GRANT\b(?!.*\bON\b)/i',
+        '/^GRANT\b(?!.*\bON\b)/i',
         '/\bALTER\s+SYSTEM\b/i',
         '/\bCOPY\b.*\b(?:FROM|TO)\s+PROGRAM\b/i',
     ];
@@ -250,7 +249,13 @@ final class RecoveryDatabase
         }
     }
 
-    /** The first line of a restore script, outside COPY data, that matches FORBIDDEN_SQL, or null. */
+    /**
+     * The starting line of the first statement in a restore script, outside COPY data, that violates
+     * FORBIDDEN_SQL or restricted set_config targets, or null (KASIR-NEW-08, KASIR-F17-102).
+     *
+     * Note: dynamic PL/pgSQL EXECUTE inside signed functions is guarded by package HMAC signatures
+     * (and owner origin confirmation for unsigned packages).
+     */
     public static function forbiddenLine(string $script): ?int
     {
         $in = fopen($script, 'rb');
@@ -259,25 +264,415 @@ final class RecoveryDatabase
         }
         try {
             $copying = false;
-            for ($n = 1; ($line = fgets($in)) !== false; $n++) {
-                $line = rtrim($line, "\r\n");
+            $blockCommentDepth = 0;
+            $inSingleQuote = false;
+            $inEscapeQuote = false;
+            $dollarTag = null;
+            $stmt = '';
+            $stmtLine = null;
+
+            for ($n = 1; ($rawLine = fgets($in)) !== false; $n++) {
+                $line = rtrim($rawLine, "\r\n");
                 if ($copying) {
                     $copying = $line !== '\\.';
 
                     continue;
                 }
-                foreach (self::FORBIDDEN_SQL as $pattern) {
-                    if (preg_match($pattern, $line) === 1) {
-                        return $n;
+
+                $pendingCopy = false;
+                $len = strlen($line);
+                for ($i = 0; $i < $len; $i++) {
+                    $ch = $line[$i];
+
+                    if ($blockCommentDepth > 0) {
+                        if ($ch === '/' && $i + 1 < $len && $line[$i + 1] === '*') {
+                            $blockCommentDepth++;
+                            $i++;
+                        } elseif ($ch === '*' && $i + 1 < $len && $line[$i + 1] === '/') {
+                            $blockCommentDepth--;
+                            $i++;
+                            if ($blockCommentDepth === 0 && $stmt !== '') {
+                                $stmt .= ' ';
+                            }
+                        }
+
+                        continue;
                     }
+
+                    if ($dollarTag !== null) {
+                        $tagLen = strlen($dollarTag);
+                        if ($ch === '$' && substr($line, $i, $tagLen) === $dollarTag) {
+                            $stmt .= $dollarTag;
+                            $i += $tagLen - 1;
+                            $dollarTag = null;
+                        } else {
+                            $stmt .= $ch;
+                        }
+
+                        continue;
+                    }
+
+                    if ($inSingleQuote) {
+                        $stmt .= $ch;
+                        if ($inEscapeQuote && $ch === '\\' && $i + 1 < $len) {
+                            $stmt .= $line[$i + 1];
+                            $i++;
+                        } elseif ($ch === "'") {
+                            if ($i + 1 < $len && $line[$i + 1] === "'") {
+                                $stmt .= "'";
+                                $i++;
+                            } else {
+                                $inSingleQuote = false;
+                                $inEscapeQuote = false;
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    if ($ch === '-' && $i + 1 < $len && $line[$i + 1] === '-') {
+                        break;
+                    }
+
+                    if ($ch === '/' && $i + 1 < $len && $line[$i + 1] === '*') {
+                        $blockCommentDepth = 1;
+                        $i++;
+
+                        continue;
+                    }
+
+                    if ($ch === "'") {
+                        if ($stmtLine === null) {
+                            $stmtLine = $n;
+                        }
+                        $prev = $stmt !== '' ? substr($stmt, -1) : '';
+                        $beforePrev = strlen($stmt) > 1 ? substr($stmt, -2, 1) : '';
+                        $inEscapeQuote = ($prev === 'E' || $prev === 'e') && ($beforePrev === '' || preg_match('/[A-Za-z0-9_]/', $beforePrev) !== 1);
+                        $inSingleQuote = true;
+                        $stmt .= "'";
+
+                        continue;
+                    }
+
+                    if ($ch === '$' && preg_match('/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/', substr($line, $i), $m) === 1) {
+                        if ($stmtLine === null) {
+                            $stmtLine = $n;
+                        }
+                        $dollarTag = $m[0];
+                        $stmt .= $dollarTag;
+                        $i += strlen($dollarTag) - 1;
+
+                        continue;
+                    }
+
+                    if ($ch === ';') {
+                        if (trim($stmt) !== '') {
+                            if (self::isForbiddenStatement($stmt)) {
+                                return $stmtLine ?? $n;
+                            }
+                            if (preg_match('/^\s*COPY\s+.+\s+FROM\s+stdin\s*$/is', $stmt) === 1) {
+                                $pendingCopy = true;
+                            }
+                        }
+                        $stmt = '';
+                        $stmtLine = null;
+
+                        continue;
+                    }
+
+                    if ($stmtLine === null && ! ctype_space($ch)) {
+                        $stmtLine = $n;
+                    }
+                    $stmt .= $ch;
                 }
-                $copying = preg_match('/^COPY\s.+\sFROM\s+stdin;$/i', $line) === 1;
+
+                if ($stmt !== '' && ! $inSingleQuote && $dollarTag === null && $blockCommentDepth === 0) {
+                    $stmt .= ' ';
+                }
+                if ($pendingCopy) {
+                    $copying = true;
+                }
+            }
+
+            if (trim($stmt) !== '' && self::isForbiddenStatement($stmt)) {
+                return $stmtLine;
             }
 
             return null;
         } finally {
             fclose($in);
         }
+    }
+
+    private static function isForbiddenStatement(string $stmt): bool
+    {
+        if (self::hasForbiddenSetConfig($stmt)) {
+            return true;
+        }
+
+        $kw = trim((string) preg_replace('/\s+/', ' ', self::stripQuotedLiterals($stmt)));
+        if ($kw === '') {
+            return false;
+        }
+
+        foreach (self::FORBIDDEN_SQL as $pattern) {
+            if (preg_match($pattern, $kw) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Checks every set_config(...) call in a comment-free statement, resolving concatenated or dollar-quoted literals. */
+    private static function hasForbiddenSetConfig(string $stmt): bool
+    {
+        if (! preg_match_all('/\bset_config\s*\(/i', $stmt, $matches, PREG_OFFSET_CAPTURE)) {
+            return false;
+        }
+
+        foreach ($matches[0] as $match) {
+            $start = $match[1] + strlen($match[0]);
+            $arg = self::firstCallArgument($stmt, $start);
+            if ($arg === null) {
+                return true;
+            }
+            $name = self::decodeSqlStringExpr($arg);
+            if ($name === null || in_array(strtolower($name), ['role', 'session_authorization'], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function firstCallArgument(string $sql, int $offset): ?string
+    {
+        $len = strlen($sql);
+        $depth = 1;
+        $inSingle = false;
+        $inEscape = false;
+        $dollarTag = null;
+        $buf = '';
+
+        for ($i = $offset; $i < $len; $i++) {
+            $ch = $sql[$i];
+            if ($dollarTag !== null) {
+                $tagLen = strlen($dollarTag);
+                if ($ch === '$' && substr($sql, $i, $tagLen) === $dollarTag) {
+                    $buf .= $dollarTag;
+                    $i += $tagLen - 1;
+                    $dollarTag = null;
+                } else {
+                    $buf .= $ch;
+                }
+
+                continue;
+            }
+            if ($inSingle) {
+                $buf .= $ch;
+                if ($inEscape && $ch === '\\' && $i + 1 < $len) {
+                    $buf .= $sql[$i + 1];
+                    $i++;
+                } elseif ($ch === "'") {
+                    if ($i + 1 < $len && $sql[$i + 1] === "'") {
+                        $buf .= "'";
+                        $i++;
+                    } else {
+                        $inSingle = false;
+                        $inEscape = false;
+                    }
+                }
+
+                continue;
+            }
+            if ($ch === "'") {
+                $prev = $buf !== '' ? substr($buf, -1) : '';
+                $beforePrev = strlen($buf) > 1 ? substr($buf, -2, 1) : '';
+                $inEscape = ($prev === 'E' || $prev === 'e') && ($beforePrev === '' || preg_match('/[A-Za-z0-9_]/', $beforePrev) !== 1);
+                $inSingle = true;
+                $buf .= "'";
+
+                continue;
+            }
+            if ($ch === '$' && preg_match('/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/', substr($sql, $i), $m) === 1) {
+                $dollarTag = $m[0];
+                $buf .= $dollarTag;
+                $i += strlen($dollarTag) - 1;
+
+                continue;
+            }
+            if ($ch === '(') {
+                $depth++;
+            } elseif ($ch === ')') {
+                $depth--;
+                if ($depth === 0) {
+                    return null;
+                }
+            } elseif ($ch === ',' && $depth === 1) {
+                return $buf;
+            }
+            $buf .= $ch;
+        }
+
+        return null;
+    }
+
+    private static function decodeSqlStringExpr(string $expr): ?string
+    {
+        $parts = self::splitConcatenation($expr);
+        if ($parts === null) {
+            return null;
+        }
+
+        $out = '';
+        foreach ($parts as $part) {
+            $part = trim($part);
+            if (preg_match('/^E?\'(.*)\'$/is', $part, $m) === 1) {
+                $inner = str_replace("''", "'", $m[1]);
+                if (str_starts_with(strtoupper($part), 'E')) {
+                    $inner = stripcslashes($inner);
+                }
+                $out .= $inner;
+            } elseif (preg_match('/^\$([A-Za-z_][A-Za-z0-9_]*)?\$(.*)\$\1\$$/s', $part, $m) === 1) {
+                $out .= $m[2];
+            } else {
+                return null;
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return list<string>|null */
+    private static function splitConcatenation(string $expr): ?array
+    {
+        $len = strlen($expr);
+        $parts = [];
+        $buf = '';
+        $inSingle = false;
+        $inEscape = false;
+        $dollarTag = null;
+
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $expr[$i];
+            if ($dollarTag !== null) {
+                $tagLen = strlen($dollarTag);
+                if ($ch === '$' && substr($expr, $i, $tagLen) === $dollarTag) {
+                    $buf .= $dollarTag;
+                    $i += $tagLen - 1;
+                    $dollarTag = null;
+                } else {
+                    $buf .= $ch;
+                }
+
+                continue;
+            }
+            if ($inSingle) {
+                $buf .= $ch;
+                if ($inEscape && $ch === '\\' && $i + 1 < $len) {
+                    $buf .= $expr[$i + 1];
+                    $i++;
+                } elseif ($ch === "'") {
+                    if ($i + 1 < $len && $expr[$i + 1] === "'") {
+                        $buf .= "'";
+                        $i++;
+                    } else {
+                        $inSingle = false;
+                        $inEscape = false;
+                    }
+                }
+
+                continue;
+            }
+            if ($ch === "'") {
+                $prev = $buf !== '' ? substr($buf, -1) : '';
+                $beforePrev = strlen($buf) > 1 ? substr($buf, -2, 1) : '';
+                $inEscape = ($prev === 'E' || $prev === 'e') && ($beforePrev === '' || preg_match('/[A-Za-z0-9_]/', $beforePrev) !== 1);
+                $inSingle = true;
+                $buf .= "'";
+
+                continue;
+            }
+            if ($ch === '$' && preg_match('/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/', substr($expr, $i), $m) === 1) {
+                $dollarTag = $m[0];
+                $buf .= $dollarTag;
+                $i += strlen($dollarTag) - 1;
+
+                continue;
+            }
+            if ($ch === '|' && $i + 1 < $len && $expr[$i + 1] === '|') {
+                $parts[] = $buf;
+                $buf = '';
+                $i++;
+
+                continue;
+            }
+            $buf .= $ch;
+        }
+
+        if ($inSingle || $dollarTag !== null) {
+            return null;
+        }
+        $parts[] = $buf;
+
+        return $parts;
+    }
+
+    private static function stripQuotedLiterals(string $sql): string
+    {
+        $len = strlen($sql);
+        $out = '';
+        $inSingle = false;
+        $inDouble = false;
+        $inEscape = false;
+
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $sql[$i];
+            if ($inSingle) {
+                if ($inEscape && $ch === '\\' && $i + 1 < $len) {
+                    $i++;
+                } elseif ($ch === "'") {
+                    if ($i + 1 < $len && $sql[$i + 1] === "'") {
+                        $i++;
+                    } else {
+                        $inSingle = false;
+                        $inEscape = false;
+                        $out .= "''";
+                    }
+                }
+
+                continue;
+            }
+            if ($inDouble) {
+                if ($ch === '"') {
+                    if ($i + 1 < $len && $sql[$i + 1] === '"') {
+                        $i++;
+                    } else {
+                        $inDouble = false;
+                        $out .= '""';
+                    }
+                }
+
+                continue;
+            }
+            if ($ch === "'") {
+                $prev = $out !== '' ? substr($out, -1) : '';
+                $beforePrev = strlen($out) > 1 ? substr($out, -2, 1) : '';
+                $inEscape = ($prev === 'E' || $prev === 'e') && ($beforePrev === '' || preg_match('/[A-Za-z0-9_]/', $beforePrev) !== 1);
+                $inSingle = true;
+
+                continue;
+            }
+            if ($ch === '"') {
+                $inDouble = true;
+
+                continue;
+            }
+            $out .= $ch;
+        }
+
+        return $out;
     }
 
     /** pg_restore of a custom-format dump into $database; any error stops it (docs/09 §9 step 8). */
