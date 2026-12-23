@@ -163,7 +163,7 @@ The baseline is [COMMON-STANDARD §4 and §11](../COMMON-STANDARD.md#11-security
 | Control | Implementation |
 |---|---|
 | Sessions | Cookie `kasir_latansa_session`, idle lifetime 240 min; "Ingat saya" lasts 30 days; sessions and remember tokens are revoked on deactivation, reset and role change; the session payload is encrypted (`SESSION_ENCRYPT=true` by default) and secrets (passwords, PIN, approval tokens, recovery and two-factor codes) are never flashed back as old input (KASIR-DEF-010) |
-| Sign-in | Username + password; Fortify limiter 5 attempts per minute per username + IP; failed sign-ins audited. Password confirmation: 5 tries a minute per account and 20 per address (KASIR-NEW-07) |
+| Sign-in | Username + password; 5 attempts per minute per username + IP and 20 per address over every username; the lookup and the limiter use one normalised name, and a name outside the username alphabet is never looked up (KSR-19); failed sign-ins audited. Password confirmation: 5 tries a minute per account and 20 per address (KASIR-NEW-07) |
 | Approvals | 6-digit PIN, hashed; 5 failures lock it for 15 minutes; tokens are hashed, single-use, valid 300 s and bound to the action, requester and outlet (BR-25) |
 | Authorization | `FT-ACL-01/02` exercise every role against every route; outlet scope R1. Middleware priority keeps Laravel's list and puts the active-user, password-change, outlet and permission checks right after authentication, before the throttle and route-model binding: a missing record answers a guest or a refused role like an existing one (KASIR-DEF-011) |
 | Input | Form Requests with the limits of [03 §12](03-DATABASE.md#12-limits); import files are parsed server-side and never stored permanently |

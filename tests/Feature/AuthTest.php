@@ -54,6 +54,69 @@ describe('FT-AUTH-01', function () {
         $this->assertGuest();
     });
 
+    it('counts every spelling of an account name on that account (KSR-19)', function () {
+        $user = userWithRole('cashier', [$this->outlet], ['username' => 'kasir1']);
+        $spellings = ['KASIR1', "  kasir1\t", "\u{200B}kasir1", "kasir1\u{00AD}\u{2060}", "\u{212A}asir1"];
+
+        foreach ($spellings as $spelling) {
+            $this->post('/login', ['username' => $spelling, 'password' => 'password'])->assertRedirect('/');
+            $this->assertAuthenticatedAs($user);
+            $this->post('/logout');
+        }
+        $this->travel(61)->seconds();
+        foreach ($spellings as $spelling) {
+            $this->post('/login', ['username' => $spelling, 'password' => 'salah'])->assertSessionHasErrors('username');
+        }
+        foreach (['kasir1', ...$spellings] as $spelling) {
+            $this->post('/login', ['username' => $spelling, 'password' => 'password'])->assertStatus(429);
+        }
+        $this->assertGuest();
+    });
+
+    it('treats a name no account can have as unknown, audits it and counts all of them together (KSR-19)', function () {
+        userWithRole('cashier', [$this->outlet], ['username' => 'kasir1']);
+        $names = ["kas\u{200B}ir1", "ka\u{0301}sir1", "\u{FF4B}asir1", "kasir1\0x", 'kasir1 x', "kasir1\xFF", 'k1', str_repeat('k', 31)];
+
+        foreach ($names as $name) {
+            $this->post('/login', ['username' => $name, 'password' => 'password'])
+                ->assertSessionHasErrors(['username' => 'Username atau kata sandi salah.']);
+            $this->assertGuest();
+            $this->travel(61)->seconds();
+        }
+        expect(auditEvents('auth.login_failed')->pluck('subject_label')->all())
+            ->toBe(['kasir1', "ka\u{0301}sir1", "\u{FF4B}asir1", 'kasir1x', 'kasir1 x', 'kasir1?', 'k1', str_repeat('k', 31)]);
+
+        foreach (array_slice($names, 0, 5) as $name) {
+            $this->post('/login', ['username' => $name, 'password' => 'password'])->assertSessionHasErrors('username');
+        }
+        $this->post('/login', ['username' => $names[5], 'password' => 'password'])->assertStatus(429);
+        // A real name keeps its own count.
+        $this->post('/login', ['username' => 'kasir1', 'password' => 'password'])->assertRedirect('/');
+    });
+
+    it('limits sign-in per address (20 a minute), over every username (KSR-19)', function () {
+        config(['auth.timebox_duration' => 1]); // only how long a refusal takes
+        userWithRole('cashier', [$this->outlet], ['username' => 'kasir1']);
+        foreach (range(1, 20) as $n) {
+            $this->post('/login', ['username' => "tidakada{$n}", 'password' => 'password'])->assertSessionHasErrors('username');
+        }
+
+        $this->post('/login', ['username' => 'kasir1', 'password' => 'password'])->assertStatus(429);
+        $this->assertGuest();
+        $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.9'])->post('/login', ['username' => 'kasir1', 'password' => 'password'])->assertRedirect('/');
+        $this->post('/logout');
+        $this->travel(61)->seconds();
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])->post('/login', ['username' => 'kasir1', 'password' => 'password'])->assertRedirect('/');
+    });
+
+    it('answers a username that is not text as a wrong entry and counts it (KSR-19)', function () {
+        foreach (range(1, 5) as $_) {
+            $this->post('/login', ['username' => ['kasir1'], 'password' => 'password'])->assertSessionHasErrors('username');
+        }
+        $this->post('/login', ['username' => ['kasir1'], 'password' => 'password'])->assertStatus(429);
+        $this->assertGuest();
+    });
+
     it('refuses an inactive user, telling only someone who knows the password', function () {
         userWithRole('cashier', [$this->outlet], ['username' => 'kasir1', 'is_active' => false]);
 
