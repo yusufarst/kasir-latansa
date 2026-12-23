@@ -22,6 +22,7 @@
         "supplier": "null|string",
         "total": "int",
         "type": "string",
+        "unpriced": "int",
         "user": "string"
     },
     "lines": [

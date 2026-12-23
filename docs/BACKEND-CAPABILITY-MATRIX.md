@@ -13,8 +13,8 @@ This document maps every screen action in `contracts/actions.json` to the backen
 | Actions rendered in the front end | 276 |
 | Actions cut (DIPOTONG, `contracts/cuts.json`) | 2 |
 | Actions missing in the front end | 0 |
-| Routes in the contract | 122 |
-| Routes registered (FT-CONTRACT-01 compares them with `route:list`) | 121 (110 non-system) |
+| Routes in the contract | 123 |
+| Routes registered (FT-CONTRACT-01 compares them with `route:list`) | 122 (111 non-system) |
 | Routes cut (DIPOTONG) | 1 |
 | Actions without tests | 0 |
 | Test IDs not found in test sources | 0 |
@@ -330,7 +330,7 @@ Roles are computed from `contracts/permissions.json` with feature flags at their
 | `COUNT-REMOVE` | Hapus baris | button | `stock.count` | `owner`, `admin` | `stock.counts.lines.destroy` | line deleted (undo re-saves it) | `E2E-INV-02` | yes |
 | `COUNT-UNCOUNTED` | {n} belum dihitung | button | `stock.count` | `owner`, `admin` | `client:uncounted-list` | client; read-only list of active tracked products in scope without a line | `E2E-INV-02` | yes |
 | `COUNT-REGISTER` | Daftarkan | dialog | `products.manage` | `owner`, `admin` | `client:open SCR-QREG` | client | `FT-PROD-02` | yes |
-| `COUNT-REVIEW` | Tinjau selisih | button | `stock.count` | `owner`, `admin` | `stock.counts.show` | GET review data: system at count, counted, difference, effect on the current balance | `E2E-INV-02` | yes |
+| `COUNT-REVIEW` | Tinjau selisih | button | `stock.count_post` | `owner`, `admin` | `stock.counts.review`, `stock.counts.show` | opens the review stage once (audit), then GET review data: system at count, counted, difference, effect on the current balance; later changes of lines are audited; idempotent client_uuid | `E2E-INV-02` | yes |
 | `COUNT-POST` | Posting penyesuaian | form | `stock.count_post` | `owner`, `admin` | `stock.counts.post` | delta movements per line; status POSTED; audit; idempotent client_uuid | `E2E-INV-02`, `FT-INV-02` | yes |
 | `COUNT-BACK` | Kembali | button | `stock.count` | `owner`, `admin` | `client:step-counting` | client | `E2E-INV-02` | yes |
 | `COUNT-CANCEL` | Batalkan hitungan | dialog | `stock.count` | `owner`, `admin` | `stock.counts.cancel` | status CANCELLED; audit | `FT-INV-02` | yes |
@@ -608,6 +608,7 @@ No actions.
 | `stock.counts.show` | GET | `/stock/counts/{count}` | `stock.count` | `owner`, `admin` | P1 | `COUNT-RELOAD`, `COUNT-REVIEW`, `COUNTS-OPEN`, `HOME-ATTN-COUNT` |
 | `stock.counts.lines.upsert` | PUT | `/stock/counts/{count}/lines` | `stock.count` | `owner`, `admin` | P1 | `COUNT-QTY`, `COUNT-SCAN` |
 | `stock.counts.lines.destroy` | DELETE | `/stock/counts/{count}/lines/{line}` | `stock.count` | `owner`, `admin` | P1 | `COUNT-REMOVE` |
+| `stock.counts.review` | POST | `/stock/counts/{count}/review` | `stock.count_post` | `owner`, `admin` | P1 | `COUNT-REVIEW` |
 | `stock.counts.post` | POST | `/stock/counts/{count}/post` | `stock.count_post` | `owner`, `admin` | P1 | `COUNT-POST` |
 | `stock.counts.cancel` | POST | `/stock/counts/{count}/cancel` | `stock.count` | `owner`, `admin` | P1 | `COUNT-CANCEL` |
 | `stock.corrections.store` | POST | `/stock/corrections` | `stock.count+stock.count_post` | `owner`, `admin` | P2 | `POS-LINE-CORRECT` |

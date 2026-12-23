@@ -106,12 +106,13 @@
                 "kind": "string",
                 "method": "string"
             }
-        ]
+        ],
+        "uncounted": "int"
     },
     "openShifts": [
         {
             "cashier": "string",
-            "expectedCash": "int",
+            "expectedCash": "int|null",
             "id": "int",
             "openedAt": "string",
             "outlet": "null",

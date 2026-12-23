@@ -343,12 +343,12 @@ test.describe('E2E-SHIFT-01', () => {
         await cashMove(page, 'keluar', '20000', 'Beli keperluan toko', 'Lakban dan kertas');
         await expect(page.getByText(/Kas keluar Rp\s20\.000 tercatat\./)).toBeVisible();
 
-        // SCR-SHIFT of the own open shift: movements listed, the expected cash stays hidden (blind count).
+        // SCR-SHIFT of the own open shift: the expected cash and the movements stay hidden (blind count).
         const shiftId = await openChipLink(page, 'Ringkasan shift');
         await expect(page.getByRole('heading', { name: `Shift ${shiftId}` })).toBeVisible();
-        await expect(page.getByText('Kas masuk · Tambah modal')).toBeVisible();
-        await expect(page.getByText('Kas keluar · Beli keperluan toko')).toBeVisible();
-        await expect(page.getByText('Lakban dan kertas')).toBeVisible();
+        await expect(page.getByText('Catatan kas masuk dan keluar muncul setelah uang dihitung.')).toBeVisible();
+        await expect(page.getByText('Kas masuk · Tambah modal')).toHaveCount(0);
+        await expect(page.getByText('Lakban dan kertas')).toHaveCount(0);
         await expect(page.getByText('Seharusnya di laci', { exact: true })).toHaveCount(0);
         // KASIR-DEF-004: nothing the expected cash can be worked out from is shown before the count.
         await expect(page.getByTestId('cash-sales')).toHaveText('Muncul setelah dihitung');
@@ -435,6 +435,9 @@ test.describe('E2E-SHIFT-01', () => {
             (await figure('Modal awal')) + sales + refunds + 50_000 - 20_000,
         );
         expect(await figure('Hasil hitung')).toBe(205_000);
+        await expect(page.getByText('Kas masuk · Tambah modal')).toBeVisible();
+        await expect(page.getByText('Kas keluar · Beli keperluan toko')).toBeVisible();
+        await expect(page.getByText('Lakban dan kertas')).toBeVisible();
         await expect(page.getByText('Hitungan pertama').first()).toBeVisible();
         await expect(page.getByText('Hitung ulang ke-1')).toBeVisible();
         await expect(page.getByText(/Catatan selisih:/)).toBeVisible();

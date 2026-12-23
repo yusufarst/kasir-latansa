@@ -31,6 +31,8 @@ type Doc = {
     note: string | null;
     user: string;
     total: number | null;
+    /** Lines the total leaves out for this viewer: no purchase price was entered (R8). */
+    unpriced: number;
     cancelledAt: string | null;
     /** The receipt a BK cancels or returns goods of (KASIR-GAP-002). */
     source: string | null;
@@ -53,14 +55,14 @@ type Line = {
     costMissing: boolean;
 };
 
-/** A line of a posted count (SO): system quantity at the count, counted and the difference applied (BR-16). */
+/** A line of a count (SO): system quantity at the count, counted and the difference applied; a cancelled one only counted (BR-16). */
 type CountLine = {
     productId: number;
     name: string;
     code: string;
     photo: string | null;
     unit: string;
-    systemMilli: number;
+    systemMilli: number | null;
     countedMilli: number;
     deltaMilli: number | null;
 };
@@ -252,6 +254,11 @@ export default function StockDocument({ document: doc, lines, showCost, countLin
                         <span className="tabular font-medium" data-testid="doc-total">
                             {formatMoney(doc.total)}
                         </span>
+                        {doc.unpriced > 0 && (
+                            <span className="block text-xs text-muted-foreground" data-testid="doc-unpriced">
+                                Belum termasuk {doc.unpriced} baris tanpa harga beli
+                            </span>
+                        )}
                     </Item>
                 )}
             </dl>
@@ -310,10 +317,18 @@ function DocLink({ number }: { number: string }) {
     );
 }
 
-/** The counted lines of an SO: what the system held when counted, what was counted and the difference. */
+/** The counted lines of an SO: what the system held when counted, what was counted and the difference; a cancelled SO only the counted. */
 function CountLines({ rows }: { rows: CountLine[] }) {
     const tone = (delta: number) =>
         delta < 0 ? 'text-destructive' : delta > 0 ? 'text-success' : 'text-muted-foreground';
+    const blind = rows.every((l) => l.systemMilli === null);
+    const system = (l: CountLine) => (l.systemMilli === null ? '—' : formatQtyUnit(l.systemMilli, l.unit));
+    const difference = (l: CountLine) =>
+        l.deltaMilli === null ? (
+            '—'
+        ) : (
+            <span className={`font-medium ${tone(l.deltaMilli)}`}>{signedQty(l.deltaMilli)}</span>
+        );
     return (
         <DataList
             rows={rows}
@@ -336,32 +351,19 @@ function CountLines({ rows }: { rows: CountLine[] }) {
                         </span>
                     ),
                 },
-                { key: 'system', label: 'Sistem', align: 'right', cell: (l) => formatQtyUnit(l.systemMilli, l.unit) },
+                ...(blind ? [] : [{ key: 'system', label: 'Sistem', align: 'right' as const, cell: system }]),
                 { key: 'counted', label: 'Hitung', align: 'right', cell: (l) => formatQtyUnit(l.countedMilli, l.unit) },
-                {
-                    key: 'delta',
-                    label: 'Beda',
-                    align: 'right',
-                    cell: (l) =>
-                        l.deltaMilli === null ? (
-                            '—'
-                        ) : (
-                            <span className={`font-medium ${tone(l.deltaMilli)}`}>{signedQty(l.deltaMilli)}</span>
-                        ),
-                },
+                ...(blind ? [] : [{ key: 'delta', label: 'Beda', align: 'right' as const, cell: difference }]),
             ]}
             phoneRow={(l) => ({
                 leading: <ProductThumb key={l.photo ?? 'none'} src={l.photo} size={40} />,
                 title: l.name,
-                figure:
-                    l.deltaMilli === null ? (
-                        '—'
-                    ) : (
-                        <span className={`font-medium ${tone(l.deltaMilli)}`}>{signedQty(l.deltaMilli)}</span>
-                    ),
-                secondary: (
+                figure: blind ? formatQtyUnit(l.countedMilli, l.unit) : difference(l),
+                secondary: blind ? (
+                    l.code
+                ) : (
                     <>
-                        Sistem {formatQtyUnit(l.systemMilli, l.unit)} · Hitung {formatQtyUnit(l.countedMilli, l.unit)}
+                        Sistem {system(l)} · Hitung {formatQtyUnit(l.countedMilli, l.unit)}
                     </>
                 ),
             })}

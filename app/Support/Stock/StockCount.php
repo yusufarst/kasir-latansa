@@ -3,6 +3,7 @@
 namespace App\Support\Stock;
 
 use App\Models\Outlet;
+use App\Models\StockDocument;
 use App\Models\User;
 use App\Support\ApiError;
 use App\Support\Audit;
@@ -20,10 +21,20 @@ use Illuminate\Validation\ValidationException;
  * the delta is applied to the balance at posting, so sales during counting stay correct); posting
  * locks the document, then the balances of its lines in ascending product_id, and applies
  * `delta = counted − system-at-count` with BR-15 values. Uncounted products are never changed.
+ *
+ * The count is blind (BR-16): no reply of the counting step carries a system quantity. A holder of
+ * stock.count_post opens the review stage with review(); its audit entry is the mark of that stage, so
+ * a count can be posted, and its differences read, only after it. Later changes of lines are audited.
  */
 final class StockCount
 {
     public const MAX_QTY_MILLI = 99_999_000;
+
+    /** The audit event that marks the review stage of a count. */
+    public const REVIEWED = 'stock_count.reviewed';
+
+    /** A line added, counted again or removed after the review. */
+    public const CHANGED = 'stock_count.line_changed';
 
     /** C-06 */
     public static function start(User $user, Outlet $outlet, string $clientUuid, ?int $scopeCategoryId): CommitResult
@@ -54,8 +65,8 @@ final class StockCount
         $payload = ['document_id' => $documentId, 'product_id' => (int) $input['product_id'], 'counted_qty_milli' => (int) $input['counted_qty_milli'], 'version' => isset($input['version']) ? (int) $input['version'] : null];
 
         return Commit::run($user, 'stock.counts.lines.upsert', $input['client_uuid'], $payload, function () use ($user, $outlet, $documentId, $payload): CommitResult {
-            self::draft($outlet, $documentId, 'FOR SHARE');
-            $product = DB::table('products as p')->join('units as u', 'u.id', '=', 'p.unit_id')->where('p.id', $payload['product_id'])->first(['p.id', 'p.track_stock', 'u.allows_decimal']);
+            $document = self::draft($outlet, $documentId, 'FOR SHARE');
+            $product = DB::table('products as p')->join('units as u', 'u.id', '=', 'p.unit_id')->where('p.id', $payload['product_id'])->first(['p.id', 'p.code', 'p.track_stock', 'u.allows_decimal']);
             if ($product === null) {
                 throw ValidationException::withMessages(['product_id' => 'Produk tidak ditemukan.']);
             }
@@ -93,13 +104,16 @@ final class StockCount
                     // The same quantity saved again is the same physical count: its snapshot stays, so the sales and
                     // receipts since then still apply on top of it when the count is posted.
                     $values = ['updated_at' => now()];
-                    $system = (int) $line->system_qty_milli;
                 }
                 DB::table('stock_count_lines')->where('id', $id)->update($values + ['version' => $version]);
             }
+            if (isset($values['counted_qty_milli'])) {
+                self::auditChange($document, $product->code, $line === null ? null : (int) $line->counted_qty_milli, $qty, $outlet, $user);
+            }
 
+            // BR-16: the reply never carries the system quantity; the review stage shows it.
             return new CommitResult([
-                'line_id' => $id, 'product_id' => (int) $product->id, 'counted_qty_milli' => $qty, 'system_qty_milli' => $system, 'version' => $version,
+                'line_id' => $id, 'product_id' => (int) $product->id, 'counted_qty_milli' => $qty, 'version' => $version,
             ], 'stock_count_line', $id);
         }, $outlet->id);
     }
@@ -107,12 +121,52 @@ final class StockCount
     /** C-07: deletes a line of a draft (undo saves it again). */
     public static function remove(User $user, Outlet $outlet, int $documentId, int $lineId, string $clientUuid): CommitResult
     {
-        return Commit::run($user, 'stock.counts.lines.destroy', $clientUuid, ['document_id' => $documentId, 'line_id' => $lineId], function () use ($outlet, $documentId, $lineId): CommitResult {
-            self::draft($outlet, $documentId, 'FOR SHARE');
-            $deleted = DB::table('stock_count_lines')->where('id', $lineId)->where('stock_document_id', $documentId)->delete();
+        return Commit::run($user, 'stock.counts.lines.destroy', $clientUuid, ['document_id' => $documentId, 'line_id' => $lineId], function () use ($user, $outlet, $documentId, $lineId): CommitResult {
+            $document = self::draft($outlet, $documentId, 'FOR SHARE');
+            $line = DB::selectOne('SELECT l.counted_qty_milli, p.code FROM stock_count_lines l JOIN products p ON p.id = l.product_id WHERE l.id = ? AND l.stock_document_id = ? FOR UPDATE OF l', [$lineId, $documentId]);
+            $deleted = $line === null ? 0 : DB::table('stock_count_lines')->where('id', $lineId)->delete();
+            if ($deleted === 1) {
+                self::auditChange($document, $line->code, (int) $line->counted_qty_milli, null, $outlet, $user);
+            }
 
             return new CommitResult(['line_id' => $lineId, 'deleted' => $deleted === 1], 'stock_count_line', $lineId);
         }, $outlet->id);
+    }
+
+    /**
+     * Opens the review stage (COUNT-REVIEW): from here the sheet carries the system quantities for holders of
+     * stock.count_post, and the count can be posted. The mark is written once; a repeated review changes nothing.
+     */
+    public static function review(User $user, Outlet $outlet, int $documentId, string $clientUuid): CommitResult
+    {
+        return Commit::run($user, 'stock.counts.review', $clientUuid, ['document_id' => $documentId], function () use ($user, $outlet, $documentId): CommitResult {
+            $document = self::draft($outlet, $documentId, 'FOR UPDATE');
+            $lines = DB::table('stock_count_lines')->where('stock_document_id', $documentId)->count();
+            if ($lines === 0) {
+                throw ValidationException::withMessages(['lines' => 'Belum ada barang yang dihitung.']);
+            }
+            if (! self::reviewed($documentId)) {
+                Audit::record(self::REVIEWED, StockDocument::query()->findOrFail($documentId), ['number' => $document->number, 'lines' => $lines], $document->number, $outlet->id, $user);
+            }
+
+            return new CommitResult(['document_id' => $documentId, 'number' => $document->number], 'stock_document', $documentId);
+        }, $outlet->id);
+    }
+
+    /** Whether the review stage of the count is open: its audit entry exists (append-only, INV-10). */
+    public static function reviewed(int $documentId): bool
+    {
+        return DB::table('audit_logs')->where('subject_type', 'stock_document')->where('subject_id', $documentId)->where('event', self::REVIEWED)->exists();
+    }
+
+    /** After the review a quantity may still change, but never unseen: old and new counted quantity go to the audit log. */
+    private static function auditChange(object $document, string $product, ?int $from, ?int $to, Outlet $outlet, User $user): void
+    {
+        if (self::reviewed((int) $document->id)) {
+            Audit::record(self::CHANGED, StockDocument::query()->findOrFail($document->id), [
+                'number' => $document->number, 'product' => $product, 'from_qty_milli' => $from, 'to_qty_milli' => $to,
+            ], $document->number, $outlet->id, $user);
+        }
     }
 
     /** C-08 */
@@ -126,6 +180,9 @@ final class StockCount
                 ->get(['l.id', 'l.product_id', 'l.counted_qty_milli', 'l.system_qty_milli', 'l.basis_movement_id', 'l.counted_at', 'p.name', 'p.track_stock', 'u.code as unit_code']);
             if ($lines->isEmpty()) {
                 throw ValidationException::withMessages(['lines' => 'Belum ada barang yang dihitung.']);
+            }
+            if (! self::reviewed($documentId)) {
+                throw ValidationException::withMessages(['lines' => 'Tinjau selisih dulu sebelum memposting.']);
             }
             $untracked = $lines->firstWhere('track_stock', false);
             if ($untracked !== null) {

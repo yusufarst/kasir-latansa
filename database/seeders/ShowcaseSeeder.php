@@ -1037,6 +1037,7 @@ class ShowcaseSeeder extends Seeder
             ]);
         }
         if ($post) {
+            StockCount::review($by, $outlet, $documentId, (string) Str::uuid());
             StockCount::post($by, $outlet, $documentId, (string) Str::uuid());
         }
     }

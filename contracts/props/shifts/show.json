@@ -29,30 +29,33 @@
             "id": "int",
             "number": "string",
             "status": "string",
-            "total": "int"
+            "total": "int|null"
         }
     ],
     "shift": {
         "businessDate": "string",
-        "cashIn": "int",
-        "cashOut": "int",
-        "cashRefunds": "int",
-        "cashSales": "int",
+        "cashIn": "int|null",
+        "cashOut": "int|null",
+        "cashRefunds": "int|null",
+        "cashSales": "int|null",
         "cashier": "string",
         "closedAt": "null|string",
         "closedBy": "null|string",
         "countedAt": "null|string",
         "countedCash": "int|null",
         "difference": "int|null",
-        "expectedCash": "int",
+        "expectedCash": "int|null",
         "firstCountedCash": "int|null",
         "id": "int",
-        "noncash": [
-            {
-                "amount": "int",
-                "method": "string"
-            }
-        ],
+        "noncash": {
+            "__nullable": true,
+            "__shape": [
+                {
+                    "amount": "int",
+                    "method": "string"
+                }
+            ]
+        },
         "note": "null",
         "openedAt": "string",
         "openingFloat": "int",
@@ -60,7 +63,7 @@
         "own": "bool",
         "sales": {
             "completed": "int",
-            "total": "int",
+            "total": "int|null",
             "voided": "int"
         },
         "status": "string"

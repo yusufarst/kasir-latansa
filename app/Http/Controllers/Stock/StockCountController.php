@@ -15,7 +15,9 @@ use Inertia\Response;
 
 /**
  * Stock counts: the list (SCR-COUNTS), start (C-06), the count sheet with its review (SCR-COUNT),
- * post (C-08) and cancel (C-09). Quantities only: the sheet shows no values (R8).
+ * post (C-08) and cancel (C-09). Quantities only: the sheet shows no values (R8). The count is blind
+ * (BR-16): the sheet carries system quantities and differences only once the count is posted, or in the
+ * review stage for holders of stock.count_post; never for a cancelled count.
  */
 class StockCountController
 {
@@ -90,31 +92,46 @@ class StockCountController
                 // KASIR-DEF-006: counted again by another document after this line was saved (StockCount::recounted).
                 DB::raw(StockCount::RECOUNTED_SQL.' AS recounted')]);
         $draft = $document->status === 'DRAFT';
+        $mayPost = $draft && Permissions::has($request->user(), 'stock.count_post');
+        $reviewed = $draft && StockCount::reviewed((int) $document->id);
+        $reveal = $document->status === 'POSTED' || ($reviewed && $mayPost);
 
         return Inertia::render('stock/count', [
             'count' => [
                 'id' => (int) $document->id, 'number' => $document->number, 'status' => $document->status, 'date' => $document->business_date,
                 'createdAt' => $document->created_at, 'postedAt' => $document->posted_at, 'cancelledAt' => $document->cancelled_at,
                 'user' => $document->user, 'poster' => $document->poster, 'category' => $document->category, 'categoryId' => $document->scope_category_id === null ? null : (int) $document->scope_category_id,
+                'reviewed' => $reviewed,
             ],
-            'lines' => $lines->map(function ($l) use ($draft) {
+            'lines' => $lines->map(function ($l) use ($draft, $reveal) {
                 // BR-16: the difference against the system quantity at count; a draft shows its effect on today's balance.
                 $delta = $l->delta_qty_milli !== null ? (int) $l->delta_qty_milli : (int) $l->counted_qty_milli - (int) $l->system_qty_milli;
 
                 return [
                     'id' => (int) $l->id, 'productId' => (int) $l->product_id, 'code' => $l->code, 'name' => $l->name, 'photo' => $l->photo_sha256,
                     'unit' => $l->unit, 'allowsDecimal' => (bool) $l->allows_decimal, 'countedMilli' => (int) $l->counted_qty_milli,
-                    'systemMilli' => (int) $l->system_qty_milli, 'deltaMilli' => $delta, 'version' => (int) $l->version,
+                    'systemMilli' => $reveal ? (int) $l->system_qty_milli : null, 'deltaMilli' => $reveal ? $delta : null, 'version' => (int) $l->version,
                     'countedAt' => $l->counted_at, 'counter' => $l->counter, 'recounted' => $draft && (bool) $l->recounted,
-                    'currentMilli' => $draft ? (int) $l->current_milli : null,
-                    'afterMilli' => $draft ? (int) $l->current_milli + $delta : null,
+                    'currentMilli' => $draft && $reveal ? (int) $l->current_milli : null,
+                    'afterMilli' => $draft && $reveal ? (int) $l->current_milli + $delta : null,
                 ];
             })->all(),
             'focusProduct' => $request->integer('product') ?: null,
             // COUNT-REGISTER (CAP-11): the lists of the quick registration dialog, for those who may register.
             'qreg' => $draft && Permissions::has($request->user(), 'products.manage') ? QuickRegistration::options() : null,
-            'can' => ['edit' => $draft, 'post' => $draft && Permissions::has($request->user(), 'stock.count_post'), 'cancel' => $draft],
+            'can' => ['edit' => $draft, 'post' => $mayPost, 'cancel' => $draft],
         ]);
+    }
+
+    /** COUNT-REVIEW: opens the review stage; the page then carries the differences. */
+    public function review(Request $request, OutletContext $context, int $count): JsonResponse
+    {
+        $outlet = $context->current();
+        abort_if($outlet === null, 404);
+        $input = $request->validate(['client_uuid' => ['required', 'uuid']]);
+        $result = StockCount::review($request->user(), $outlet, $count, $input['client_uuid']);
+
+        return response()->json($result->response + ['replayed' => $result->replayed]);
     }
 
     public function post(Request $request, OutletContext $context, int $count): JsonResponse

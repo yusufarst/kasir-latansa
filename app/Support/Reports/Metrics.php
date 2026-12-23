@@ -3,6 +3,7 @@
 namespace App\Support\Reports;
 
 use App\Support\Money;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,20 +46,36 @@ final class Metrics
     }
 
     /**
-     * Per metode: payments of completed sales minus refunds by refund method; adds up to net sales.
+     * Per metode: payments of completed sales minus refunds by refund method, of the shifts whose cash has been
+     * counted (BR-09): the cash of a shift still OPEN would give its expected cash away. A sale belongs to the
+     * shift that sold it, a refund to the shift that paid it. Adds up to net sales minus the net sales of the
+     * uncountedShifts(), so exactly to net sales once every shift is counted.
      *
      * @return list<array{method: string, kind: string, amount: int}>
      */
     public function payments(): array
     {
-        $paid = $this->sales()->where('s.status', 'COMPLETED')->join('sale_payments as p', 'p.sale_id', '=', 's.id')
+        $paid = self::byCount($this->sales()->where('s.status', 'COMPLETED'), 's.shift_id', '<>')->join('sale_payments as p', 'p.sale_id', '=', 's.id')
             ->groupBy('p.payment_method_id')->selectRaw('p.payment_method_id AS id, sum(p.amount) AS amount')->pluck('amount', 'id');
-        $refunded = $this->returns()->groupBy('r.refund_method_id')->selectRaw('r.refund_method_id AS id, sum(r.refund_amount) AS amount')->pluck('amount', 'id');
+        $refunded = self::byCount($this->returns(), 'r.shift_id', '<>')->groupBy('r.refund_method_id')->selectRaw('r.refund_method_id AS id, sum(r.refund_amount) AS amount')->pluck('amount', 'id');
         $ids = $paid->keys()->merge($refunded->keys())->unique()->all();
 
         return DB::table('payment_methods')->whereIn('id', $ids)->orderBy('sort_order')->orderBy('id')->get(['id', 'name', 'kind'])
             ->map(fn ($m) => ['method' => $m->name, 'kind' => $m->kind, 'amount' => (int) ($paid[$m->id] ?? 0) - (int) ($refunded[$m->id] ?? 0)])
             ->values()->all();
+    }
+
+    /** How many shifts payments() leaves out: still OPEN, with a sale or a refund in the period. */
+    public function uncountedShifts(): int
+    {
+        return self::byCount($this->sales()->where('s.status', 'COMPLETED'), 's.shift_id', '=')->distinct()->pluck('s.shift_id')
+            ->merge(self::byCount($this->returns(), 'r.shift_id', '=')->distinct()->pluck('r.shift_id'))->unique()->count();
+    }
+
+    /** Keeps the rows of the shifts that are OPEN ('=') or no longer OPEN ('<>'), that is counted or closed. */
+    private static function byCount(Builder $query, string $shiftId, string $operator): Builder
+    {
+        return $query->join('shifts as h', 'h.id', '=', $shiftId)->where('h.status', $operator, 'OPEN');
     }
 
     /**
@@ -190,13 +207,13 @@ final class Metrics
             ->when($this->until, fn ($b, $u) => $b->where('h.closed_at', '<=', $u));
     }
 
-    private function sales()
+    private function sales(): Builder
     {
         return DB::table('sales as s')->whereIn('s.outlet_id', $this->outlets)->whereBetween('s.business_date', [$this->from, $this->to])
             ->when($this->until, fn ($b, $u) => $b->where('s.created_at', '<=', $u));
     }
 
-    private function returns()
+    private function returns(): Builder
     {
         return DB::table('sale_returns as r')->whereIn('r.outlet_id', $this->outlets)->whereBetween('r.business_date', [$this->from, $this->to])
             ->when($this->until, fn ($b, $u) => $b->where('r.created_at', '<=', $u));

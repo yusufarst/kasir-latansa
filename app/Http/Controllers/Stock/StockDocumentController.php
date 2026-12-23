@@ -17,8 +17,9 @@ use Inertia\Response;
 
 /**
  * stock.documents.index (SCR-DOCS) and stock.documents.show (SCR-DOC): posted and cancelled
- * TB/BK/SO documents of the active outlet, newest first. Costs and values show only to holders of
- * stock.receive with costing on (R8); a document of another outlet is not found (R1).
+ * TB/BK/SO documents of the active outlet, newest first. With costing on (R8), holders of reports.costing
+ * see every cost and value, holders of stock.receive only the purchase prices entered on a receipt (TB):
+ * a value worked out from the average cost is HPP. A document of another outlet is not found (R1).
  */
 class StockDocumentController
 {
@@ -81,7 +82,9 @@ class StockDocumentController
         abort_if($document === null, 404);
 
         $user = $request->user();
-        $showCost = Permissions::flagOn('KASIR_COSTING') && Permissions::has($user, 'stock.receive');
+        $costing = Permissions::flagOn('KASIR_COSTING');
+        $showAll = $costing && Permissions::has($user, 'reports.costing');
+        $showCost = $showAll || ($costing && $document->type === 'TB' && Permissions::has($user, 'stock.receive'));
         // KASIR-GAP-002: the receipt a BK cancels or returns goods of, and the BKs that refer to this receipt.
         $source = $document->source_document_id === null ? null : DB::table('stock_documents')->where('id', $document->source_document_id)->value('number');
         $related = $document->type !== 'TB' ? collect() : DB::table('stock_documents')->where('source_document_id', $document->id)->where('status', 'POSTED')
@@ -97,6 +100,9 @@ class StockDocumentController
             ->join('units as u', 'u.id', '=', 'p.unit_id')
             ->where('l.stock_document_id', $document->id)->orderBy('l.line_no')
             ->get(['l.line_no', 'l.product_id', 'p.name', 'p.code', 'p.photo_sha256', 'u.code as unit', 'l.pack_name', 'l.factor_milli', 'l.entered_qty_milli', 'l.qty_milli', 'l.unit_cost', 'l.value', 'l.cost_missing']);
+        // R8: a line without an entered price is valued at the average or last cost, which only reports.costing may see.
+        $valued = fn (object $l): bool => $showAll || ($showCost && $l->unit_cost !== null);
+        $priced = $lines->filter($valued);
 
         return Inertia::render('stock/document', [
             'document' => [
@@ -111,7 +117,9 @@ class StockDocumentController
                 'reason' => $document->reason,
                 'note' => $document->note,
                 'user' => $document->user,
-                'total' => $showCost ? (int) $lines->sum('value') : null,
+                'total' => $priced->isNotEmpty() ? (int) $priced->sum('value') : null,
+                // Lines whose value the total leaves out because no purchase price was entered.
+                'unpriced' => $showCost ? $lines->count() - $priced->count() : 0,
                 'cancelledAt' => $document->cancelled_at,
                 'source' => $source,
                 'related' => $related->map(fn ($r) => ['number' => $r->number, 'reason' => $r->reason])->all(),
@@ -135,19 +143,20 @@ class StockDocumentController
                 'enteredMilli' => (int) $l->entered_qty_milli,
                 'qtyMilli' => (int) $l->qty_milli,
                 'unitCost' => $showCost && $l->unit_cost !== null ? (int) $l->unit_cost : null,
-                'value' => $showCost ? (int) $l->value : null,
+                'value' => $valued($l) ? (int) $l->value : null,
                 'costMissing' => $showCost && $l->cost_missing,
             ])->all(),
             'showCost' => $showCost,
-            // SO (VS8): counted lines with the difference applied at posting (BR-16); quantities only.
+            // SO (VS8): counted lines with the difference applied at posting (BR-16); quantities only. A cancelled count was
+            // never posted, so its system quantities stay hidden.
             'countLines' => $document->type !== 'SO' ? [] : DB::table('stock_count_lines as c')
                 ->join('products as p', 'p.id', '=', 'c.product_id')->join('units as u', 'u.id', '=', 'p.unit_id')
                 ->where('c.stock_document_id', $document->id)->orderBy('p.name')
                 ->get(['c.product_id', 'p.name', 'p.code', 'p.photo_sha256', 'u.code as unit', 'c.system_qty_milli', 'c.counted_qty_milli', 'c.delta_qty_milli'])
                 ->map(fn ($c) => [
                     'productId' => (int) $c->product_id, 'name' => $c->name, 'code' => $c->code, 'photo' => $c->photo_sha256, 'unit' => $c->unit,
-                    'systemMilli' => (int) $c->system_qty_milli, 'countedMilli' => (int) $c->counted_qty_milli,
-                    'deltaMilli' => $c->delta_qty_milli === null ? null : (int) $c->delta_qty_milli,
+                    'systemMilli' => $document->status === 'POSTED' ? (int) $c->system_qty_milli : null, 'countedMilli' => (int) $c->counted_qty_milli,
+                    'deltaMilli' => $document->status !== 'POSTED' || $c->delta_qty_milli === null ? null : (int) $c->delta_qty_milli,
                 ])->all(),
         ]);
     }

@@ -41,7 +41,7 @@ final class ReportCsv
         yield from match ($tab) {
             'summary' => self::summary($summary, $report),
             'products' => self::products($summary, $report),
-            'payments' => self::payments($summary, $report),
+            'payments' => self::payments($report),
             'shifts' => self::shifts($report),
             'cash' => self::cash($report),
             'returns' => self::returns($report),
@@ -126,15 +126,21 @@ final class ReportCsv
         return $rows;
     }
 
-    private static function payments(array $s, array $report): array
+    private static function payments(array $report): array
     {
         $rows = [['Metode pembayaran', 'Jenis', 'Jumlah setelah retur (Rp)']];
         foreach ($report['methods'] as $m) {
             $rows[] = [$m['method'], $m['kind'] === 'cash' ? 'Tunai' : 'Non-tunai', $m['amount']];
         }
-        $rows[] = ['Total', null, $s['net']];
+        $rows[] = ['Total', null, $report['total']];
 
-        return $rows;
+        return [...$rows, ...self::uncounted($report)];
+    }
+
+    /** BR-09: the blind count leaves shifts out; the file says how many, as the screen does, and never an amount. */
+    private static function uncounted(array $report): array
+    {
+        return $report['uncounted'] > 0 ? [["Belum termasuk {$report['uncounted']} shift yang belum dihitung"]] : [];
     }
 
     private static function shifts(array $report): array
@@ -148,7 +154,7 @@ final class ReportCsv
         }
         $rows[] = ['Total', null, null, null, null, $count, $total, null, null, null, null];
 
-        return $rows;
+        return [...$rows, ...self::uncounted($report)];
     }
 
     /** The labels of resources/js/lib/shift.ts CASH_REASONS. */
@@ -164,6 +170,7 @@ final class ReportCsv
         }
         $rows[] = ['Total kas masuk', null, null, $report['totalIn']];
         $rows[] = ['Total kas keluar', null, null, $report['totalOut']];
+        array_push($rows, ...self::uncounted($report));
         $rows[] = [];
         $rows[] = ['Tanggal', 'Arah', 'Alasan', 'Jumlah catatan', 'Total (Rp)'];
         foreach ($report['days'] as $d) {

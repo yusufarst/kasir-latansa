@@ -227,7 +227,7 @@ export default function ReportsIndex({ tab, period, tabs, summary, report, can }
                 {tab === 'products' && (
                     <ProductsTab summary={summary} report={report as ReportData['products']} can={can} />
                 )}
-                {tab === 'payments' && <PaymentsTab summary={summary} report={report as ReportData['payments']} />}
+                {tab === 'payments' && <PaymentsTab report={report as ReportData['payments']} />}
                 {tab === 'shifts' && <ShiftsTab report={report as ReportData['shifts']} can={can} />}
                 {tab === 'cash' && <CashTab report={report as ReportData['cash']} can={can} />}
                 {tab === 'returns' && <ReturnsTab report={report as ReportData['returns']} can={can} />}

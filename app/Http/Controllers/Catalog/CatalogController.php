@@ -12,18 +12,20 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * catalog.index and catalog.lookup (docs/04 §9.9, IS-07, docs/02 §4): the outlet's active catalog with a
- * digest of its content as the ETag, and the server fallback for a scanned code.
+ * digest of its content as the ETag, and the server fallback for a scanned code. The count sheet asks for the
+ * catalog without stock (`for=count`), so the blind count (BR-16) never loads a system quantity.
  */
 class CatalogController
 {
     public function index(Request $request, OutletContext $outlet): JsonResponse
     {
         $version = CatalogVersion::current();
+        $blind = $request->query('for') === 'count';
         $stock = DB::table('stock_balances')->where('outlet_id', $outlet->id())->pluck('qty_milli', 'product_id');
         $barcodes = ProductBarcode::query()->with('pack:id,name,factor_milli')->orderBy('id')->get(['product_id', 'pack_id', 'code'])->groupBy('product_id');
         $products = Product::query()->with(['unit:id,code,allows_decimal', 'packs' => fn ($q) => $q->where('is_active', true)->orderBy('id')])
             ->where('is_active', true)->orderByRaw('lower(name)')->orderBy('id')->get()
-            ->map(fn (Product $p) => [
+            ->map(fn (Product $p) => array_diff_key([
                 'id' => $p->id,
                 'code' => $p->code,
                 'name' => $p->name,
@@ -37,7 +39,7 @@ class CatalogController
                 'photo' => $p->photo_sha256,
                 'barcodes' => ($barcodes[$p->id] ?? collect())->map(fn ($b) => ['code' => $b->code, 'packId' => $b->pack_id])->values()->all(),
                 'packs' => $p->packs->map(fn ($k) => ['id' => $k->id, 'name' => $k->name, 'factorMilli' => $k->factor_milli])->all(),
-            ]);
+            ], $blind ? ['stockMilli' => true] : []));
         $body = ['version' => $version, 'products' => $products];
 
         // VS16-A: the ETag is a digest of exactly what this response carries, for this outlet. A counter such

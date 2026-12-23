@@ -94,10 +94,19 @@ function reportShift(User $user, int $float = 100_000): Shift
     return Shift::query()->where('user_id', $user->id)->whereIn('status', ['OPEN', 'COUNTED'])->sole();
 }
 
+/** Counts the cash of the user's open shift exactly, which ends its blind count (BR-09). */
+function reportCount(User $user): void
+{
+    $shift = Shift::query()->where('user_id', $user->id)->where('status', 'OPEN')->sole();
+    test()->actingAs($user)->postJson("/shifts/{$shift->id}/count", [
+        'client_uuid' => (string) Str::uuid(), 'counted_cash' => ShiftCash::totals($shift->id)['expected_cash'],
+    ])->assertOk()->assertJson(['difference' => 0]);
+}
+
 /**
  * The fixed dataset: yesterday 10:00 one sale of 18.000 and 20:00 one of 5.000; today (15:00 WIB)
  * three sales (10.000 cash, 18.000 QRIS, 7.000 cash), one void (5.000) and a return of one pulpen
- * (5.000 cash, restocked); Rina's shift closed today 10.000 short.
+ * (5.000 cash, restocked), all in Andi's shift, which stays OPEN; Rina's shift closed today 10.000 short.
  */
 function reportDataset(): void
 {
@@ -138,8 +147,9 @@ describe('FT-RPT-01', function () {
             ->where('summary', ['gross' => 35_000, 'discount' => 0, 'returns' => 5_000, 'net' => 30_000, 'transactions' => 3, 'average' => 11_667, 'voided' => 1, 'voidedTotal' => 5_000])
             ->where('tabs', ['summary', 'products', 'payments', 'shifts', 'cash', 'returns', 'stock', 'profit']));
 
+        // BR-09: the day's payments are all in a shift nobody has counted yet; after the count they show.
         $this->actingAs($this->owner)->get('/reports?tab=payments')->assertInertia(fn (Assert $p) => $p
-            ->where('report.methods', [['method' => 'Tunai', 'kind' => 'cash', 'amount' => 12_000], ['method' => 'QRIS', 'kind' => 'noncash', 'amount' => 18_000]]));
+            ->where('report.methods', [])->where('report.total', 0)->where('report.uncounted', 1));
         $this->actingAs($this->owner)->get('/reports?tab=products')->assertInertia(fn (Assert $p) => $p
             ->where('report.products.0.name', 'Buku tulis')->where('report.products.0.amount', 18_000)
             ->where('report.products.1.name', 'Pulpen')->where('report.products.1.qtyMilli', 2_000)->where('report.products.1.amount', 10_000)
@@ -155,7 +165,11 @@ describe('FT-RPT-01', function () {
             ->has('report.shifts', 2)->where('report.shifts.0.status', 'OPEN')->where('report.shifts.0.sales', 5)
             ->where('report.shifts.1.status', 'CLOSED')->where('report.shifts.1.difference', -10_000)->where('report.count', 2));
         $shifts = $this->actingAs($this->owner)->get('/reports?tab=shifts')->viewData('page')['props']['report'];
-        expect($shifts['sales'])->toBe(array_sum(array_column($shifts['shifts'], 'sales')))->and($shifts['total'])->toBe(array_sum(array_column($shifts['shifts'], 'total')));
+        expect($shifts['sales'])->toBe(array_sum(array_column($shifts['shifts'], 'sales')))->and($shifts['total'])->toBe(array_sum(array_column($shifts['shifts'], 'total')))->and($shifts['uncounted'])->toBe(1);
+        reportCount($this->admin);
+        $this->actingAs($this->owner)->get('/reports?tab=payments')->assertInertia(fn (Assert $p) => $p
+            ->where('report.methods', [['method' => 'Tunai', 'kind' => 'cash', 'amount' => 12_000], ['method' => 'QRIS', 'kind' => 'noncash', 'amount' => 18_000]])
+            ->where('report.total', 30_000)->where('report.uncounted', 0));
         $this->actingAs($this->owner)->get('/reports?tab=stock')->assertInertia(fn (Assert $p) => $p
             ->where('report.low', 1)->where('report.items.0.name', 'Buku tulis')->where('report.items.0.qtyMilli', 2_000)->where('report.totalValue', 12_000 + 94_000));
     });
@@ -204,6 +218,7 @@ describe('FT-RPT-01', function () {
         $shift = reportShift($this->kasir);
         DB::table('cash_movements')->insert(array_map(fn ($i) => ['outlet_id' => $this->outlet->id, 'shift_id' => $shift->id, 'user_id' => $this->kasir->id, 'direction' => 'in',
             'amount' => 1_000, 'reason' => 'tambah_modal', 'note' => "Catatan $i"], range(1, 520)));
+        reportCount($this->kasir);
         $this->actingAs($this->owner)->get('/reports?tab=cash')->assertOk()->assertInertia(fn (Assert $p) => $p
             ->has('report.movements', 500)->where('report.more', ['movements' => 520])->where('report.count', 520));
         $this->actingAs($this->owner)->get('/reports?tab=returns')->assertOk()->assertInertia(fn (Assert $p) => $p->where('report.more', []));
@@ -239,30 +254,96 @@ describe('FT-RPT-01', function () {
         expect($admin['excludedValue'])->toBeNull()->and(array_column($admin['excluded'], 'value'))->toBe([null, null]);
     });
 
-    it('keeps the expected cash of the viewer\'s own open shift blind (BR-09)', function () {
+    it('keeps the expected cash of every open shift blind until it is counted (BR-09)', function () {
         reportDataset();
         $expected = 18_000 + 5_000 + 10_000 + 7_000 - 5_000;
-        $open = fn (array $rows) => collect($rows)->firstWhere('status', 'OPEN');
+        $rina = Shift::query()->where('user_id', $this->kasir->id)->sole()->id;
+        $shown = function (User $viewer) use ($rina): array {
+            $rows = $this->actingAs($viewer)->get('/reports?tab=shifts')->viewData('page')['props']['report']['shifts'];
 
-        expect($open($this->actingAs($this->owner)->get('/reports?tab=shifts')->viewData('page')['props']['report']['shifts'])['expectedCash'])->toBe($expected)
-            ->and($open($this->actingAs($this->admin)->get('/reports?tab=shifts')->viewData('page')['props']['report']['shifts'])['expectedCash'])->toBeNull()
-            ->and($this->actingAs($this->owner)->get('/dashboard')->viewData('page')['props']['openShifts'][0]['expectedCash'])->toBe($expected)
-            ->and($this->actingAs($this->admin)->get('/dashboard')->viewData('page')['props']['openShifts'][0]['expectedCash'])->toBeNull();
+            return [collect($rows)->first(fn ($r) => $r['id'] !== $rina)['expectedCash'], $this->actingAs($viewer)->get('/dashboard')->viewData('page')['props']['openShifts'][0]['expectedCash']];
+        };
+
+        expect($shown($this->owner))->toBe([null, null])->and($shown($this->admin))->toBe([null, null]);
+        reportCount($this->admin);
+        expect($shown($this->owner))->toBe([$expected, $expected])->and($shown($this->admin))->toBe([$expected, $expected]);
+    });
+
+    it('leaves a shift that is not counted out of payments and cash movements, on Beranda, on screen and in the CSV (BR-09)', function () {
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 50_000, 'unit_cost' => 2_000]]));
+        atWib('2026-12-05 09:00');
+        reportShift($this->admin);
+        reportShift($this->kasir);
+        $sold = reportSale($this->kasir, [[$this->pulpen, 4]], $this->cash); // 20.000 in Rina's shift
+        reportSale($this->kasir, [[$this->pulpen, 1]], $this->qris); // 5.000
+        reportSale($this->admin, [[$this->pulpen, 3]], $this->cash); // 15.000 in Andi's shift
+        // Andi pays the refund of a sale of Rina: 5.000 out of Andi's drawer.
+        $line = DB::table('sale_lines as l')->join('sales as s', 's.id', '=', 'l.sale_id')->where('s.number', $sold)->value('l.id');
+        $this->actingAs($this->admin)->postJson("/sales/$sold/returns", ['client_uuid' => (string) Str::uuid(), 'reason' => 'salah_barang',
+            'refund_method_id' => $this->cash, 'lines' => [['sale_line_id' => $line, 'qty_milli' => 1000, 'restock' => true]]])->assertOk();
+        foreach ([[$this->kasir, 7_000], [$this->admin, 3_000]] as [$user, $amount]) {
+            $shift = Shift::query()->where('user_id', $user->id)->sole();
+            $this->actingAs($user)->postJson("/shifts/{$shift->id}/cash-movements", ['client_uuid' => (string) Str::uuid(), 'direction' => 'in', 'amount' => $amount, 'reason' => 'tambah_modal'])->assertOk();
+        }
+
+        // What each viewer gets: payments and the shifts left out, in Laporan, on Beranda and in the files.
+        $see = function (User $viewer): array {
+            $payments = $this->actingAs($viewer)->get('/reports?tab=payments')->assertOk()->viewData('page')['props'];
+            $cash = $this->actingAs($viewer)->get('/reports?tab=cash')->assertOk()->viewData('page')['props']['report'];
+            $files = csvRowsOf($this->actingAs($viewer)->get('/reports/export?tab=payments')->assertOk()->streamedContent());
+            $cashFile = csvRowsOf($this->actingAs($viewer)->get('/reports/export?tab=cash')->assertOk()->streamedContent());
+            $note = fn (array $rows) => collect($rows)->flatten()->filter(fn ($c) => str_starts_with((string) $c, 'Belum termasuk'))->values()->all();
+
+            return ['net' => $payments['summary']['net'], 'methods' => array_column($payments['report']['methods'], 'amount', 'method'), 'total' => $payments['report']['total'],
+                'uncounted' => $payments['report']['uncounted'], 'fileTotal' => (int) collect($files)->firstWhere(0, 'Total')[2], 'note' => $note($files),
+                'cash' => [$cash['totalIn'], count($cash['movements']), $cash['uncounted']], 'cashNote' => $note($cashFile)];
+        };
+        $mix = fn () => $this->actingAs($this->owner)->get('/dashboard')->assertOk()->viewData('page')['props']['mix'];
+
+        foreach ([$this->owner, $this->admin] as $viewer) {
+            expect($see($viewer))->toBe(['net' => 35_000, 'methods' => [], 'total' => 0, 'uncounted' => 2, 'fileTotal' => 0,
+                'note' => ['Belum termasuk 2 shift yang belum dihitung'], 'cash' => [0, 0, 2], 'cashNote' => ['Belum termasuk 2 shift yang belum dihitung']]);
+        }
+        expect($mix()['payments'])->toBe([])->and($mix()['uncounted'])->toBe(2)->and(collect($mix()['categories'])->sum('amount'))->toBe(35_000);
+
+        // Rina counted: her sales show, the refund paid by Andi's shift does not yet.
+        reportCount($this->kasir);
+        expect($see($this->owner))->toBe(['net' => 35_000, 'methods' => ['Tunai' => 20_000, 'QRIS' => 5_000], 'total' => 25_000, 'uncounted' => 1, 'fileTotal' => 25_000,
+            'note' => ['Belum termasuk 1 shift yang belum dihitung'], 'cash' => [7_000, 1, 1], 'cashNote' => ['Belum termasuk 1 shift yang belum dihitung']])
+            ->and(array_column($mix()['payments'], 'amount'))->toBe([20_000, 5_000])->and($mix()['uncounted'])->toBe(1);
+
+        // Every shift counted: the methods add up to net sales again, without a note.
+        reportCount($this->admin);
+        expect($see($this->owner))->toBe(['net' => 35_000, 'methods' => ['Tunai' => 30_000, 'QRIS' => 5_000], 'total' => 35_000, 'uncounted' => 0, 'fileTotal' => 35_000,
+            'note' => [], 'cash' => [10_000, 2, 0], 'cashNote' => []])->and($mix()['uncounted'])->toBe(0);
+
+        // A shift that goes back to selling is left out again.
+        $rina = Shift::query()->where('user_id', $this->kasir->id)->sole();
+        $this->actingAs($this->kasir)->postJson("/shifts/{$rina->id}/resume", ['client_uuid' => (string) Str::uuid()])->assertOk();
+        expect($see($this->owner))->toMatchArray(['total' => 10_000, 'uncounted' => 1, 'cash' => [3_000, 1, 1]]);
     });
 });
 
 describe('FT-RPT-02', function () {
-    it('equals the reports for today, 7 days and 30 days, with breakdowns adding up to net sales', function () {
+    it('equals the reports for today, 7 days and 30 days, with breakdowns adding up to net sales', function (bool $counted) {
         reportDataset();
+        if ($counted) {
+            reportCount($this->admin);
+        }
         foreach (['today' => '2026-12-05', '7d' => '2026-11-29', '30d' => '2026-11-06'] as $period => $from) {
             $report = $this->actingAs($this->owner)->get("/reports?from=$from&to=2026-12-05")->viewData('page')['props']['summary'];
+            // Metode bayar adds up to net sales minus the net sales of the shifts not counted yet (BR-09).
+            $open = fn (string $table, string $amount) => (int) DB::table("$table as t")->join('shifts as h', 'h.id', '=', 't.shift_id')->where('h.status', 'OPEN')
+                ->whereBetween('t.business_date', [$from, '2026-12-05'])->when($table === 'sales', fn ($q) => $q->where('t.status', 'COMPLETED'))->sum("t.$amount");
+            $blind = $open('sales', 'grand_total') - $open('sale_returns', 'refund_amount');
+            expect($blind)->toBe($counted ? 0 : $report['net']); // every sale of the dataset is in Andi's shift
             $this->actingAs($this->owner)->get("/dashboard?period=$period")->assertOk()->assertInertia(fn (Assert $p) => $p
                 ->component('dashboard')->where('composition', 'executive')->where('period.from', $from)
                 ->where('kpis.net.value', $report['net'])->where('kpis.transactions.value', $report['transactions'])->where('kpis.average.value', $report['average'])
-                ->where('mix.payments', fn ($rows) => collect($rows)->sum('amount') === $report['net'])
+                ->where('mix.payments', fn ($rows) => collect($rows)->sum('amount') === $report['net'] - $blind)->where('mix.uncounted', $counted ? 0 : 1)
                 ->where('mix.categories', fn ($rows) => collect($rows)->sum('amount') === $report['net']));
         }
-    });
+    })->with(['the shift still open' => false, 'every shift counted' => true]);
 
     it('compares today with yesterday up to the same time and lists attention items that match their lists', function () {
         reportDataset();
@@ -274,7 +355,7 @@ describe('FT-RPT-02', function () {
             ->and($page['trend']['unit'])->toBe('hour')->and($page['trend']['points'][9]['value'])->toBe(30_000)
             ->and($page['trend']['points'][20]['baseline'])->toBe(5_000)->and($page['trend']['points'][15]['final'])->toBeFalse()
             ->and($page['top'][0]['name'])->toBe('Buku tulis')->and($page['recent'])->toHaveCount(5)
-            ->and($page['openShifts'])->toHaveCount(1)->and($page['openShifts'][0]['expectedCash'])->toBe(18_000 + 5_000 + 10_000 + 7_000 - 5_000);
+            ->and($page['openShifts'])->toHaveCount(1)->and($page['openShifts'][0]['expectedCash'])->toBeNull(); // blind until counted (BR-09)
 
         $items = collect($page['attention'])->keyBy('id');
         // A fresh install also carries the backup warnings (HOME-ATTN-BACKUP, most serious first).
@@ -348,6 +429,7 @@ describe('FT-RPT-01 CSV export (RPT-EXPORT, CAP-52)', function () {
 
     it('downloads the screen as UTF-8 CSV with BOM and semicolons, totals equal the screen', function () {
         reportDataset();
+        reportCount($this->admin);
         $res = $this->actingAs($this->owner)->get('/reports/export?tab=payments')->assertOk();
         expect($res->headers->get('Content-Type'))->toContain('text/csv')->toContain('charset=UTF-8')
             ->and($res->headers->get('Content-Disposition'))->toContain('laporan-payments-2026-12-05_2026-12-05.csv');
@@ -388,6 +470,8 @@ describe('FT-RPT-01 CSV export (RPT-EXPORT, CAP-52)', function () {
         atWib('2026-12-06 10:00');
         $rina2 = reportShift($this->kasir);
         $move($this->kasir, $rina2, 'in', 7_000, 'tambah_modal');
+        reportCount($this->admin);
+        reportCount($this->kasir);
 
         $report = $this->actingAs($this->owner)->get('/reports?tab=cash&from=2026-12-05&to=2026-12-06')->viewData('page')['props']['report'];
 
@@ -514,6 +598,7 @@ describe('HOME-SETUP and HOME-ATTN-NOPIN (CAP-49)', function () {
 describe('FT-RPT-03 periods and stock health (VS16-B)', function () {
     it('equals the reports for every preset and a custom range, and states its comparison period', function () {
         reportDataset();
+        reportCount($this->admin);
         foreach ([...DateRange::PRESETS, 'custom'] as $key) {
             $query = $key === 'custom' ? 'period=custom&from=2026-12-01&to=2026-12-05' : "period=$key";
             $props = $this->actingAs($this->owner)->get("/dashboard?$query")->assertOk()->viewData('page')['props'];
@@ -747,10 +832,10 @@ describe('FT-RPT-04 Beranda data contract (VS16-D)', function () {
 });
 
 describe('KASIR-F17-103 blind shift totals in reports', function () {
-    it('hides total and expectedCash on the viewer own OPEN shift until counted', function () {
+    it('hides total and expectedCash of an OPEN shift from every viewer until counted', function () {
         reportDataset();
 
-        // Admin has an OPEN shift in reportDataset(): their own row stays blind, while Rina's closed shift is visible.
+        // Admin has an OPEN shift in reportDataset(): its row stays blind, while Rina's closed shift is visible.
         $adminShifts = $this->actingAs($this->admin)->get('/reports?tab=shifts')->assertOk()->viewData('page')['props']['report']['shifts'];
         $ownOpen = collect($adminShifts)->firstWhere('status', 'OPEN');
         expect($ownOpen)->not->toBeNull()
@@ -758,23 +843,24 @@ describe('KASIR-F17-103 blind shift totals in reports', function () {
             ->and($ownOpen['total'])->toBeNull()
             ->and($ownOpen['expectedCash'])->toBeNull();
 
-        // Owner viewing Admin's OPEN shift still sees both figures.
-        $ownerShifts = $this->actingAs($this->owner)->get('/reports?tab=shifts')->assertOk()->viewData('page')['props']['report']['shifts'];
-        $seenByOwner = collect($ownerShifts)->firstWhere('id', $ownOpen['id']);
-        expect($seenByOwner['total'])->toBe(58_000)
-            ->and($seenByOwner['expectedCash'])->toBe(35_000);
+        // The Owner, who may count it too, gets neither figure; the total of the list covers the shown amounts only.
+        $ownerReport = $this->actingAs($this->owner)->get('/reports?tab=shifts')->assertOk()->viewData('page')['props']['report'];
+        $seenByOwner = collect($ownerReport['shifts'])->firstWhere('id', $ownOpen['id']);
+        expect($seenByOwner['total'])->toBeNull()
+            ->and($seenByOwner['expectedCash'])->toBeNull()
+            ->and($ownerReport['total'])->toBe(0)->and($ownerReport['uncounted'])->toBe(1);
 
-        // CSV export for Admin while OPEN also hides total and expectedCash on their own OPEN row.
-        $adminCsvRows = csvRows($this->actingAs($this->admin)->get('/reports/export?tab=shifts')->streamedContent());
-        $adminOpenCsv = collect($adminCsvRows)->first(fn (array $r) => ($r[2] ?? null) === 'OPEN');
-        $adminTotalCsv = collect($adminCsvRows)->first(fn (array $r) => ($r[0] ?? null) === 'Total');
-        $ownerTotalCsv = collect(csvRows($this->actingAs($this->owner)->get('/reports/export?tab=shifts')->streamedContent()))
-            ->first(fn (array $r) => ($r[0] ?? null) === 'Total');
-        expect($adminOpenCsv)->not->toBeNull()
-            ->and($adminOpenCsv[5])->toBe('5')
-            ->and($adminOpenCsv[6])->toBe('')
-            ->and($adminOpenCsv[7])->toBe('')
-            ->and((int) $adminTotalCsv[6])->toBe((int) $ownerTotalCsv[6] - 58_000);
+        // The CSV says the same for both.
+        foreach ([$this->admin, $this->owner] as $viewer) {
+            $rows = collect(csvRows($this->actingAs($viewer)->get('/reports/export?tab=shifts')->streamedContent()));
+            $openCsv = $rows->first(fn (array $r) => ($r[2] ?? null) === 'OPEN');
+            expect($openCsv)->not->toBeNull()
+                ->and($openCsv[5])->toBe('5')
+                ->and($openCsv[6])->toBe('')
+                ->and($openCsv[7])->toBe('')
+                ->and($rows->first(fn (array $r) => ($r[0] ?? null) === 'Total')[6])->toBe('0')
+                ->and($rows->last())->toBe(['Belum termasuk 1 shift yang belum dihitung']);
+        }
 
         // Once counted, Admin sees their own shift's total and expectedCash.
         $this->actingAs($this->admin)->postJson("/shifts/{$ownOpen['id']}/count", [
