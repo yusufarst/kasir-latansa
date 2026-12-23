@@ -257,6 +257,25 @@ describe('FT-IMPORT-01 preview', function () {
         previewImport($xlsx)->assertStatus(422)->assertJsonPath('error.fields.file.0', 'File terlalu besar. Maksimal 5.000 baris.');
     });
 
+    it('keeps the memory of a read to the columns a sheet can have, whatever width its rows state (KSR-20)', function () {
+        $file = importXlsx([prow('Kopi', '', '', '', '', 1500)]);
+        $zip = new ZipArchive;
+        $zip->open($file->getPathname());
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        // Without the optional <dimension> the reader takes the width from each row.
+        $sheet = preg_replace(['/<dimension [^>]*>/', '/ spans="1:\d+"/'], ['', ' spans="1:20000000"'], $sheet, -1, $changed);
+        $zip->addFromString('xl/worksheets/sheet1.xml', $sheet);
+        $zip->close();
+        expect($changed)->toBe(3);
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $read = ImportReader::read($file->getPathname(), 'xlsx');
+
+        expect($read['rows'])->toHaveCount(1)->and($read['rows'][0]['cells'])->toMatchArray(['name' => 'Kopi', 'price' => '1500'])
+            ->and(memory_get_peak_usage() - $before)->toBeLessThan(32 * 1024 * 1024);
+    });
+
     it('shows rows with errors first and caps the table at 200 rows', function () {
         $rows = array_map(fn ($i) => prow("Produk $i", '', '', '', '', 100), range(1, 250));
         $rows[] = prow('', '', '', '', '', 100); // row 252 has an error and still comes first
