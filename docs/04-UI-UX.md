@@ -68,7 +68,7 @@ Shared rules live in [COMMON-STANDARD §5–§8](../COMMON-STANDARD.md#5-ux-and-
 
 ### J-11 Count stock — Admin Operasional
 - **Now [A]:** print a list, count on paper, retype adjustments product by product; sales during counting corrupt the result.
-- **Proposed (3 + typing):** Stok → **Hitung stok** → **Mulai hitung** → scan each product and type the counted quantity (saved to the server per line; system quantity hidden) → **Tinjau selisih** → **Posting penyesuaian**; the Owner sees every posted adjustment in Riwayat dokumen and the audit log.
+- **Proposed (3 + typing):** Stok → **Hitung stok** → **Mulai hitung** → scan each product and type the counted quantity (saved to the server per line; system quantity hidden and not sent) → **Tinjau selisih** (opens the review, audited) → **Posting penyesuaian**; the Owner sees every posted adjustment in Riwayat dokumen and the audit log.
 - **Done when:** SO document posted; stock = counted − sold since counting (BR-16). **Recovery:** continue the draft on any device; **Batalkan hitungan**; uncounted products never change.
 
 ### J-12 Daily check — Owner
@@ -550,7 +550,7 @@ Desktop variant (from 1024 px): one 12-column grid; the KPI strip spans the widt
 **W-12A Beranda — operational, phone (Admin Operasional).** The start page of Admin Operasional leads with the day's work and never shows the Owner's KPI strip, trend chart or sales mix (COMMON-STANDARD §5.4). There is no period toolbar: the queues show the current state of the active outlet, and voids and cash differences count today.
 - **Pekerjaan hari ini** lists the work queues, most urgent first, each a count that opens its filtered list: counts waiting for posting (HOME-ATTN-COUNT), negative and low stock (HOME-ATTN-NEG, HOME-ATTN-LOW), products without a selling price or a photo (HOME-ATTN-UNPRICED, HOME-OPS-NOPHOTO), and for supervision cash differences and voids (HOME-ATTN-CASH, HOME-ATTN-VOIDS). An empty queue is left out; with every queue empty the panel says *Semua pekerjaan hari ini beres.*
 - **Tindakan cepat** offers **Terima barang** (the one filled button), **Keluarkan barang**, **Hitung stok** and **Tambah produk** (HOME-OPS-ACTION).
-- Then **Shift berjalan** with the expected cash (HOME-OPEN-SHIFT) and **Dokumen stok terakhir**, the latest five TB, BK and SO documents (HOME-OPS-DOCS).
+- Then **Shift berjalan** (HOME-OPEN-SHIFT; the expected cash only once the shift is counted, BR-09) and **Dokumen stok terakhir**, the latest five TB, BK and SO documents (HOME-OPS-DOCS).
 - The setup checklist (P2) shows the items this role can do. Beranda is a destination of the bottom navigation, so the top app bar shows the logo (§5.2).
 - **Setup checklist rules (CAP-49, HOME-SETUP).** Both compositions show **Persiapan outlet** above their content while a step the user can do is open. A step is ticked from real data: *Outlet & struk* when the outlet has an address; *Pengguna* when an active Kasir is assigned to the outlet; *Produk* when an active sellable product has a price; *Stok awal* when a stock document is posted at the outlet; *Tes scanner & printer* when this browser passed the scanner test and printed the test receipt (device flags `kasir.setup.v1`, never sent to the server). The panel disappears when all its steps are ticked.
 - **Report export and print (CAP-52).** **Unduh CSV** downloads the open tab, period and outlet as UTF-8 with BOM and `;` separators; money is an integer in rupiah (`12000`, no separator or decimals), quantities use a decimal comma, instants are WIB, and text cells that start with `= + - @` get a leading apostrophe. **Cetak** prints with a print stylesheet that hides the shell, tabs and period controls. A list longer than the screen shows (500 rows; 1.000 on Stok) is cut with the note *Menampilkan N dari M …. Unduh CSV untuk daftar lengkap.*; every figure and total still counts all rows, and the CSV holds every row (KASIR-DEF-008).
@@ -577,7 +577,8 @@ Desktop variant (from 1024 px): one 12-column grid; the KPI strip spans the widt
 |--------------------------------------|
 | Shift berjalan                       |
 | Shift Siang · Rina sejak 08:02     > |
-| Kas seharusnya Rp 1.240.000          |
+| Kas seharusnya tampil setelah kas    |
+| shift ini dihitung.                  |
 |--------------------------------------|
 | Dokumen stok terakhir                |
 | TB-LTS1-261205-0003 · 12 baris     > |

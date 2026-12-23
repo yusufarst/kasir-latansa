@@ -159,6 +159,7 @@ Route::middleware('auth')->group(function () {
     });
     // CAP-42 (P2): the one-line correction of a flagged Kasir line, posted in the same commit.
     Route::post('/stock/corrections', StockCorrectionController::class)->middleware('perm:stock.count+stock.count_post')->name('stock.corrections.store');
+    Route::post('/stock/counts/{count}/review', [StockCountController::class, 'review'])->whereNumber('count')->middleware('perm:stock.count_post')->name('stock.counts.review');
     Route::post('/stock/counts/{count}/post', [StockCountController::class, 'post'])->whereNumber('count')->middleware('perm:stock.count_post')->name('stock.counts.post');
 
     // Beranda and reports (VS9).

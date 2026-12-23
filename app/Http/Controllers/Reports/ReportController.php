@@ -49,7 +49,7 @@ class ReportController
             'period' => ['from' => $from, 'to' => $to],
             'tabs' => array_values(array_filter(self::TABS, fn ($t) => $t !== 'profit' || $costing)),
             'summary' => $metrics->summary(),
-            'report' => $this->body($tab, $metrics, $outlet->id(), $from, $to, $costing, $request->user()->id),
+            'report' => $this->body($tab, $metrics, $outlet->id(), $from, $to, $costing),
             'can' => [
                 'sales' => Permissions::has($request->user(), 'sales.view_all'), 'shifts' => Permissions::has($request->user(), 'shift.manage'),
                 'stock' => Permissions::has($request->user(), 'stock.view'), 'costing' => $costing,
@@ -63,7 +63,7 @@ class ReportController
         [$tab, $from, $to, $costing, $metrics] = $this->resolve($request, $outlet);
         $this->export = true;
         $rows = ReportCsv::rows($tab, self::TAB_LABEL[$tab], $outlet->current()->name, $from, $to, $metrics->summary(),
-            $this->body($tab, $metrics, $outlet->id(), $from, $to, $costing, $request->user()->id));
+            $this->body($tab, $metrics, $outlet->id(), $from, $to, $costing));
 
         return response()->streamDownload(function () use ($rows) {
             echo "\xEF\xBB\xBF";
@@ -112,7 +112,7 @@ class ReportController
         return [$tab, $from, $to, $costing, new Metrics([$outlet->id()], $from, $to)];
     }
 
-    private function body(string $tab, Metrics $metrics, int $outletId, string $from, string $to, bool $costing, int $viewerId): array
+    private function body(string $tab, Metrics $metrics, int $outletId, string $from, string $to, bool $costing): array
     {
         $outlets = [$outletId];
         $this->more = [];
@@ -120,8 +120,8 @@ class ReportController
         $body = match ($tab) {
             'summary' => ['days' => collect($metrics->trend(false))->map(fn ($net, $date) => ['date' => $date, 'net' => $net])->values()->all()],
             'products' => ['products' => $this->slice($metrics->products(), 'products'), 'categories' => $metrics->categories()],
-            'payments' => ['methods' => $metrics->payments()],
-            'shifts' => $this->shifts($outlets, $from, $to, $viewerId),
+            'payments' => $this->payments($metrics),
+            'shifts' => $this->shifts($outlets, $from, $to),
             'cash' => $this->cash($outlets, $from, $to),
             'returns' => $this->returnsAndVoids($outlets, $from, $to),
             'stock' => $this->stock($outletId, $costing),
@@ -156,44 +156,55 @@ class ReportController
         return array_slice($rows, 0, self::ROWS);
     }
 
-    /** Kasir dan shift (BR-09): shifts still open or counted, then the period's shifts; closed ones show their frozen figures. */
-    private function shifts(array $outlets, string $from, string $to, int $viewerId): array
+    /** Pembayaran: the methods of the counted shifts with their total, and how many shifts are left out (BR-09, BR-30). */
+    private function payments(Metrics $metrics): array
+    {
+        $methods = $metrics->payments();
+
+        return ['methods' => $methods, 'total' => array_sum(array_column($methods, 'amount')), 'uncounted' => $metrics->uncountedShifts()];
+    }
+
+    /**
+     * Kasir dan shift (BR-09): shifts still open or counted, then the period's shifts; closed ones show their frozen
+     * figures. A shift that is still OPEN shows no amount to anyone and stays out of the total, on screen and in the CSV.
+     */
+    private function shifts(array $outlets, string $from, string $to): array
     {
         $base = fn () => DB::table('shifts as h')->whereIn('h.outlet_id', $outlets)
             ->where(fn ($w) => $w->whereBetween('h.business_date', [$from, $to])->orWhereIn('h.status', ['OPEN', 'COUNTED']));
         // KASIR-DEF-008: the totals cover every shift of the list, also those past the cut.
-        $sold = DB::table('sales as s')->joinSub($base()->select('h.id'), 'h', 'h.id', '=', 's.shift_id')->where('s.status', 'COMPLETED')
-            ->selectRaw('count(*) AS n, coalesce(sum(s.grand_total), 0) AS total')->first();
+        $sold = DB::table('sales as s')->joinSub($base()->select(['h.id', 'h.status']), 'h', 'h.id', '=', 's.shift_id')->where('s.status', 'COMPLETED')
+            ->selectRaw("count(*) AS n, coalesce(sum(s.grand_total) FILTER (WHERE h.status <> 'OPEN'), 0) AS total")->first();
 
         return [
-            'shifts' => $this->shiftRows($base, $viewerId),
+            'shifts' => $this->shiftRows($base),
             'count' => $base()->count(),
             'sales' => (int) $sold->n,
             'total' => (int) $sold->total,
+            'uncounted' => $base()->where('h.status', 'OPEN')->count(),
         ];
     }
 
     /** @param  \Closure(): Builder  $base */
-    private function shiftRows(\Closure $base, int $viewerId): array
+    private function shiftRows(\Closure $base): array
     {
         return $this->capped($base()->join('users as u', 'u.id', '=', 'h.user_id')
             ->orderByRaw("h.status = 'CLOSED'")->orderByDesc('h.opened_at'), 'shifts')
-            ->get(['h.id', 'h.user_id', 'h.status', 'h.opened_at', 'h.closed_at', 'h.opening_float', 'h.cash_sales', 'h.cash_refunds', 'h.cash_in', 'h.cash_out', 'h.expected_cash', 'h.counted_cash', 'h.difference', 'u.name as cashier',
+            ->get(['h.id', 'h.status', 'h.opened_at', 'h.closed_at', 'h.opening_float', 'h.cash_sales', 'h.cash_refunds', 'h.cash_in', 'h.cash_out', 'h.expected_cash', 'h.counted_cash', 'h.difference', 'u.name as cashier',
                 DB::raw('(SELECT c1.counted_cash - c1.expected_cash FROM shift_counts c1 WHERE c1.shift_id = h.id AND c1.seq = 1) AS first_difference'),
                 DB::raw('(SELECT count(*) > 1 FROM shift_counts c WHERE c.shift_id = h.id) AS recounted'),
                 DB::raw("(SELECT count(*) FROM sales s WHERE s.shift_id = h.id AND s.status = 'COMPLETED') AS sales"),
                 DB::raw("(SELECT coalesce(sum(s.grand_total), 0) FROM sales s WHERE s.shift_id = h.id AND s.status = 'COMPLETED') AS total")])
-            ->map(function ($h) use ($viewerId) {
+            ->map(function ($h) {
                 $closed = $h->status === 'CLOSED';
-                $t = $closed ? null : ShiftCash::totals((int) $h->id);
-                // BR-09: the viewer's own open shift stays blind until it is counted.
-                $blind = $h->status === 'OPEN' && (int) $h->user_id === $viewerId;
+                // BR-09: a shift stays blind for every viewer until its cash is counted.
+                $blind = $h->status === 'OPEN';
 
                 return [
                     'id' => (int) $h->id, 'status' => $h->status, 'cashier' => $h->cashier, 'openedAt' => $h->opened_at, 'closedAt' => $h->closed_at,
-                    // KASIR-F17-103: hide sales total alongside expectedCash on the viewer's own OPEN shift (BR-09).
+                    // KASIR-F17-103: the sales total is hidden alongside the expected cash (BR-09).
                     'sales' => (int) $h->sales, 'total' => $blind ? null : (int) $h->total,
-                    'expectedCash' => $blind ? null : ($closed ? (int) $h->expected_cash : $t['expected_cash']),
+                    'expectedCash' => $blind ? null : ($closed ? (int) $h->expected_cash : ShiftCash::totals((int) $h->id)['expected_cash']),
                     'countedCash' => $h->counted_cash === null ? null : (int) $h->counted_cash,
                     'difference' => $closed ? (int) $h->difference : null,
                     // KASIR-GAP-009: the first count's difference of a recounted shift that did not match at first.
@@ -203,14 +214,16 @@ class ReportController
     }
 
     /**
-     * Kas masuk/keluar (KASIR-GAP-005): the cash movements of the shifts of the period, by the shift's
+     * Kas masuk/keluar (KASIR-GAP-005): the cash movements of the counted shifts of the period, by the shift's
      * business date. Σ per reason and direction per day, Σ per reason over the period (equal to the Σ
-     * cash in and cash out of those shifts, BR-09) and the latest movements with their notes.
+     * cash in and cash out of those shifts, BR-09) and the latest movements with their notes. The movements of a
+     * shift still OPEN are left out until its cash is counted; `uncounted` says how many shifts that is.
      */
     private function cash(array $outlets, string $from, string $to): array
     {
-        $base = fn () => DB::table('cash_movements as m')->join('shifts as h', 'h.id', '=', 'm.shift_id')
+        $all = fn () => DB::table('cash_movements as m')->join('shifts as h', 'h.id', '=', 'm.shift_id')
             ->whereIn('m.outlet_id', $outlets)->whereBetween('h.business_date', [$from, $to]);
+        $base = fn () => $all()->where('h.status', '<>', 'OPEN');
         $order = fn (string $direction, string $reason): string => ($direction === 'in' ? '0' : '1').array_search($reason, ShiftCash::REASONS, true);
 
         $days = $base()->groupBy('h.business_date', 'm.direction', 'm.reason')
@@ -227,6 +240,7 @@ class ReportController
             'totalIn' => (int) $reasons->where('direction', 'in')->sum('amount'),
             'totalOut' => (int) $reasons->where('direction', 'out')->sum('amount'),
             'count' => (int) $reasons->sum('count'),
+            'uncounted' => $all()->where('h.status', 'OPEN')->distinct()->count('m.shift_id'),
             'movements' => $this->capped($base()->join('users as u', 'u.id', '=', 'm.user_id')->orderByDesc('m.id'), 'movements')
                 ->get(['m.id', 'm.shift_id', 'h.business_date', 'm.direction', 'm.amount', 'm.reason', 'm.note', 'm.created_at', 'u.name as user'])
                 ->map(fn ($m) => ['id' => (int) $m->id, 'shift' => (int) $m->shift_id, 'date' => (string) $m->business_date, 'direction' => $m->direction, 'amount' => (int) $m->amount,

@@ -54,7 +54,7 @@ final class Dashboard
             ],
             'summary' => $sum,
             'trend' => $this->trend($range, $current, $baseline),
-            'mix' => ['payments' => $current->payments(), 'categories' => $current->categories()],
+            'mix' => ['payments' => $current->payments(), 'uncounted' => $current->uncountedShifts(), 'categories' => $current->categories()],
             'top' => $current->products(5),
             'attention' => $this->attention($from, $to, $sum['voided'], $cash),
             'openShifts' => $this->openShifts(),
@@ -328,7 +328,7 @@ final class Dashboard
             'params' => $drafts->count() === 1 ? ['count' => (int) $drafts->first()] : ['status' => 'DRAFT']];
     }
 
-    /** Shift berjalan: open and counted shifts in scope with their expected cash so far (BR-09). */
+    /** Shift berjalan: open and counted shifts in scope; the expected cash only of the counted ones (BR-09). */
     private function openShifts(): array
     {
         if (! Permissions::has($this->user, 'shift.manage')) {
@@ -337,11 +337,11 @@ final class Dashboard
 
         return DB::table('shifts as h')->join('users as u', 'u.id', '=', 'h.user_id')->join('outlets as o', 'o.id', '=', 'h.outlet_id')
             ->whereIn('h.outlet_id', $this->outlets)->whereIn('h.status', ['OPEN', 'COUNTED'])->orderBy('h.opened_at')->limit(20)
-            ->get(['h.id', 'h.user_id', 'h.status', 'h.opened_at', 'u.name as cashier', 'o.name as outlet'])
-            // BR-09: the count is blind, so the viewer's own open shift keeps its expected cash hidden until it is counted.
+            ->get(['h.id', 'h.status', 'h.opened_at', 'u.name as cashier', 'o.name as outlet'])
+            // BR-09: the count is blind for whoever performs it, so no viewer gets the expected cash of an open shift.
             ->map(fn ($h) => ['id' => (int) $h->id, 'status' => $h->status, 'openedAt' => $h->opened_at, 'cashier' => $h->cashier,
                 'outlet' => count($this->outlets) > 1 ? $h->outlet : null,
-                'expectedCash' => $h->status === 'OPEN' && (int) $h->user_id === $this->user->id ? null : ShiftCash::totals((int) $h->id)['expected_cash']])->all();
+                'expectedCash' => $h->status === 'OPEN' ? null : ShiftCash::totals((int) $h->id)['expected_cash']])->all();
     }
 
     private function can(): array

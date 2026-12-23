@@ -336,6 +336,7 @@ describe('FT-PROD-01 no balance leaves the ledger (KASIR-GAP-014)', function () 
         // A count to 0 leaves a COUNT movement in the ledger; then both are allowed.
         $doc = StockCount::start($this->admin, $this->outlet, (string) Str::uuid(), null)->response['document_id'];
         StockCount::upsert($this->admin, $this->outlet, $doc, ['client_uuid' => (string) Str::uuid(), 'product_id' => $product->id, 'counted_qty_milli' => 0]);
+        StockCount::review($this->admin, $this->outlet, $doc, (string) Str::uuid());
         StockCount::post($this->admin, $this->outlet, $doc, (string) Str::uuid());
         expect(DB::table('stock_balances')->where('product_id', $product->id)->first())->qty_milli->toBe(0)->value->toBe(0);
 

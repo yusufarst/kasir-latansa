@@ -13,6 +13,7 @@ export type CatalogProduct = {
     price: number;
     sellable: boolean;
     trackStock: boolean;
+    /** Not sent to the count sheet (`useCatalog({ blind: true })`): the count is blind (BR-16). */
     stockMilli: number;
     photo: string | null;
     barcodes: { code: string; packId: number | null }[];

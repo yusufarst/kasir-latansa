@@ -70,8 +70,8 @@ describe('FT-SHIFT-01 (cash movements)', function () {
             ->and(json_encode($out->json()))->not->toContain('-50000');
     });
 
-    it('hides every component of the expected cash from the cashier of an OPEN shift', function () {
-        // KASIR-DEF-004: float 200.000 + cash sale 115.000 + QRIS 115.000 + cash in 50.000 − cash out 30.000.
+    it('hides every component of the expected cash of an OPEN shift from every viewer', function () {
+        // KASIR-DEF-004, KSR-22: float 200.000 + cash sale 115.000 + QRIS 115.000 + cash in 50.000 − cash out 30.000.
         sell($this->kasir, 1, [['payment_method_id' => $this->cash, 'tendered' => 115_000]]);
         sell($this->kasir, 1, [['payment_method_id' => $this->qris, 'amount' => 115_000]]);
         shiftCall($this->kasir, $this->shift, 'cash-movements', ['direction' => 'in', 'amount' => 50_000, 'reason' => 'tambah_modal'])->assertOk();
@@ -84,17 +84,30 @@ describe('FT-SHIFT-01 (cash movements)', function () {
         $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $blind($p->component('shifts/show')));
         $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}/close")->assertInertia(fn (Assert $p) => $blind($p->component('shifts/close')));
 
-        // A supervisor (shift.manage) sees the full breakdown of someone else's open shift.
-        $this->actingAs($this->admin)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $p
-            ->where('shift.cashSales', 115_000)->where('shift.cashIn', 50_000)->where('shift.cashOut', 30_000)
-            ->where('shift.expectedCash', 335_000)->where('shift.sales.total', 230_000)->where('shift.noncash', [['method' => 'QRIS', 'amount' => 115_000]]));
+        // The same for whoever may count it: an Admin Operasional and the Owner (BR-09). The page also carries no
+        // cash movement, no earlier count and no amount of a sale, for anyone.
+        $owner = userWithRole('owner', [], ['name' => 'Bu Owner']);
+        $lists = fn (Assert $p) => $blind($p)->where('cashMovements', [])->where('counts', [])
+            ->has('sales', 2)->where('sales.0.total', null)->where('sales.1.total', null);
+        foreach ([$this->kasir, $this->admin, $owner] as $viewer) {
+            $this->actingAs($viewer)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $lists($p));
+            $this->actingAs($viewer)->get("/shifts/{$this->shift->id}/close")->assertInertia(fn (Assert $p) => $blind($p));
+        }
 
-        // Once counted, the cashier sees every figure; a resumed shift is blind again.
+        // Once counted, everyone who may open the shift sees every figure.
         shiftCall($this->kasir, $this->shift, 'count', ['counted_cash' => 335_000])->assertOk()->assertJson(['expected_cash' => 335_000, 'difference' => 0]);
-        $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $p
-            ->where('shift.cashSales', 115_000)->where('shift.cashIn', 50_000)->where('shift.expectedCash', 335_000)->where('shift.sales.total', 230_000));
+        foreach ([$this->kasir, $this->admin, $owner] as $viewer) {
+            $this->actingAs($viewer)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $p
+                ->where('shift.cashSales', 115_000)->where('shift.cashIn', 50_000)->where('shift.cashOut', 30_000)
+                ->where('shift.expectedCash', 335_000)->where('shift.sales.total', 230_000)->where('shift.noncash', [['method' => 'QRIS', 'amount' => 115_000]])
+                ->has('cashMovements', 2)->where('cashMovements.0.amount', 50_000)->has('counts', 1)->where('sales.0.total', 115_000));
+        }
+
+        // Back to selling, the shift is blind again for everyone, its earlier count included.
         shiftCall($this->kasir, $this->shift, 'resume')->assertOk();
-        $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $blind($p));
+        foreach ([$this->kasir, $this->admin, $owner] as $viewer) {
+            $this->actingAs($viewer)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $lists($p));
+        }
     });
 
     it('refuses cash movements into another user\'s shift and into a counted shift', function () {
@@ -212,11 +225,11 @@ describe('FT-SHIFT-02', function () {
         shiftCall($this->kasir2, $this->shift, 'count', ['counted_cash' => 200_000])->assertForbidden();
         $this->actingAs($this->kasir2)->get("/shifts/{$this->shift->id}")->assertForbidden();
 
-        // A supervisor looking at someone else's open shift sees the expected cash; the cashier does not.
-        $this->actingAs($this->admin)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $p->where('shift.expectedCash', 200_000)->where('can.close', true));
-        $this->actingAs($this->kasir)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $p->where('shift.expectedCash', null)->where('counts', []));
+        // The supervisor counts blind too (BR-09): the expected cash comes only with the reply to the count.
+        $this->actingAs($this->admin)->get("/shifts/{$this->shift->id}")->assertInertia(fn (Assert $p) => $p->where('shift.expectedCash', null)->where('can.close', true));
+        $this->actingAs($this->admin)->get("/shifts/{$this->shift->id}/close")->assertInertia(fn (Assert $p) => $p->where('shift.expectedCash', null));
 
-        shiftCall($this->admin, $this->shift, 'count', ['counted_cash' => 200_000])->assertOk();
+        shiftCall($this->admin, $this->shift, 'count', ['counted_cash' => 200_000])->assertOk()->assertJson(['expected_cash' => 200_000]);
         shiftCall($this->admin, $this->shift, 'close')->assertOk();
         expect($this->shift->fresh())->closed_by->toBe($this->admin->id)
             ->and(DB::table('shift_counts')->value('counted_by'))->toBe($this->admin->id);

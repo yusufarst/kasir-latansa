@@ -98,6 +98,34 @@ async function seedActivity(page: Page): Promise<void> {
     await commit(page, '/shifts', { opening_float: 50_000, client_uuid: uuid() });
 }
 
+/**
+ * What the payment breakdown of the page must add up to: net sales, or, while shifts are still to be counted
+ * (earlier specs leave some open), the sum the server gives, with the note that names how many are left out (BR-09).
+ */
+async function countedPayments(page: Page, net: number): Promise<number> {
+    // Fetched again: after a visit inside the app the document still holds the data of its first page.
+    const html = await (await page.request.get(page.url())).text();
+    const raw = /<script[^>]*data-page="app"[^>]*>([\s\S]*?)<\/script>/.exec(html)![1];
+    const { mix, report } = (
+        JSON.parse(raw) as {
+            props: {
+                mix?: { uncounted: number; payments: { amount: number }[] };
+                report?: { uncounted: number; total: number };
+            };
+        }
+    ).props;
+    const uncounted = mix?.uncounted ?? report!.uncounted;
+    const note = page.getByText(`Belum termasuk ${uncounted} shift yang belum dihitung.`);
+    if (uncounted === 0) {
+        await expect(page.getByText(/^Belum termasuk \d+ shift/)).toHaveCount(0);
+        return net;
+    }
+    await expect(note).toBeVisible();
+    const total = mix ? mix.payments.reduce((sum, m) => sum + m.amount, 0) : report!.total;
+    expect(total).toBeLessThanOrEqual(net);
+    return total;
+}
+
 /** The blind count: a first count reveals the expected cash, then the shift is recounted `offset` away from it. */
 async function countShift(page: Page, id: number, offset: number): Promise<void> {
     const probe = await commit(page, `/shifts/${id}/count`, { client_uuid: uuid(), counted_cash: 0 });
@@ -437,7 +465,7 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         await expect(page.getByText(new RegExp(`\\b${count('HOME-ATTN-UNPRICED')} produk\\b`)).first()).toBeVisible();
         await page.goBack();
 
-        // Komposisi: both breakdowns add up to Penjualan bersih; each links to the matching report.
+        // Komposisi: the categories add up to Penjualan bersih; the methods too, once every shift is counted (BR-09).
         const net = await kpi(page, 'net');
         const mix = figure(page, 'mix');
         for (const [tab, name, report] of [
@@ -447,15 +475,16 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
             await mix.getByRole('button', { name: tab }).click();
             await expect(mix.getByRole('button', { name: tab })).toHaveAttribute('aria-pressed', 'true');
             const amounts = (await mix.getByTestId('mix-amount').allTextContents()).map(int);
-            expect(amounts.reduce((a, b) => a + b, 0)).toBe(net);
-            expect(int(await mix.getByTestId('mix-total').textContent())).toBe(net);
+            const total = report === 'payments' ? await countedPayments(page, net) : net;
+            expect(amounts.reduce((a, b) => a + b, 0)).toBe(total);
+            expect(int(await mix.getByTestId('mix-total').textContent())).toBe(total);
             await mix.getByRole('link', { name }).click();
             await expect(page).toHaveURL(new RegExp(`tab=${report}`));
             const reportTotal =
                 report === 'payments'
                     ? page.getByTestId('mix-total').first()
                     : page.getByTestId('report-total').first();
-            expect(int(await reportTotal.textContent())).toBe(net);
+            expect(int(await reportTotal.textContent())).toBe(total);
             await page.goBack();
         }
 
@@ -474,7 +503,7 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
 
         // Shift berjalan: the Owner's own open shift keeps its expected cash hidden until it is counted (BR-09).
         const own = figure(page, 'open-shifts').getByRole('listitem').filter({ hasText: 'Rina Pemilik' });
-        await expect(own.getByTestId('shift-expected')).toContainText('setelah Anda menghitung kas');
+        await expect(own.getByTestId('shift-expected')).toContainText('setelah kas shift ini dihitung');
         await expect(own).not.toContainText(/Kas seharusnya Rp/);
         await own.getByRole('link').click();
         await expect(page).toHaveURL(/\/shifts\/\d+$/);
@@ -576,13 +605,19 @@ test.describe('E2E-RPT-01 Beranda eksekutif dan Laporan', () => {
         expect(cats.reduce((a, b) => a + b, 0)).toBe(net);
         await page.screenshot(shot('laporan-produk', project));
 
-        // Pembayaran: the methods add up to Penjualan bersih.
+        // Pembayaran: the methods add up to Penjualan bersih, less the shifts not counted yet, which a note names (BR-09).
         await openTab(page, tabs, 'Pembayaran', 'payments');
         const methods = (await page.getByTestId('payment-rows').getByTestId('mix-amount').allTextContents()).map(int);
-        expect(methods.reduce((a, b) => a + b, 0)).toBe(net);
+        const counted = await countedPayments(page, net);
+        expect(methods.reduce((a, b) => a + b, 0)).toBe(counted);
+        expect(int(await page.getByTestId('mix-total').first().textContent())).toBe(counted);
         await expect(page.getByTestId('payment-rows')).toContainText('QRIS');
+        const paymentsCsv = await page.request.get(
+            (await page.getByRole('link', { name: 'Unduh CSV' }).getAttribute('href'))!,
+        );
+        expect((await paymentsCsv.text()).split('\r\n')).toContain(`Total;;${counted}`);
 
-        // Kasir & shift: the shifts of the period; own OPEN shift hides sales & expectedCash (KASIR-F17-103), and a row opens the shift.
+        // Kasir & shift: the shifts of the period; an OPEN shift hides sales & expectedCash (KASIR-F17-103), and a row opens the shift.
         await openTab(page, tabs, 'Kasir & shift', 'shifts');
         await expect(page.getByTestId('report-total')).toContainText('transaksi');
         await expect(page.locator('span:visible', { hasText: 'Kurang Rp 5.000' }).first()).toBeVisible();
@@ -771,21 +806,21 @@ test.describe('E2E-OPS-01 Beranda operasional', () => {
         await expect(page).toHaveURL(new RegExp(`/stock/documents/${number}`));
         await page.goBack();
 
-        // Shift berjalan: a shift of another user shows its expected cash and opens with the same figure.
+        // Shift berjalan: the expected cash of a counted shift opens with the same figure; an open one is blind.
         // Back on Beranda first: count() does not wait, and the previous page has no shift section at all.
         await expect(page).toHaveURL(/\/dashboard$/);
         await expect(figure(page, 'shifts')).toBeVisible();
         const shifts = figure(page, 'open-shifts');
         if (await shifts.count()) {
-            // The Admin's own shift (left open by E2E-POS-05) keeps its expected cash hidden until counted
-            // (blind count); another user's shift shows it.
-            const own = shifts.getByRole('listitem').filter({ hasText: 'setelah Anda menghitung kas' });
-            for (const row of await own.all()) await expect(row.getByTestId('shift-expected')).not.toContainText('Rp');
-            const others = shifts.getByRole('listitem').filter({ hasText: /Kas seharusnya Rp/ });
+            // Every open shift, the Admin's own (left open by E2E-POS-05) and those of others alike, keeps its
+            // expected cash hidden until its cash is counted (blind count).
+            const open = shifts.getByRole('listitem').filter({ hasText: 'setelah kas shift ini dihitung' });
+            for (const row of await open.all()) await expect(row.getByTestId('shift-expected')).not.toContainText('Rp');
+            const counted = shifts.getByRole('listitem').filter({ hasText: /Kas seharusnya Rp/ });
             // Every row is one or the other: no shift shows a figure without the rupiah amount.
-            expect((await own.count()) + (await others.count())).toBe(await shifts.getByRole('listitem').count());
-            if (await others.count()) {
-                const first = others.first();
+            expect((await open.count()) + (await counted.count())).toBe(await shifts.getByRole('listitem').count());
+            if (await counted.count()) {
+                const first = counted.first();
                 const shown = (await first.getByTestId('shift-expected').textContent())!;
                 await first.getByRole('link').click();
                 await expect(page).toHaveURL(/\/shifts\/\d+$/);

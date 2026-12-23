@@ -101,7 +101,7 @@ describe('FT-ACL-02 R1 across outlets (KASIR-GAP-022)', function () {
             }
         }
 
-        expect(array_keys($checked))->toHaveCount(21)
+        expect(array_keys($checked))->toHaveCount(22)
             ->and(r1Snapshot())->toBe($before);
     });
 });

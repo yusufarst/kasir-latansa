@@ -103,14 +103,18 @@ class ShiftController
     {
         $this->authorizeView($request, $shift, $context);
         $user = $request->user();
+        // BR-09: before the count nobody gets the cash movements, the earlier counts or the amount of each sale.
+        $counted = ShiftSummary::counted($shift);
 
         return Inertia::render('shifts/show', [
             'shift' => ShiftSummary::for($shift, $user),
-            'cashMovements' => DB::table('cash_movements as m')->join('users as u', 'u.id', '=', 'm.user_id')
-                ->where('m.shift_id', $shift->id)->orderBy('m.id')
-                ->get(['m.id', 'm.direction', 'm.amount', 'm.reason', 'm.note', 'm.created_at', 'u.name as user'])
-                ->map(fn ($m) => ['id' => (int) $m->id, 'direction' => $m->direction, 'amount' => (int) $m->amount, 'reason' => $m->reason, 'note' => $m->note, 'at' => $m->created_at, 'user' => $m->user])->all(),
-            'counts' => ShiftSummary::revealsExpected($shift, $user)
+            'cashMovements' => $counted
+                ? DB::table('cash_movements as m')->join('users as u', 'u.id', '=', 'm.user_id')
+                    ->where('m.shift_id', $shift->id)->orderBy('m.id')
+                    ->get(['m.id', 'm.direction', 'm.amount', 'm.reason', 'm.note', 'm.created_at', 'u.name as user'])
+                    ->map(fn ($m) => ['id' => (int) $m->id, 'direction' => $m->direction, 'amount' => (int) $m->amount, 'reason' => $m->reason, 'note' => $m->note, 'at' => $m->created_at, 'user' => $m->user])->all()
+                : [],
+            'counts' => $counted
                 ? DB::table('shift_counts as c')->join('users as u', 'u.id', '=', 'c.counted_by')->where('c.shift_id', $shift->id)->orderBy('c.seq')
                     ->get(['c.seq', 'c.counted_cash', 'c.expected_cash', 'c.created_at', 'u.name as user'])
                     ->map(fn ($c) => ['seq' => (int) $c->seq, 'counted' => (int) $c->counted_cash, 'expected' => (int) $c->expected_cash, 'at' => $c->created_at, 'user' => $c->user])->all()
@@ -120,7 +124,7 @@ class ShiftController
             'sales' => Permissions::allows($user, 'pos.sell|sales.view_all')
                 ? DB::table('sales')->where('shift_id', $shift->id)->orderByDesc('id')->limit(30)
                     ->get(['id', 'number', 'status', 'grand_total', 'created_at'])
-                    ->map(fn ($s) => ['id' => (int) $s->id, 'number' => $s->number, 'status' => $s->status, 'total' => (int) $s->grand_total, 'at' => $s->created_at])->all()
+                    ->map(fn ($s) => ['id' => (int) $s->id, 'number' => $s->number, 'status' => $s->status, 'total' => $counted ? (int) $s->grand_total : null, 'at' => $s->created_at])->all()
                 : [],
         ]);
     }

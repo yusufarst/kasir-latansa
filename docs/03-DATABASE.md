@@ -364,7 +364,8 @@ Every commit runs one database transaction:
 | C-05 | Issue (`stock.issue.store`) | balances; sequence BK | document POSTED, lines with removed value, ISSUE movements, audit | INSUFFICIENT_STOCK |
 | C-06 | Count start (`stock.counts.store`) | sequence SO | document DRAFT (number reserved), audit | — |
 | C-07 | Count line upsert or delete | document share (must be DRAFT); balance read without lock | line with `system_qty_milli` = current balance, `counted_by`, `counted_at` | DOCUMENT_STATE |
-| C-08 | Count post (`stock.counts.post`) | document; balances of its lines; token | per line delta and value (BR-16), COUNT movements, POSTED, audit | DOCUMENT_STATE, INSUFFICIENT_STOCK, APPROVAL_INVALID |
+| — | Count review (`stock.counts.review`) | document (must be DRAFT with a line) | audit `stock_count.reviewed` once: the mark of the review stage (BR-16) | DOCUMENT_STATE |
+| C-08 | Count post (`stock.counts.post`) | document (reviewed); balances of its lines; token | per line delta and value (BR-16), COUNT movements, POSTED, audit | DOCUMENT_STATE, INSUFFICIENT_STOCK, APPROVAL_INVALID |
 | C-09 | Count cancel | document | CANCELLED, audit | DOCUMENT_STATE |
 | C-10 | One-line correction (P2) | balances; sequence SO | SO document POSTED with one line, source `correction` | as C-08 |
 | C-11 | Cash in or out | own shift share (OPEN) | `cash_movements`, audit | SHIFT_NOT_OPEN, SHIFT_COUNTED |
@@ -437,8 +438,8 @@ Definitions are BR-30; periods filter `business_date`; voided sales count only i
 | Transaksi, rata-rata | count of COMPLETED sales; Σ `grand_total` ÷ count |
 | Per kategori (Beranda) | Σ `sale_lines.net_amount` of COMPLETED sales by the product's category − Σ return amounts by category and return date; adds up to penjualan bersih |
 | Selisih kas (Beranda) | Σ `shifts.difference` of shifts CLOSED in the period (BR-09) |
-| Shift berjalan (Beranda) | OPEN shifts in scope with their expected cash so far (BR-09) |
-| Per metode | Σ `sale_payments.amount` of COMPLETED sales by method − Σ `refund_amount` by refund method and return date |
+| Shift berjalan (Beranda) | OPEN and COUNTED shifts in scope; the expected cash only of the COUNTED ones (BR-09) |
+| Per metode | Σ `sale_payments.amount` of COMPLETED sales by method − Σ `refund_amount` by refund method and return date, of shifts that are not OPEN (`sales.shift_id`, `sale_returns.shift_id`; BR-09) |
 | HPP, laba kotor (costing only) | Σ `sale_lines.cost_amount` of COMPLETED sales − Σ `sale_return_lines.cost_amount` where `restock`; lines with `cost_missing` flagged |
 | Kasir dan shift | shifts with BR-09 figures; open and counted shifts listed first |
 | Stok, stok menipis, nilai stok | `stock_balances` joined to active tracked products; low = minimum > 0 and qty ≤ minimum; value only with `reports.costing` |
@@ -483,7 +484,7 @@ Computed totals stay far below the `bigint` range within these limits; intermedi
 | Catalog | `product.created`, `product.updated`, `product.price_changed` (old, new), `product.deactivated`, `product.activated`, `product.barcode_added`, `product.barcode_removed`, `product.pack_added`, `product.pack_updated`, `product.pack_removed` (name, factor, deactivated), `product.photo_set`, `product.photo_removed`, `product.quick_registered` (mode), `category.created`, `category.updated`, `category.deactivated`, `category.activated`, `import.completed` |
 | Selling | `sale.completed`, `sale.discounted` (approver), `sale.voided`, `sale.returned` |
 | Shift and cash | `shift.opened`, `shift.counted`, `shift.recounted`, `shift.resumed`, `shift.closed` (difference), `cash.moved` (direction, reason) |
-| Stock | `stock.received`, `stock.issued`, `stock.receipt_cancelled`, `stock_count.started`, `stock_count.posted`, `stock_count.cancelled` |
+| Stock | `stock.received`, `stock.issued`, `stock.receipt_cancelled`, `stock_count.started`, `stock_count.reviewed`, `stock_count.line_changed` (after the review: old and new quantity), `stock_count.posted`, `stock_count.cancelled` |
 | Settings | `outlet.updated`, `payment_method.created`, `payment_method.updated`, `payment_method.toggled`, `unit.created`, `unit.updated`, `numbering.raised` (after a restore: outlet, type, date, old and new number), `schema.migrated` (`kasir:migrate`: migration names and their hash) |
 | Backup | `backup.key_set` (key id, previous key id; never the code), `backup.requested` (kind), `backup.downloaded` (package name), `backup.transfer` (stage, method, drive label) |
 | Recovery | `backup.uploaded` (name, size, key id), `recovery.requested` (mode, source, key id; never the code), `recovery.confirmed` (mode, key id, package origin and whether the Owner confirmed an unsigned origin), `recovery.cancelled`, `recovery.completed` (previous database and files folder, numbering result, backup key kept), `backup.key_kept` (the package's active key differed: the key active before the recovery stays active; both key ids), `recovery.drill_passed`, `recovery.failed` (reason), `numbering.unblocked` (`kasir:numbering-floor --unblock`: who ran it and the register state) |

@@ -50,10 +50,12 @@ describe('FT-CONTRACT-03 page props contract', function () {
         $openShift = Shift::query()->where('outlet_id', $outlet)->where('status', 'OPEN')->orderBy('id')->firstOrFail();
         $closedShift = DB::table('shifts')->where('outlet_id', $outlet)->where('status', 'CLOSED')->orderBy('id')->value('id');
         $count = DB::table('stock_documents')->where('outlet_id', $outlet)->where('type', 'SO')->orderBy('id')->value('id');
+        // A draft too: its system quantities are not sent before the review (BR-16).
+        $draftCount = DB::table('stock_documents')->where('outlet_id', $outlet)->where('type', 'SO')->where('status', 'DRAFT')->orderBy('id')->value('id');
         $documents = DB::table('stock_documents')->where('outlet_id', $outlet)->where('type', '!=', 'SO')
             ->selectRaw('min(number) as number')->groupBy('type')->pluck('number')->sort()->values()->all();
         $document = $documents[0] ?? null;
-        expect([$sale, $voided, $product, $closedShift, $count, $document])->each->not->toBeNull();
+        expect([$sale, $voided, $product, $closedShift, $count, $draftCount, $document])->each->not->toBeNull();
 
         $tabs = ['summary', 'products', 'payments', 'shifts', 'cash', 'returns', 'stock', 'profit'];
         $visits = [
@@ -62,7 +64,7 @@ describe('FT-CONTRACT-03 page props contract', function () {
                 '/categories', '/products', '/products/create', "/products/{$product}/edit", '/products/import',
                 ...array_map(fn ($t) => "/reports?tab={$t}", $tabs), '/sales', "/sales/{$sale}", "/sales/{$voided}", "/sales/{$sale}/return",
                 '/settings/device', '/settings/password', '/settings/pin', '/settings/profile', '/settings/two-factor',
-                '/shifts', "/shifts/{$closedShift}", "/shifts/{$openShift->id}", '/stock', '/stock/counts', "/stock/counts/{$count}",
+                '/shifts', "/shifts/{$closedShift}", "/shifts/{$openShift->id}", '/stock', '/stock/counts', "/stock/counts/{$count}", "/stock/counts/{$draftCount}",
                 '/stock/documents', ...array_map(fn ($n) => "/stock/documents/{$n}", $documents), '/stock/issue', "/stock/items/{$product}", '/stock/receive',
                 '/user/confirm-password', '/pemulihan', '/sales/TIDAK-ADA']],
             [$admin, ['/dashboard', '/products', '/sales', '/shifts', '/stock', '/reports']],

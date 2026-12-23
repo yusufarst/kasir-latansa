@@ -63,6 +63,15 @@ async function stockOf(page: Page, code: string): Promise<number> {
     return data.products.find((p) => p.code === code)!.stockMilli / 1000;
 }
 
+type SheetLine = Record<'systemMilli' | 'deltaMilli' | 'currentMilli' | 'afterMilli', number | null>;
+
+/** The data the open count sheet gets from the server, whether or not the screen shows it. */
+async function sheetData(page: Page): Promise<{ lines: SheetLine[] }> {
+    const html = await (await page.request.get(page.url())).text();
+    const raw = /<script[^>]*data-page="app"[^>]*>([\s\S]*?)<\/script>/.exec(html)![1];
+    return (JSON.parse(raw) as { props: { lines: SheetLine[] } }).props;
+}
+
 async function documentCount(page: Page): Promise<number> {
     await page.goto('/stock/documents');
     const text = await page.getByText(/^Menampilkan \d+ dari \d+ dokumen$/).textContent();
@@ -436,6 +445,14 @@ test.describe('VS8 count', () => {
         );
         await expect(review(page)).toBeEnabled();
         await other.close();
+
+        // Until the review nothing on the sheet or in its data names the system quantity (blind count, BR-16).
+        const blind = await sheetData(page);
+        expect(blind.lines.map((l) => [l.systemMilli, l.deltaMilli, l.currentMilli, l.afterMilli])).toEqual([
+            [null, null, null, null],
+            [null, null, null, null],
+        ]);
+        await expect(page.getByTestId('reviewed-note')).toHaveCount(0);
         await checkScreen(page, 'count-lines', project);
 
         // A sale after the count: the review shows the effect on today's balance (BR-16).
@@ -450,9 +467,12 @@ test.describe('VS8 count', () => {
         await expect(page.getByText(effect).filter({ visible: true }).first()).toBeVisible();
         await checkScreen(page, 'count-review', project);
 
-        // Back to counting and on to the review again, then post.
+        // Back to counting, which now says later changes are recorded, and on to the review again, then post.
         await page.getByRole('button', { name: 'Kembali' }).click();
         await expect(countScan(page)).toBeVisible();
+        await expect(page.getByTestId('reviewed-note')).toHaveText(
+            'Selisih sudah ditinjau. Perubahan jumlah tercatat di log aktivitas.',
+        );
         await review(page).click();
         await expect(page.getByTestId('review-summary')).toBeVisible();
         await page.getByRole('button', { name: 'Posting penyesuaian' }).click();
@@ -517,6 +537,10 @@ test.describe('VS8 count', () => {
         await page.locator('[data-action="COUNTS-OPEN"]:visible').first().click();
         await expect(page.getByText('Hasil hitung di lembar ini tidak dipakai.')).toBeVisible();
         await expect(countScan(page)).toHaveCount(0);
+        // It lists what was counted, never what the system held.
+        await expect(page.getByText('Pensil 2B').filter({ visible: true }).first()).toBeVisible();
+        await expect(page.getByText(/Sistem/)).toHaveCount(0);
+        expect((await sheetData(page)).lines[0].systemMilli).toBeNull();
 
         // ITEM-COUNT: the stock card starts a draft whose sheet waits for this product's quantity.
         await page.goto('/stock');

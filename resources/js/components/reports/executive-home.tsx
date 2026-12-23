@@ -28,6 +28,7 @@ import {
     type PeriodKey,
     percentChange,
     signedCount,
+    uncountedNote,
 } from '@/lib/reports';
 import { differenceWord } from '@/lib/shift';
 import { cn } from '@/lib/utils';
@@ -135,6 +136,8 @@ export function ExecutiveHome({ data }: { data: ExecutiveProps }) {
     const empty = summary.transactions === 0 && summary.returns === 0;
     const reportFor = (tab: string) => (can.reports ? reportHref(tab, period.from, period.to) : null);
     const cashClosed = kpis.cash.closed;
+    // BR-09: the payments leave out the shifts whose cash is not counted yet, so their total is their own sum.
+    const uncounted = mixTab === 'payments' ? mix.uncounted : 0;
     const mixRows =
         mixTab === 'payments'
             ? mix.payments.map((m) => ({ key: m.method, label: m.method, amount: m.amount }))
@@ -350,16 +353,20 @@ export function ExecutiveHome({ data }: { data: ExecutiveProps }) {
                                         </button>
                                     ))}
                                 </div>
-                                {mixRows.length === 0 ? (
+                                {mixRows.length === 0 && uncounted === 0 && (
                                     <PanelNote>Belum ada penjualan pada periode ini.</PanelNote>
-                                ) : (
+                                )}
+                                {mixRows.length > 0 && (
                                     <MixRows
                                         rows={mixRows}
-                                        total={summary.net}
-                                        totalLabel="Penjualan bersih"
+                                        total={
+                                            uncounted > 0 ? mixRows.reduce((sum, r) => sum + r.amount, 0) : summary.net
+                                        }
+                                        totalLabel={uncounted > 0 ? 'Total' : 'Penjualan bersih'}
                                         testId="mix-rows"
                                     />
                                 )}
+                                {uncounted > 0 && <PanelNote>{uncountedNote(uncounted)}.</PanelNote>}
                             </Panel>
                         </div>
                     )}

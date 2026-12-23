@@ -17,7 +17,7 @@ Sources of truth stay where they are: metric definitions in `docs/01-PRODUCT.md`
 
 Props present only with a permission are `null` or `[]` otherwise, never a placeholder: `costing` (`reports.costing` and flag `KASIR_COSTING`), `stock` (`stock.view`), `stock.value` (costing), `openShifts` and the cash item (`shift.manage`), `recent` (`sales.view_all`), queues per the permission of the list they open. `can` lists what the viewer may open, so a figure links only where its target is allowed.
 
-BR-09, blind count: `openShifts[].expectedCash` is `null` for the viewer's own open shift. Expected cash is never sent to the person who still has to count.
+BR-09, blind count: `openShifts[].expectedCash` is `null` for every viewer while the shift is OPEN; it is sent once the shift is counted. `mix.payments` leaves out the shifts still OPEN for the same reason.
 
 ## 2. Periods and ranges
 
@@ -67,7 +67,7 @@ Zero versus none: `value: 0` is a real zero for the range. An empty range has `s
 
 `trend = { unit, points[] }`, `unit` one of `hour`, `day`, `month`. Each point: `label` (`"09:00"`, `"2026-12-04"` or `"2026-12"`), `value` (net sales of the bucket; `null` for an hour that has not started yet today), `baseline` (the same position in the baseline; `null` where the baseline has no such position, for example day 31 against a 30-day month), `final` (false for the bucket still running). Points are aligned by position, so a chart draws `value` and `baseline` on the same axis; Σ of the `value`s equals `kpis.net.value`.
 
-`mix.payments[] = { method, kind, amount }`: payments of completed sales minus refunds by refund method; they add up to `net`. `mix.categories[] = { category, amount }`: net line amounts minus returns by the product's current category; they add up to `net` ("Tanpa kategori" for none). `top[]`: the five best products by net amount, `{ productId, code, name, photo, unit, qtyMilli, amount }`; `qtyMilli` is thousandths of the unit (`formatQtyUnit`), `photo` a hash for `thumbUrl`, or `null`.
+`mix.payments[] = { method, kind, amount }`: payments of completed sales minus refunds by refund method, of the shifts whose cash is counted; `mix.uncounted` is the number of shifts left out, and with 0 the payments add up to `net`. `mix.categories[] = { category, amount }`: net line amounts minus returns by the product's current category; they add up to `net` ("Tanpa kategori" for none). `top[]`: the five best products by net amount, `{ productId, code, name, photo, unit, qtyMilli, amount }`; `qtyMilli` is thousandths of the unit (`formatQtyUnit`), `photo` a hash for `thumbUrl`, or `null`.
 
 ## 5. Stock health (`stock`)
 

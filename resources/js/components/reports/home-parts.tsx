@@ -87,7 +87,7 @@ export function AllDone({ children }: { children: ReactNode }) {
     );
 }
 
-/** Shift berjalan (HOME-OPEN-SHIFT): each open or waiting shift with the cash it should hold so far. */
+/** Shift berjalan (HOME-OPEN-SHIFT): each open or waiting shift; the cash it should hold only after its count (BR-09). */
 export function OpenShiftRows({ shifts, linked }: { shifts: OpenShift[]; linked: boolean }) {
     if (shifts.length === 0)
         return <p className="px-4 py-3 text-sm text-muted-foreground">Tidak ada shift berjalan.</p>;
@@ -106,7 +106,7 @@ export function OpenShiftRows({ shifts, linked }: { shifts: OpenShift[]; linked:
                         </span>
                         <span className="tabular block text-sm text-muted-foreground" data-testid="shift-expected">
                             {s.expectedCash === null
-                                ? 'Kas seharusnya tampil setelah Anda menghitung kas shift ini.'
+                                ? 'Kas seharusnya tampil setelah kas shift ini dihitung.'
                                 : `Kas seharusnya ${formatMoney(s.expectedCash)}`}
                         </span>
                     </span>

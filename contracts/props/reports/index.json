@@ -78,13 +78,13 @@
                 "closedAt": "null",
                 "countedCash": "int|null",
                 "difference": "null",
-                "expectedCash": "int",
+                "expectedCash": "int|null",
                 "firstDifference": "null",
                 "id": "int",
                 "openedAt": "string",
                 "sales": "int",
                 "status": "string",
-                "total": "int"
+                "total": "int|null"
             }
         ],
         "total?": "int",
@@ -92,6 +92,7 @@
         "totalOut?": "int",
         "totalValue?": "int",
         "tracked?": "int",
+        "uncounted?": "int",
         "voidCount?": "int",
         "voidTotal?": "int",
         "voids?": []

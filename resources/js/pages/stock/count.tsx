@@ -32,7 +32,7 @@ import { normalizeCode } from '@/lib/scanner';
 import { isDialogOpen } from '@/lib/shell';
 import { playSound } from '@/lib/sound';
 import { cn } from '@/lib/utils';
-import { cancel, index as countsIndex, post } from '@/routes/stock/counts';
+import { cancel, index as countsIndex, post, review } from '@/routes/stock/counts';
 
 type CountInfo = {
     id: number;
@@ -46,12 +46,17 @@ type CountInfo = {
     poster: string | null;
     category: string | null;
     categoryId: number | null;
+    /** A draft whose review stage is open: posting is possible and later changes are audited (BR-16). */
+    reviewed: boolean;
 };
 
-/** A line of the sheet: the counted quantity, the system quantity at the count and the effect (BR-16). */
+/**
+ * A line of the sheet: the counted quantity, the system quantity at the count and the effect (BR-16). The server
+ * sends the last four only in the review stage to those who may post, and once the count is posted.
+ */
 type Line = ServerLine & {
-    systemMilli: number;
-    deltaMilli: number;
+    systemMilli: number | null;
+    deltaMilli: number | null;
     currentMilli: number | null;
     afterMilli: number | null;
 };
@@ -66,6 +71,7 @@ type Props = {
 };
 
 type PostReply = { document_id: number; number: string; adjusted: number; replayed: boolean };
+type ReviewReply = { document_id: number; number: string; replayed: boolean };
 type CancelReply = { document_id: number; number: string; status: string; replayed: boolean };
 
 const RELOAD = { only: ['count', 'lines', 'can'] };
@@ -102,7 +108,7 @@ function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
     }, [device.scannerAttached]);
 
     const sheet = useCountSheet(count.id, lines, me);
-    const { products: catalog, failed: catalogFailed, refresh: loadCatalog } = useCatalog();
+    const { products: catalog, failed: catalogFailed, refresh: loadCatalog } = useCatalog({ blind: true });
     const index = useMemo(() => buildIndex(catalog ?? []), [catalog]);
     const countable = useMemo(() => (catalog ?? []).filter((p) => p.trackStock), [catalog]);
 
@@ -123,6 +129,7 @@ function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
     const [cancelOpen, setCancelOpen] = useState(false);
     const [cancelError, setCancelError] = useState<string | null>(null);
 
+    const reviewer = useStockCommit<Record<string, never>, ReviewReply>(() => review.url(count.id));
     const poster = useStockCommit<Record<string, never>, PostReply>(() => post.url(count.id));
     const canceller = useStockCommit<Record<string, never>, CancelReply>(() => cancel.url(count.id));
 
@@ -300,7 +307,28 @@ function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
         });
     };
 
+    /** COUNT-REVIEW: the server opens the review stage first; only then does the page data carry the differences. */
+    const startReview = async () => {
+        setReviewError(null);
+        if (!count.reviewed) {
+            setLoading('review');
+            const out = await (reviewer.state === 'locked' ? reviewer.check() : reviewer.submit({}));
+            if (out.kind !== 'success') {
+                setLoading(null);
+                if (out.kind === 'rejected') {
+                    const e = out.error as HttpError;
+                    const field = (e.body?.fields as Record<string, string[]> | undefined)?.lines?.[0];
+                    setReviewError(field ?? e.message);
+                    if (e.code === 'DOCUMENT_STATE') router.reload({ ...RELOAD });
+                } else if (out.kind !== 'ignored') setReviewError('Koneksi terputus. Coba lagi.');
+                return;
+            }
+        }
+        reload('review');
+    };
+
     const reviewBlocked = ((): string | null => {
+        if (!can.post) return 'Peninjauan dan posting dilakukan oleh pengguna yang berizin posting hitung stok.';
         if (sheet.rows.length === 0) return 'Belum ada barang yang dihitung.';
         if (sheet.rows.some((r) => r.status === 'new' || r.status === 'error')) return 'Lengkapi jumlah yang ditandai.';
         if (sheet.rows.some((r) => r.status === 'stale')) return 'Ada baris yang berubah. Muat ulang dulu.';
@@ -409,11 +437,6 @@ function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
                         <div className="min-w-0">
                             <DifferenceTable lines={lines} short={short} showEffect />
                         </div>
-                        {!can.post && (
-                            <p className="text-sm text-muted-foreground">
-                                Posting dilakukan oleh pengguna yang berizin posting hitung stok.
-                            </p>
-                        )}
                     </div>
                 </PageBody>
                 <ActionBar>
@@ -611,6 +634,11 @@ function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
                             {reviewBlocked}
                         </p>
                     )}
+                    {count.reviewed && (
+                        <p className="text-caption text-muted-foreground" data-testid="reviewed-note">
+                            Selisih sudah ditinjau. Perubahan jumlah tercatat di log aktivitas.
+                        </p>
+                    )}
                     <div className="flex gap-3">
                         {can.cancel && (
                             <Button
@@ -626,17 +654,19 @@ function Sheet({ count, lines, focusProduct, can, qreg }: Props) {
                                 Batalkan hitungan
                             </Button>
                         )}
-                        <Button
-                            type="button"
-                            size="lg"
-                            className="flex-1"
-                            data-action="COUNT-REVIEW"
-                            disabled={reviewBlocked !== null || loading !== null}
-                            onClick={() => reload('review')}
-                        >
-                            {loading === 'review' && <Spinner />}
-                            Tinjau selisih
-                        </Button>
+                        {can.post && (
+                            <Button
+                                type="button"
+                                size="lg"
+                                className="flex-1"
+                                data-action="COUNT-REVIEW"
+                                disabled={reviewBlocked !== null || loading !== null}
+                                onClick={() => void startReview()}
+                            >
+                                {loading === 'review' && <Spinner />}
+                                Tinjau selisih
+                            </Button>
+                        )}
                     </div>
                 </div>
             </ActionBar>
@@ -822,7 +852,10 @@ function CountRow({
     );
 }
 
-/** The differences of a count: system at the count, counted, difference and, for a draft, the effect on today's balance. */
+/**
+ * The differences of a count: system at the count, counted, difference and, for a draft, the effect on today's
+ * balance. A cancelled count comes without the system quantities (blind count, BR-16): only the counted ones show.
+ */
 function DifferenceTable({
     lines,
     short,
@@ -839,8 +872,16 @@ function DifferenceTable({
             ),
         [lines],
     );
+    const blind = lines.every((l) => l.systemMilli === null);
     const tone = (delta: number) =>
         delta < 0 ? 'text-destructive' : delta > 0 ? 'text-success' : 'text-muted-foreground';
+    const system = (l: Line) => (l.systemMilli === null ? '—' : formatQtyUnit(l.systemMilli, l.unit));
+    const difference = (l: Line) =>
+        l.deltaMilli === null ? (
+            '—'
+        ) : (
+            <span className={cn('font-medium', tone(l.deltaMilli))}>{signedQty(l.deltaMilli)}</span>
+        );
     const effect = (l: Line) =>
         showEffect && l.currentMilli !== null && l.afterMilli !== null
             ? `${formatQtyUnit(l.currentMilli, l.unit)} → ${formatQtyUnit(l.afterMilli, l.unit)}`
@@ -855,7 +896,7 @@ function DifferenceTable({
             rows={rows}
             from={1}
             rowKey={(l) => l.id}
-            caption="Selisih hitung stok"
+            caption={blind ? 'Hasil hitung stok' : 'Selisih hitung stok'}
             columns={[
                 {
                     key: 'name',
@@ -875,16 +916,9 @@ function DifferenceTable({
                         </span>
                     ),
                 },
-                { key: 'system', label: 'Sistem', align: 'right', cell: (l) => formatQtyUnit(l.systemMilli, l.unit) },
+                ...(blind ? [] : [{ key: 'system', label: 'Sistem', align: 'right' as const, cell: system }]),
                 { key: 'counted', label: 'Hitung', align: 'right', cell: (l) => formatQtyUnit(l.countedMilli, l.unit) },
-                {
-                    key: 'delta',
-                    label: 'Beda',
-                    align: 'right',
-                    cell: (l) => (
-                        <span className={cn('font-medium', tone(l.deltaMilli))}>{signedQty(l.deltaMilli)}</span>
-                    ),
-                },
+                ...(blind ? [] : [{ key: 'delta', label: 'Beda', align: 'right' as const, cell: difference }]),
                 ...(showEffect
                     ? [
                           {
@@ -899,10 +933,12 @@ function DifferenceTable({
             phoneRow={(l) => ({
                 leading: <ProductThumb key={l.photo ?? 'none'} src={l.photo} size={40} />,
                 title: l.name,
-                figure: <span className={cn('font-medium', tone(l.deltaMilli))}>{signedQty(l.deltaMilli)}</span>,
-                secondary: (
+                figure: blind ? formatQtyUnit(l.countedMilli, l.unit) : difference(l),
+                secondary: blind ? (
+                    l.code
+                ) : (
                     <>
-                        Sistem {formatQtyUnit(l.systemMilli, l.unit)} · Hitung {formatQtyUnit(l.countedMilli, l.unit)}
+                        Sistem {system(l)} · Hitung {formatQtyUnit(l.countedMilli, l.unit)}
                         {effect(l) && ` · ${effect(l)}`}
                         {problem(l) && <span className="block font-medium text-destructive">{problem(l)}</span>}
                     </>

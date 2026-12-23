@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { formatDate, formatDateTimeCompact, formatMoney, formatQtyUnit } from '@/lib/format';
 import { thumbUrl } from '@/lib/photo-url';
 import { salesHref } from '@/lib/report-links';
-import { RETURN_REASON_LABEL, type Summary, VOID_REASON_LABEL } from '@/lib/reports';
+import { RETURN_REASON_LABEL, type Summary, uncountedNote, VOID_REASON_LABEL } from '@/lib/reports';
 import { type CashDirection, reasonLabel, STATUS_LABEL } from '@/lib/shift';
 import { cn } from '@/lib/utils';
 import { show as saleShow } from '@/routes/sales';
@@ -34,7 +34,8 @@ export type ReportMore = { more: Partial<Record<string, number>> };
 export type ReportData = {
     summary: { days: { date: string; net: number }[] };
     products: { products: ProductRow[]; categories: { category: string; amount: number }[] } & ReportMore;
-    payments: { methods: { method: string; kind: string; amount: number }[] };
+    /** `uncounted`: the shifts the tab leaves out because their cash is not counted yet (BR-09). */
+    payments: { methods: { method: string; kind: string; amount: number }[]; total: number; uncounted: number };
     shifts: {
         shifts: {
             id: number;
@@ -52,6 +53,7 @@ export type ReportData = {
         count: number;
         sales: number;
         total: number;
+        uncounted: number;
     } & ReportMore;
     cash: {
         days: CashSum[];
@@ -59,6 +61,7 @@ export type ReportData = {
         totalIn: number;
         totalOut: number;
         count: number;
+        uncounted: number;
         movements: {
             id: number;
             shift: number;
@@ -322,21 +325,36 @@ export function ProductsTab({
     );
 }
 
-export function PaymentsTab({ summary, report }: { summary: Summary; report: ReportData['payments'] }) {
-    if (report.methods.length === 0) return <ListEmpty message={EMPTY} />;
+/** An empty list, or the reason it is empty: every shift of the period still has to be counted (BR-09). */
+function EmptyOrUncounted({ uncounted }: { uncounted: number }) {
+    return <ListEmpty message={uncounted > 0 ? `${uncountedNote(uncounted)}.` : EMPTY} />;
+}
+
+function UncountedNote({ uncounted }: { uncounted: number }) {
+    if (uncounted === 0) return null;
+    return (
+        <p className="px-4 pb-3 text-sm text-muted-foreground" data-testid="uncounted-note">
+            {uncountedNote(uncounted)}.
+        </p>
+    );
+}
+
+export function PaymentsTab({ report }: { report: ReportData['payments'] }) {
+    if (report.methods.length === 0) return <EmptyOrUncounted uncounted={report.uncounted} />;
     return (
         <Section title="Per metode pembayaran" count={report.methods.length}>
             <div className="py-2">
                 <MixRows
                     rows={report.methods.map((m) => ({ key: m.method, label: m.method, amount: m.amount }))}
-                    total={summary.net}
-                    totalLabel="Penjualan bersih"
+                    total={report.total}
+                    totalLabel={report.uncounted > 0 ? 'Total' : 'Penjualan bersih'}
                     testId="payment-rows"
                 />
             </div>
             <p className="px-4 pb-3 text-sm text-muted-foreground">
                 Pembayaran dikurangi pengembalian dana per metode.
             </p>
+            <UncountedNote uncounted={report.uncounted} />
         </Section>
     );
 }
@@ -408,6 +426,7 @@ export function ShiftsTab({ report, can }: { report: ReportData['shifts']; can: 
                 <span>{formatMoney(report.total)}</span>
             </TotalBar>
             <p className="px-4 py-2 text-sm text-muted-foreground">Shift yang belum ditutup belum punya selisih.</p>
+            <UncountedNote uncounted={report.uncounted} />
         </div>
     );
 }
@@ -416,7 +435,7 @@ const CASH_DIRECTION_LABEL: Record<CashDirection, string> = { in: 'Kas masuk', o
 
 /** Kas masuk/keluar (KASIR-GAP-005): Σ per reason, per day and the movements with their notes; the CSV is the same. */
 export function CashTab({ report, can }: { report: ReportData['cash']; can: ReportCan }) {
-    if (report.count === 0) return <ListEmpty message={EMPTY} />;
+    if (report.count === 0) return <EmptyOrUncounted uncounted={report.uncounted} />;
     const signed = (r: { direction: CashDirection; amount: number }) =>
         formatMoney(r.direction === 'out' ? -r.amount : r.amount);
     return (
@@ -428,6 +447,7 @@ export function CashTab({ report, can }: { report: ReportData['cash']; can: Repo
                     { key: 'cash-count', label: 'Jumlah catatan', value: String(report.count) },
                 ]}
             />
+            <UncountedNote uncounted={report.uncounted} />
             <Section title="Per alasan">
                 <DataList
                     rows={report.reasons}

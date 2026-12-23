@@ -64,6 +64,8 @@ final class AuditCatalog
             'stock.issued' => 'Barang dikeluarkan',
             'stock.receipt_cancelled' => 'Penerimaan dibatalkan',
             'stock_count.started' => 'Hitung stok dimulai',
+            'stock_count.reviewed' => 'Selisih stok ditinjau',
+            'stock_count.line_changed' => 'Hitungan diubah setelah ditinjau',
             'stock_count.posted' => 'Selisih stok diposting',
             'stock_count.cancelled' => 'Hitung stok dibatalkan',
         ],

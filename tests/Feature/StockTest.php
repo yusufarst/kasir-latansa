@@ -3,6 +3,7 @@
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\Unit;
+use App\Models\User;
 use App\Support\Catalog\ProductPhotos;
 use App\Support\Catalog\ReferenceData;
 use App\Support\Stock\Receiving;
@@ -201,6 +202,43 @@ describe('Stock views', function () {
         config(['kasir.flags.KASIR_COSTING' => 'off']);
         $this->actingAs($this->admin)->get("/stock/documents/$number")->assertInertia(fn (Assert $page) => $page
             ->where('showCost', false)->where('lines.0.unitCost', null)->where('lines.0.value', null)->where('document.total', null));
+    });
+
+    it('shows an Admin Operasional the purchase prices of a receipt but no value of an issue or an unpriced line (R8)', function () {
+        $owner = userWithRole('owner', [], ['name' => 'Bu Owner']);
+        $see = fn (User $viewer, string $number): array => $this->actingAs($viewer)->get("/stock/documents/$number")->assertOk()->viewData('page')['props'];
+        $costs = fn (array $props): array => [$props['showCost'], $props['document']['total'], $props['document']['unpriced'], array_map(fn ($l) => [$l['unitCost'], $l['value'], $l['costMissing']], $props['lines'])];
+
+        // A receipt with one priced line and one valued at the average cost of the stock (3.000 a piece).
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [
+            ['product_id' => $this->spidol->id, 'entered_qty_milli' => 2_000, 'unit_cost' => 4_000],
+            ['product_id' => $this->pulpen->id, 'entered_qty_milli' => 5_000, 'unit_cost' => null],
+        ]));
+        $receipt = DB::table('stock_documents')->where('type', 'TB')->orderByDesc('id')->value('number');
+        $average = (int) DB::table('stock_document_lines')->orderByDesc('id')->value('value');
+        expect($average)->toBeGreaterThan(0)
+            ->and($costs($see($this->admin, $receipt)))->toBe([true, 8_000, 1, [[4_000, 8_000, false], [null, null, false]]])
+            ->and($costs($see($owner, $receipt)))->toBe([true, 8_000 + $average, 0, [[4_000, 8_000, false], [null, $average, false]]]);
+
+        // Every issue is valued at HPP: rusak, a supplier return and a cancelled receipt alike.
+        $issue = fn (array $extra) => $this->actingAs($this->admin)->postJson('/stock/issue', ['client_uuid' => (string) Str::uuid(),
+            'lines' => [['product_id' => $this->pulpen->id, 'entered_qty_milli' => 1_000]]] + $extra)->assertOk()->json('number');
+        $first = DB::table('stock_documents')->where('type', 'TB')->orderBy('id')->value('number');
+        $issues = [$issue(['reason' => 'rusak']), $issue(['reason' => 'retur_pemasok', 'receipt_number' => $first])];
+        DB::transaction(fn () => Receiving::post($this->admin, $this->outlet, [['product_id' => Product::factory()->create()->id, 'entered_qty_milli' => 1_000, 'unit_cost' => 7_000]]));
+        $cancelled = DB::table('stock_documents')->where('type', 'TB')->orderByDesc('id')->value('number');
+        $issues[] = $this->actingAs($owner)->postJson("/stock/documents/$cancelled/cancel", ['client_uuid' => (string) Str::uuid()])->assertOk()->json('number');
+        foreach ($issues as $number) {
+            expect($costs($see($this->admin, $number)))->toBe([false, null, 0, [[null, null, false]]])
+                ->and($see($owner, $number)['document']['total'])->toBeGreaterThan(0)
+                ->and($see($owner, $number)['lines'][0]['value'])->toBeGreaterThan(0);
+        }
+        // The cancelled receipt keeps its entered price.
+        expect($costs($see($this->admin, $cancelled)))->toBe([true, 7_000, 0, [[7_000, 7_000, false]]]);
+
+        config(['kasir.flags.KASIR_COSTING' => 'off']);
+        expect($costs($see($owner, $issues[0])))->toBe([false, null, 0, [[null, null, false]]])
+            ->and($costs($see($owner, $receipt))[1])->toBeNull();
     });
 
     it('never shows a document of another outlet (R1)', function () {

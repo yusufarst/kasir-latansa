@@ -50,7 +50,8 @@ export type SheetRow = SheetProduct & {
     attempt: { uuid: string; qty: number; version: number | null } | null;
 };
 
-type UpsertReply = { line_id: number; counted_qty_milli: number; system_qty_milli: number; version: number };
+/** The reply carries no system quantity: the count is blind (BR-16). */
+type UpsertReply = { line_id: number; counted_qty_milli: number; version: number };
 
 export type SheetNotice = { kind: 'stale' | 'state' | 'session'; text: string };
 

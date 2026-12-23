@@ -2508,6 +2508,22 @@
                 }
             }
         },
+        "stock.counts.review": {
+            "method": "POST",
+            "path": "/stock/counts/{count}/review",
+            "handler": "StockCountController@review",
+            "fields": {
+                "client_uuid": {
+                    "required": true,
+                    "nullable": false,
+                    "type": "uuid",
+                    "rules": [
+                        "required",
+                        "uuid"
+                    ]
+                }
+            }
+        },
         "stock.counts.store": {
             "method": "POST",
             "path": "/stock/counts",

@@ -31,7 +31,7 @@ export type OpenShift = {
     openedAt: string;
     cashier: string;
     outlet: string | null;
-    /** Null for the viewer's own open shift: the count is blind until it is counted (BR-09). */
+    /** Null while the shift is OPEN, for every viewer: the count is blind until it is counted (BR-09). */
     expectedCash: number | null;
 };
 
@@ -133,7 +133,9 @@ export type ExecutiveProps = {
         points: { label: string; value: number | null; baseline: number | null; final: boolean }[];
     };
     mix: {
+        /** The shifts whose cash is counted; `uncounted` is how many shifts are left out (BR-09). */
         payments: { method: string; kind: string; amount: number }[];
+        uncounted: number;
         categories: { category: string; amount: number }[];
     };
     top: TopProduct[];
@@ -342,6 +344,11 @@ export function detectPreset(from: string, to: string, today: string): Preset {
         if (r.from === from && r.to === to) return p;
     }
     return 'custom';
+}
+
+/** What a breakdown says about the shifts the blind count leaves out (BR-09); the CSV says the same. */
+export function uncountedNote(shifts: number): string {
+    return `Belum termasuk ${shifts} shift yang belum dihitung`;
 }
 
 export const REPORT_TAB_LABEL: Record<string, string> = {

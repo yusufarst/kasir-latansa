@@ -20,7 +20,7 @@
     "stock.issue": { "label": "Keluarkan barang", "desc": "Post issue documents (BR-18)." },
     "stock.receive_cancel": { "label": "Batalkan penerimaan", "desc": "Cancel a posted receipt whose stock is still unused (BR-18, KASIR-GAP-002); others need the Owner's PIN." },
     "stock.count": { "label": "Hitung stok", "desc": "Create, edit and cancel count drafts." },
-    "stock.count_post": { "label": "Posting hitung stok", "desc": "Post counts and one-line quick corrections (BR-16)." },
+    "stock.count_post": { "label": "Posting hitung stok", "desc": "Review the differences of a count (the system quantities stay hidden until then) and post counts and one-line quick corrections (BR-16)." },
     "products.view": { "label": "Lihat produk", "desc": "Product lists and product search outside the Kasir screen." },
     "products.manage": { "label": "Kelola produk", "desc": "Create and edit products, barcodes, packs and photos; quick registration. Price fields need products.price (R6)." },
     "products.price": { "label": "Atur harga jual", "desc": "Set or change selling prices." },
@@ -111,11 +111,11 @@
     "R1": "Outlet scope: outlet-owned records are read and written only within the user's assigned outlets (owner: all outlets). Enforced by policies and scoped queries; route model binding never crosses outlets; a record outside the user's outlets returns 404 NOT_FOUND and never data (COMMON-STANDARD §4).",
     "R2": "Owner-only permissions: users.manage, settings.manage, audit.view, reports.costing and stock.receive_cancel belong to the owner role alone, so only an Owner creates, edits, resets or deactivates accounts, assigns roles and outlets, changes outlet settings, or cancels a receipt (an Admin Operasional asks for the Owner's PIN). FT-ACL-01 fails if admin or cashier gains any of them.",
     "R3": "Nobody deactivates, demotes or removes outlets from their own account; at least one active owner always exists.",
-    "R4": "shift.own acts only on the user's own shift. Closing another user's shift requires shift.manage and records closed_by; the blind count is entered by the closer.",
+    "R4": "shift.own acts only on the user's own shift. Closing another user's shift requires shift.manage and records closed_by; the blind count is entered by the closer, and no permission shows the expected cash of a shift that is not counted yet (BR-09).",
     "R5": "Approver (BR-25): active, assigned to the outlet, holds approver_needs and approvals.give, has a PIN, is not the requester, PIN not locked; in practice an Admin Operasional or an Owner. Each attempt is audited.",
     "R6": "Selling prices: price fields are accepted only from holders of products.price or under a products.quick_register approval, otherwise FORBIDDEN. A product saved with price 0 is not sellable until priced and appears as a Beranda attention item (BR-20).",
     "R7": "Feature flags remove capabilities completely (feature_flags); hidden features have no menu, button or placeholder.",
-    "R8": "Cost data (harga beli, HPP, stock value) is shown only on receiving screens and documents to holders of stock.receive, and in reports to holders of reports.costing; never on Kasir screens or receipts.",
+    "R8": "Cost data: holders of stock.receive see only the purchase prices entered on receipts (TB) and the value of those lines. HPP, stock value, profit and every figure worked out from them, which includes the value of an issue (BK, also a supplier return or a cancelled receipt) and of a receipt line without an entered price, are shown only to holders of reports.costing, on documents and in reports. Never on Kasir screens or receipts.",
     "R-VIEW": "Without sales.view_all, holders of pos.sell list only their own sales and shifts, but may open any sale of their outlet by its exact number (receipt) to reprint or return it."
   }
 }

@@ -49,6 +49,7 @@ describe('FT-INV-01 and FT-INV-02 (concurrency)', function () {
     it('applies the counted difference to the balance it locks when a sale races the post', function () {
         $count = $this->actingAs($this->admin)->postJson('/stock/counts', ['client_uuid' => (string) Str::uuid()])->json('document_id');
         $this->actingAs($this->admin)->putJson("/stock/counts/$count/lines", ['client_uuid' => (string) Str::uuid(), 'product_id' => $this->product->id, 'counted_qty_milli' => 9000])->assertOk();
+        $this->actingAs($this->admin)->postJson("/stock/counts/$count/review", ['client_uuid' => (string) Str::uuid()])->assertOk();
         $this->actingAs($this->admin2)->post('/shifts', ['opening_float' => 0, 'client_uuid' => (string) Str::uuid()]);
         $cash = DB::table('payment_methods')->where('kind', 'cash')->value('id');
 
@@ -68,6 +69,7 @@ describe('FT-INV-01 and FT-INV-02 (concurrency)', function () {
     it('posts a count once when posts and a cancel race', function () {
         $count = $this->actingAs($this->admin)->postJson('/stock/counts', ['client_uuid' => (string) Str::uuid()])->json('document_id');
         $this->actingAs($this->admin)->putJson("/stock/counts/$count/lines", ['client_uuid' => (string) Str::uuid(), 'product_id' => $this->product->id, 'counted_qty_milli' => 8000])->assertOk();
+        $this->actingAs($this->admin)->postJson("/stock/counts/$count/review", ['client_uuid' => (string) Str::uuid()])->assertOk();
         $post = fn () => raceCall($this, $this->admin, 'POST', "/stock/counts/$count/post");
         $cancel = fn () => raceCall($this, $this->admin2, 'POST', "/stock/counts/$count/cancel");
 

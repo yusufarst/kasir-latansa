@@ -12,8 +12,9 @@
         "date": "string",
         "id": "int",
         "number": "string",
-        "postedAt": "string",
-        "poster": "string",
+        "postedAt": "null|string",
+        "poster": "null|string",
+        "reviewed": "bool",
         "status": "string",
         "user": "string"
     },
@@ -27,16 +28,34 @@
             "countedMilli": "int",
             "counter": "string",
             "currentMilli": "null",
-            "deltaMilli": "int",
+            "deltaMilli": "int|null",
             "id": "int",
             "name": "string",
             "photo": "null|string",
             "productId": "int",
             "recounted": "bool",
-            "systemMilli": "int",
+            "systemMilli": "int|null",
             "unit": "string",
             "version": "int"
         }
     ],
-    "qreg": "null"
+    "qreg": {
+        "__nullable": true,
+        "__shape": {
+            "categories": [
+                {
+                    "id": "int",
+                    "name": "string"
+                }
+            ],
+            "units": [
+                {
+                    "allowsDecimal": "bool",
+                    "code": "string",
+                    "id": "int",
+                    "name": "string"
+                }
+            ]
+        }
+    }
 }

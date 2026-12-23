@@ -56,7 +56,7 @@ export function Row({
 
 /**
  * The BR-09 breakdown. The expected cash and the difference appear only when the server revealed them
- * (after the count, or to a supervisor); until then the blind count is explained, never guessed.
+ * (after the count, for every viewer); until then the blind count is explained, never guessed.
  */
 export function CashFigures({ shift }: { shift: ShiftSummary }) {
     return (

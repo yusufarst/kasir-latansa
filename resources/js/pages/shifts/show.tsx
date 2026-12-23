@@ -23,7 +23,8 @@ type Movement = {
     user: string;
 };
 
-type ShiftSale = { id: number; number: string; status: SaleStatus; total: number; at: string };
+/** The amount is null until the cash of the shift is counted (BR-09). */
+type ShiftSale = { id: number; number: string; status: SaleStatus; total: number | null; at: string };
 
 type Count = { seq: number; counted: number; expected: number; at: string; user: string };
 
@@ -130,7 +131,9 @@ export default function ShiftShow({ shift, cashMovements, counts, sales, can }: 
                                                     {SALE_STATUS_LABEL.VOIDED}
                                                 </Badge>
                                             )}
-                                            <span className="tabular">{formatMoney(s.total)}</span>
+                                            {s.total !== null && (
+                                                <span className="tabular">{formatMoney(s.total)}</span>
+                                            )}
                                         </span>
                                     </Link>
                                 </li>
@@ -145,7 +148,11 @@ export default function ShiftShow({ shift, cashMovements, counts, sales, can }: 
                 )}
 
                 <Section title="Kas masuk dan keluar">
-                    {cashMovements.length === 0 ? (
+                    {shift.status === 'OPEN' ? (
+                        <p className="text-sm text-muted-foreground">
+                            Catatan kas masuk dan keluar muncul setelah uang dihitung.
+                        </p>
+                    ) : cashMovements.length === 0 ? (
                         <p className="text-sm text-muted-foreground">Belum ada kas masuk atau keluar.</p>
                     ) : (
                         <ul className="divide-y">
